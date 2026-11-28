@@ -40,10 +40,8 @@ function writeJsonAtomic(file, value) {
   }
 }
 
-function encode(pcm) {
-  const result = spawnSync(
-    getFFmpegPath(),
-    [
+function encodeArgs() {
+  return [
       "-hide_banner",
       "-loglevel",
       "error",
@@ -64,7 +62,13 @@ function encode(pcm) {
       "-f",
       "ogg",
       "pipe:1",
-    ],
+    ];
+}
+
+function encode(pcm) {
+  const result = spawnSync(
+    getFFmpegPath(),
+    encodeArgs(),
     {
       input: pcm,
       maxBuffer: 8 * 1024 * 1024,
@@ -79,6 +83,21 @@ function encode(pcm) {
     );
   }
   return result.stdout;
+}
+
+function encodeAsync(pcm, { signal } = {}) {
+  return new Promise((resolve, reject) => {
+    const child = execFile(getFFmpegPath(), encodeArgs(), {
+      signal, encoding: "buffer", maxBuffer: 8 * 1024 * 1024,
+      windowsHide: true, timeout: CODEC_TIMEOUT_MS, killSignal: "SIGKILL",
+    }, (error, stdout) => {
+      if (error) reject(error);
+      else if (!stdout?.length) reject(new Error("Audio encoding failed: empty output"));
+      else resolve(stdout);
+    });
+    child.stdin.on("error", reject);
+    child.stdin.end(pcm);
+  });
 }
 
 function decodeArgs() {
@@ -135,7 +154,7 @@ function decodeAsync(ogg, { signal, timeout = CODEC_TIMEOUT_MS } = {}) {
   });
 }
 
-const defaultCodec = { encode, decode, decodeAsync };
+const defaultCodec = { encode, encodeAsync, decode, decodeAsync };
 
 function wav(pcm) {
   const header = Buffer.alloc(44);
@@ -374,7 +393,7 @@ class MeetingAudioStore {
     return manifest;
   }
 
-  append(noteId, track, pcm, capturedAt = this.now()) {
+  _pendingAudio(noteId, track, pcm, capturedAt) {
     if (!TRACKS.includes(track)) throw new Error("Invalid meeting audio track");
     const session = this.active.get(noteId);
     if (!session) return;
@@ -394,7 +413,13 @@ class MeetingAudioStore {
       session.firstChunk[track] = false;
       writeJsonAtomic(this._manifestPath(noteId), session.manifest);
     }
-    let pending = Buffer.concat([session.pending[track], input]);
+    return Buffer.concat([session.pending[track], input]);
+  }
+
+  append(noteId, track, pcm, capturedAt = this.now()) {
+    const session = this.active.get(noteId);
+    if (!session) return;
+    let pending = this._pendingAudio(noteId, track, pcm, capturedAt);
     while (pending.length >= CHUNK_SAMPLES * 2) {
       this._flush(noteId, track, pending.subarray(0, CHUNK_SAMPLES * 2));
       pending = pending.subarray(CHUNK_SAMPLES * 2);
@@ -402,8 +427,66 @@ class MeetingAudioStore {
     session.pending[track] = pending;
   }
 
+  appendAsync(noteId, track, pcm, capturedAt = this.now()) {
+    const session = this.active.get(noteId);
+    if (!session || session.closing) return Promise.resolve();
+    // Bound retained PCM to thirty seconds across the two tracks.
+    if ((session.queuedBytes || 0) + pcm.length > RATE * 2 * 2 * 30)
+      return Promise.reject(new Error("Meeting audio retention queue is full"));
+    const input = Buffer.from(pcm);
+    session.queuedBytes = (session.queuedBytes || 0) + input.length;
+    (session.queuedInputs ||= new Set()).add(input);
+    const write = (session.writeQueue || Promise.resolve()).then(async () => {
+      if (this.active.get(noteId) !== session) return;
+      let pending = this._pendingAudio(noteId, track, input, capturedAt);
+      while (pending.length >= CHUNK_SAMPLES * 2) {
+        await this._flushAsync(noteId, track, pending.subarray(0, CHUNK_SAMPLES * 2));
+        pending = pending.subarray(CHUNK_SAMPLES * 2);
+      }
+      session.pending[track] = pending;
+    }).finally(() => {
+      session.queuedBytes -= input.length;
+      session.queuedInputs.delete(input);
+      input.fill(0);
+    });
+    session.writeQueue = write;
+    return write;
+  }
+
+  async _flushAsync(noteId, track, pcm) {
+    if (!pcm.length) return;
+    const session = this.active.get(noteId);
+    session.encodeController = new AbortController();
+    session.encodingPcm = pcm;
+    try {
+      const encoded = await this.codec.encodeAsync(pcm, { signal: session.encodeController.signal });
+      if (this.active.get(noteId) === session) this._writeChunk(noteId, track, pcm, encoded);
+    } finally {
+      pcm.fill(0);
+      session.encodingPcm = null;
+      session.encodeController = null;
+    }
+  }
+
+  async finishAsync(noteId) {
+    const session = this.active.get(noteId);
+    if (!session) return;
+    session.closing = true;
+    await session.writeQueue;
+    for (const track of TRACKS) {
+      if (this.active.get(noteId) !== session) return;
+      await this._flushAsync(noteId, track, session.pending[track]);
+      session.pending[track] = Buffer.alloc(0);
+    }
+    if (this.active.get(noteId) === session) this.finish(noteId);
+  }
+
   _flush(noteId, track, pcm) {
     if (!pcm.length) return;
+    this._writeChunk(noteId, track, pcm, this.codec.encode(pcm));
+  }
+
+  _writeChunk(noteId, track, pcm, encoded) {
     const session = this.active.get(noteId);
     const state = session.manifest.tracks[track];
     const index = state.chunks.length;
@@ -411,7 +494,7 @@ class MeetingAudioStore {
     const sampleCount = pcm.length / 2;
     const filename = `${track}-${String(index).padStart(7, "0")}.owac`;
     const entry = { file: filename, startSample, sampleCount };
-    const payload = this.encryption.encryptBytes(packet(entry, this.codec.encode(pcm)));
+    const payload = this.encryption.encryptBytes(packet(entry, encoded));
     entry.byteLength = payload.length;
     const budget = this.enforce(payload.length);
     if (budget.usedBytes + payload.length > budget.budgetBytes) {
@@ -441,10 +524,17 @@ class MeetingAudioStore {
     }
   }
 
+  _discardPending(session) {
+    session?.encodeController?.abort();
+    session?.encodingPcm?.fill(0);
+    for (const input of session?.queuedInputs || []) input.fill(0);
+    for (const track of TRACKS) session?.pending[track]?.fill(0);
+  }
+
   fail(noteId, reason) {
     const session = this.active.get(noteId);
     let manifest = session?.manifest || this._manifest(noteId);
-    for (const track of TRACKS) session?.pending[track]?.fill(0);
+    this._discardPending(session);
     this.active.delete(noteId);
     const raw = this._readJson(this._manifestPath(noteId));
     if (["deleted", "expired", "evicted"].includes(raw?.status)) return;
@@ -863,7 +953,7 @@ class MeetingAudioStore {
     if (!manifest && !fs.existsSync(this._dir(noteId)))
       return { state: "unavailable", freedBytes: 0 };
     const active = this.active.get(noteId);
-    for (const track of TRACKS) active?.pending[track]?.fill(0);
+    this._discardPending(active);
     this.active.delete(noteId);
     let freedBytes = 0;
     // Remove all owned chunks, including a durable write not yet indexed.
@@ -910,8 +1000,7 @@ class MeetingAudioStore {
           .filter((name) => /^\d+$/.test(name))
           .map(Number)
       : [];
-    for (const session of this.active.values())
-      for (const track of TRACKS) session.pending[track]?.fill(0);
+    for (const session of this.active.values()) this._discardPending(session);
     this.active.clear();
     fs.rmSync(this.root, { recursive: true, force: true });
     if (

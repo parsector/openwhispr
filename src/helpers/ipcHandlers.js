@@ -12238,7 +12238,11 @@ class IPCHandlers {
     const resetMeetingLocalState = () => {
       if (meetingNoteId != null) {
         try {
-          this.meetingAudioStore.finish(meetingNoteId);
+          const retainedNoteId = meetingNoteId;
+          void this.meetingAudioStore.finishAsync(retainedNoteId).catch(error => {
+            if (this.meetingAudioStore.active.has(retainedNoteId))
+              this.meetingAudioStore.fail(retainedNoteId, error.message);
+          });
         } catch (error) {
           this.meetingAudioStore.fail(meetingNoteId, error.message);
         }
@@ -13051,7 +13055,13 @@ class IPCHandlers {
       const captureTime = capturedAt ?? Date.now();
       if (meetingNoteId != null && (source === "mic" || source === "system")) {
         try {
-          this.meetingAudioStore.append(meetingNoteId, source, outboundBuffer, captureTime);
+          const retainedNoteId = meetingNoteId;
+          void this.meetingAudioStore.appendAsync(retainedNoteId, source, outboundBuffer, captureTime)
+            .catch(error => {
+              if (this.meetingAudioStore.active.has(retainedNoteId))
+                this.meetingAudioStore.fail(retainedNoteId, error.message);
+              debugLogger.warn("Meeting audio retention failed", { error: error.message }, "meeting");
+            });
         } catch (error) {
           this.meetingAudioStore.fail(meetingNoteId, error.message);
           debugLogger.warn("Meeting audio retention failed", { error: error.message }, "meeting");
@@ -13388,9 +13398,10 @@ class IPCHandlers {
         const liveSpeakerState = await stopLiveSpeakerIdentification().catch(() => null);
         if (meetingNoteId != null) {
           try {
-            this.meetingAudioStore.finish(meetingNoteId);
+            await this.meetingAudioStore.finishAsync(meetingNoteId);
           } catch (error) {
-            this.meetingAudioStore.fail(meetingNoteId, error.message);
+            if (this.meetingAudioStore.active.has(meetingNoteId))
+              this.meetingAudioStore.fail(meetingNoteId, error.message);
           }
         }
 

@@ -404,3 +404,70 @@ test("a replaced key leaves existing ciphertext and its manifest intact", (t) =>
   assert.deepEqual(fs.readFileSync(file), before);
   assert.deepEqual(fs.readFileSync(path.join(f.root, "1", "manifest.json")), manifestBefore);
 });
+
+test('D2 production retention returns before FFmpeg encoding and drains before finish', async t => {
+  const f = fixture(t);
+  const store = f.makeStore();
+  const { defaultCodec } = require('../../src/helpers/meetingAudioStore');
+  let synchronousEncodes = 0;
+  store.codec = { ...defaultCodec, encode(pcm) { synchronousEncodes++; return defaultCodec.encode(pcm); } };
+  store.begin(1);
+  const pcm = signal(5, 220);
+  const start = performance.now();
+  const pending = (store.appendAsync || store.append).call(store, 1, 'mic', pcm, f.clock);
+  const returnedMs = performance.now() - start;
+  const blockingEncodes = synchronousEncodes;
+  await pending;
+  await (store.finishAsync || store.finish).call(store, 1);
+  console.log(JSON.stringify({ returnedMs, blockingEncodes, chunks: store.status(1).tracks.mic.chunks.length }));
+  assert.equal(blockingEncodes, 0, 'the capture callback must never synchronously encode');
+  assert.equal(store.status(1).state, 'complete');
+  assert.equal(store.status(1).tracks.mic.chunks.length, 1);
+});
+
+test('D2 device erasure aborts encoding and erases queued PCM', async t => {
+  const f = fixture(t);
+  const store = f.makeStore();
+  let entered;
+  const encoding = new Promise(resolve => { entered = resolve; });
+  let held, signal;
+  store.codec = { ...fakeCodec, encodeAsync: (pcm, options = {}) => {
+    held = pcm; signal = options.signal; entered();
+    return new Promise((resolve, reject) => {
+      signal?.addEventListener('abort', () => reject(Error('aborted')), {once:true});
+    });
+  } };
+  store.begin(1);
+  const pending = store.appendAsync(1, 'mic', Buffer.alloc(RATE * 2 * 5, 1), f.clock);
+  const outcome = pending.catch(error => error);
+  await encoding;
+  store.purgeAll();
+  assert.equal(signal?.aborted, true, 'erasure must stop the encoder holding raw PCM');
+  assert.ok(held.every(byte => byte === 0), 'erasure must wipe the active PCM buffer');
+  await outcome;
+  assert.equal(fs.existsSync(f.root), false);
+});
+
+test('D2 queued tracks stay ordered and retention backpressure is bounded', async t => {
+  const f = fixture(t);
+  const store = f.makeStore();
+  let release;
+  const blocked = new Promise(resolve => { release = resolve; });
+  store.codec = { ...fakeCodec, encodeAsync: async pcm => { await blocked; return fakeCodec.encode(pcm); } };
+  store.begin(1);
+  const a = store.appendAsync(1, 'mic', signal(5, 220), f.clock);
+  const b = store.appendAsync(1, 'system', signal(5, 330), f.clock);
+  const stop = store.finishAsync(1);
+  assert.equal(store.status(1).state, 'recording');
+  release();
+  await Promise.all([a, b, stop]);
+  const status = store.status(1);
+  assert.equal(status.state, 'complete');
+  for (const track of ['mic', 'system']) {
+    assert.equal(status.tracks[track].chunks.length, 1);
+    assert.equal(status.tracks[track].chunks[0].startSample, 0);
+  }
+  store.begin(2);
+  await assert.rejects(store.appendAsync(2, 'mic', Buffer.alloc(RATE * 2 * 2 * 30 + 2)), /queue is full/);
+  store.fail(2, 'queue is full');
+});
