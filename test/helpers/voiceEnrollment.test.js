@@ -1433,14 +1433,14 @@ test('B6 source integrity errors are not classified as retryable writes', async 
   const f = fixture(t);
   f.note('integrity');
   const [candidate] = enrollment.listCandidates(f.db, f.audio, f.person.id);
+  const span = f.audio.span;
+  f.audio.span = (noteId, track, from, to) => span(noteId, track, from, to + 0.5);
   const { token } = enrollment.play(f.db, f.audio, candidate.id);
   f.completeReview(candidate.id, token);
-  const clips = require('../../src/helpers/voiceExemplarAudio');
-  const seal = clips.seal;
-  t.after(() => { clips.seal = seal; });
-  clips.seal = () => { throw require('../../src/helpers/voiceAudioIntegrity').integrityError(); };
   assert.deepEqual(await enrollment.decide(f.db, f.audio, f.extractor, candidate.id, 'approve', token),
     { success: false, error: 'span_mismatch' });
+  assert.equal(f.db.db.prepare('SELECT count(*) n FROM voice_exemplar_audio').get().n, 0);
+  assert.equal(f.db.db.prepare('SELECT count(*) n FROM voice_exemplars').get().n, 0);
 });
 
 test('B7 starting another candidate invalidates the sender previous proof', t => {
