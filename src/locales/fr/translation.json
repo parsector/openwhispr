@@ -6677,6 +6677,7 @@
     "ownerCorrected": "Attribué par vous",
     "listeningTimeLeft": "La confirmation d’écoute expire dans {{minutes}}:{{seconds}}.",
     "enrollmentErrors": {
+      "sample_missing": "Cet échantillon a déjà été supprimé. Actualisez la liste.",
       "exemplar_key_unavailable": "La clé de chiffrement audio est indisponible. Aucun échantillon n’a été enregistré. Rétablissez l’accès à la clé et réessayez.",
       "poor_audio": "Cet audio ne convient pas comme échantillon vocal. Choisissez un autre passage.",
       "echo_audio": "Cet audio contient un écho de l’autre piste. Choisissez un autre passage.",

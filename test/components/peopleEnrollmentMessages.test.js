@@ -4,6 +4,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 
 const expected = {
+  sample_missing: "This sample was already removed. Refresh the list.",
   exemplar_key_unavailable:
     "The audio encryption key is unavailable. No exemplar was saved. Restore access to the key and try again.",
   poor_audio: "This audio is unsuitable for a voice sample. Choose another span.",

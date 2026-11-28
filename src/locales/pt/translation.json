@@ -6677,6 +6677,7 @@
     "ownerCorrected": "Identificado por você",
     "listeningTimeLeft": "A confirmação de escuta expira em {{minutes}}:{{seconds}}.",
     "enrollmentErrors": {
+      "sample_missing": "Esta amostra já foi removida. Atualize a lista.",
       "exemplar_key_unavailable": "A chave de encriptação do áudio está indisponível. Nenhuma amostra foi guardada. Restaure o acesso à chave e tente novamente.",
       "poor_audio": "Este áudio não serve como amostra de voz. Escolha outro trecho.",
       "echo_audio": "Este áudio contém eco da outra faixa. Escolha outro trecho.",

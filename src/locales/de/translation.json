@@ -6650,6 +6650,7 @@
     "ownerCorrected": "Von dir zugeordnet",
     "listeningTimeLeft": "Hörbestätigung läuft in {{minutes}}:{{seconds}} ab.",
     "enrollmentErrors": {
+      "sample_missing": "Diese Probe wurde bereits entfernt. Aktualisiere die Liste.",
       "exemplar_key_unavailable": "Der Schlüssel zur Audioverschlüsselung ist nicht verfügbar. Es wurde kein Stimmbeispiel gespeichert. Stellen Sie den Schlüsselzugriff wieder her und versuchen Sie es erneut.",
       "poor_audio": "Dieses Audio eignet sich nicht als Stimmprobe. Wählen Sie einen anderen Abschnitt.",
       "echo_audio": "Dieses Audio enthält ein Echo der anderen Spur. Wählen Sie einen anderen Abschnitt.",

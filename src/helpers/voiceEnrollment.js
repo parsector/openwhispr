@@ -925,8 +925,11 @@ function missingCandidateReason(database, store, id, playback) {
   )
     return "person_or_meeting_changed";
   const rows = rowsFor(db, playback.noteId);
-  if (store.status(playback.noteId).state === "key_unavailable") return "exemplar_key_unavailable";
-  const recordingId = store.status(playback.noteId).recordingId ?? playback.noteId;
+  const status = store.status(playback.noteId);
+  if (status.state === "key_unavailable") return "exemplar_key_unavailable";
+  if (!["complete", "incomplete"].includes(status.state) || status.bytes === 0)
+    return "audio_unavailable";
+  const recordingId = status.recordingId ?? playback.noteId;
   if (
     playback.rowIds.some((rowId) => {
       const row = rows.find((item) => item.id === rowId);
@@ -1181,7 +1184,9 @@ async function decide(database, store, extractor, id, choice, token, sender = nu
   } catch (cause) {
     const sqliteCode = cause?.code || "";
     const error =
-      sqliteCode === "exemplar_key_unavailable"
+      sqliteCode === "source_integrity_failed"
+        ? "span_mismatch"
+        : sqliteCode === "exemplar_key_unavailable"
         ? sqliteCode
         : sqliteCode.startsWith("SQLITE_BUSY") || sqliteCode.startsWith("SQLITE_LOCKED")
           ? "database_busy"

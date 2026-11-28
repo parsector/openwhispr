@@ -6671,6 +6671,7 @@
     "ownerCorrected": "Etiquetado por ti",
     "listeningTimeLeft": "La confirmación de escucha caduca en {{minutes}}:{{seconds}}.",
     "enrollmentErrors": {
+      "sample_missing": "Esta muestra ya se eliminó. Actualiza la lista.",
       "exemplar_key_unavailable": "La clave de cifrado del audio no está disponible. No se guardó ninguna muestra. Restaura el acceso a la clave e inténtalo de nuevo.",
       "poor_audio": "Este audio no sirve como muestra de voz. Elige otro fragmento.",
       "echo_audio": "Este audio contiene un eco de la otra pista. Elige otro fragmento.",

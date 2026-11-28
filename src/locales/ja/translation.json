@@ -6650,6 +6650,7 @@
     "ownerCorrected": "あなたが名前を付けました",
     "listeningTimeLeft": "視聴の確認は{{minutes}}:{{seconds}}後に期限切れになります。",
     "enrollmentErrors": {
+      "sample_missing": "このサンプルはすでに削除されています。一覧を更新してください。",
       "exemplar_key_unavailable": "音声の暗号化キーを利用できません。音声サンプルは保存されませんでした。キーへのアクセスを復元して再試行してください。",
       "poor_audio": "この音声は声のサンプルに適していません。別の区間を選んでください。",
       "echo_audio": "この音声には別のトラックのエコーが含まれています。別の区間を選んでください。",

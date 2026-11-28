@@ -1409,3 +1409,36 @@ test('B3 a post-commit candidate refresh failure remains committed success', asy
   assert.equal(result.success, true);
   assert.equal(result.refreshFailed, true);
 });
+
+test('B6 expired audio reports availability before recording identity mismatch', async t => {
+  const f = fixture(t);
+  f.note('expired-after-listen');
+  const [candidate] = enrollment.listCandidates(f.db, f.audio, f.person.id);
+  const { token } = enrollment.play(f.db, f.audio, candidate.id);
+  f.completeReview(candidate.id, token);
+  f.audio.status = () => ({ state: 'expired', bytes: 0 });
+  assert.deepEqual(await enrollment.decide(f.db, f.audio, f.extractor, candidate.id, 'approve', token),
+    { success: false, error: 'audio_unavailable' });
+});
+
+test('B6 missing samples have a specific translated error', t => {
+  const f = fixture(t);
+  const result = enrollment.removeSample(f.db, 'already-removed');
+  assert.equal(result.error, 'sample_missing');
+  assert.equal(require('../../src/locales/en/translation.json').people.enrollmentErrors[result.error],
+    'This sample was already removed. Refresh the list.');
+});
+
+test('B6 source integrity errors are not classified as retryable writes', async t => {
+  const f = fixture(t);
+  f.note('integrity');
+  const [candidate] = enrollment.listCandidates(f.db, f.audio, f.person.id);
+  const { token } = enrollment.play(f.db, f.audio, candidate.id);
+  f.completeReview(candidate.id, token);
+  const clips = require('../../src/helpers/voiceExemplarAudio');
+  const seal = clips.seal;
+  t.after(() => { clips.seal = seal; });
+  clips.seal = () => { throw require('../../src/helpers/voiceAudioIntegrity').integrityError(); };
+  assert.deepEqual(await enrollment.decide(f.db, f.audio, f.extractor, candidate.id, 'approve', token),
+    { success: false, error: 'span_mismatch' });
+});

@@ -6650,6 +6650,7 @@
     "ownerCorrected": "由你標記",
     "listeningTimeLeft": "聆聽確認將在 {{minutes}}:{{seconds}} 後過期。",
     "enrollmentErrors": {
+      "sample_missing": "此樣本已被刪除。請重新整理清單。",
       "exemplar_key_unavailable": "音訊加密金鑰無法使用。未儲存聲音樣本。請恢復金鑰存取權後再試。",
       "poor_audio": "這段音訊不適合作為聲音樣本。請選擇其他片段。",
       "echo_audio": "這段音訊包含另一音軌的回音。請選擇其他片段。",

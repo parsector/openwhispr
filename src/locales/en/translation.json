@@ -6650,6 +6650,7 @@
     "ownerCorrected": "Labelled by you",
     "listeningTimeLeft": "Listening confirmation expires in {{minutes}}:{{seconds}}.",
     "enrollmentErrors": {
+      "sample_missing": "This sample was already removed. Refresh the list.",
       "exemplar_key_unavailable": "The audio encryption key is unavailable. No exemplar was saved. Restore access to the key and try again.",
       "poor_audio": "This audio is unsuitable for a voice sample. Choose another span.",
       "echo_audio": "This audio echoes the other track. Choose another span.",

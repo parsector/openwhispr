@@ -6650,6 +6650,7 @@
     "ownerCorrected": "由你标记",
     "listeningTimeLeft": "收听确认将在 {{minutes}}:{{seconds}} 后过期。",
     "enrollmentErrors": {
+      "sample_missing": "此样本已被删除。请刷新列表。",
       "exemplar_key_unavailable": "音频加密密钥不可用。未保存声音样本。请恢复密钥访问权限后重试。",
       "poor_audio": "这段音频不适合作为声音样本。请选择其他片段。",
       "echo_audio": "这段音频包含另一音轨的回声。请选择其他片段。",

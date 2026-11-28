@@ -6671,6 +6671,7 @@
     "ownerCorrected": "Assegnato da te",
     "listeningTimeLeft": "La conferma di ascolto scade tra {{minutes}}:{{seconds}}.",
     "enrollmentErrors": {
+      "sample_missing": "Questo campione è già stato rimosso. Aggiorna l’elenco.",
       "exemplar_key_unavailable": "La chiave di crittografia audio non è disponibile. Nessun campione è stato salvato. Ripristina l’accesso alla chiave e riprova.",
       "poor_audio": "Questo audio non è adatto come campione vocale. Scegli un altro segmento.",
       "echo_audio": "Questo audio contiene un’eco dell’altra traccia. Scegli un altro segmento.",
