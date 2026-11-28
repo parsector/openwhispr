@@ -10,7 +10,7 @@ async function recover(store) {
   await fs.rm(jobsDirectory(store), { recursive: true, force: true });
 }
 
-async function run(job, database, store, scope, budget, model, options = {}) {
+async function runWorker(job, database, store, scope, budget, model, options = {}) {
   job.abortController = new AbortController();
   const signal = job.abortController.signal;
   const started = Date.now();
@@ -150,4 +150,43 @@ async function run(job, database, store, scope, budget, model, options = {}) {
     job.progress.elapsedMs = Date.now() - started;
   }
 }
-module.exports = { run, recover };
+// Track every worker, including report freshness validation, by audio library.
+const active = new Map();
+const erasures = new Map();
+async function run(job, database, store, ...args) {
+  if (erasures.has(store.root)) {
+    await erasures.get(store.root);
+    return run(job, database, store, ...args);
+  }
+  const entry = { job, done: runWorker(job, database, store, ...args) };
+  if (!active.has(store.root)) active.set(store.root, new Set());
+  const jobs = active.get(store.root);
+  jobs.add(entry);
+  try {
+    return await entry.done;
+  } finally {
+    jobs.delete(entry);
+    if (!jobs.size) active.delete(store.root);
+  }
+}
+async function withVoiceErasure(store, erase) {
+  const previous = erasures.get(store.root);
+  let release;
+  const barrier = new Promise(resolve => { release = resolve; });
+  erasures.set(store.root, barrier);
+  try {
+    await previous;
+    const jobs = [...(active.get(store.root) || [])];
+    for (const { job } of jobs) {
+      job.cancelled = true;
+      job.abortController?.abort();
+    }
+    // Cleanup failures must prevent an erasure acknowledgement.
+    await Promise.all(jobs.map(({ done }) => done));
+    return await erase();
+  } finally {
+    if (erasures.get(store.root) === barrier) erasures.delete(store.root);
+    release();
+  }
+}
+module.exports = { run, recover, withVoiceErasure };

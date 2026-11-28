@@ -422,3 +422,43 @@ test("pending key broker has a deadline, cancels promptly and erases late keys",
     f.close();
   }
 });
+
+test("C3 clear voice data waits for active calibration snapshot cleanup", async () => {
+  const f = await fixture(340);
+  const fs = require("node:fs");
+  const path = require("node:path");
+  let entered;
+  const extracting = new Promise(resolve => { entered = resolve; });
+  const model = { ...f.model, extractEmbeddingFromSamples: () => {
+    entered();
+    return new Promise(() => {});
+  } };
+  const job = { state: "running", progress: {} };
+  const running = require("../../src/helpers/speakerInAppCalibration").runJob(
+    job, f.database, f.store, { kind: "all" }, { notes: 34, rows: 340 }, model,
+    { codecModule: path.resolve(__dirname, "../lib/fakeAudioCodec.js") }
+  );
+  try {
+    await Promise.race([extracting, new Promise((_, reject) => {
+      const timer = setTimeout(() => reject(Error('worker did not request embedding')), 15000);
+      timer.unref();
+    })]);
+    const directory = `${f.store.root}.calibration-jobs`;
+    assert.ok(fs.readdirSync(directory).some(name => fs.existsSync(path.join(directory, name, 'snapshot.db'))));
+    const source = fs.readFileSync(path.resolve(__dirname, "../../src/helpers/ipcHandlers.js"), 'utf8');
+    const body = source.match(/ipcMain.handle\("people-clear-voice-apply", (?:async )?\(_event, expected\) => \{([\s\S]*?)\n    \}\);/)[1];
+    const localRequire = require('node:module').createRequire(path.resolve(__dirname, '../../src/helpers/ipcHandlers.js'));
+    const handler = Function('require', 'liveSpeakerIdentifier', 'broadcastToWindows', 'debugLogger',
+      `return async function(_event, expected) {${body}}`)(localRequire,
+      { reconcilePeopleMutation() {} }, () => {}, { error() {} });
+    const result = await handler.call({ databaseManager: f.database, meetingAudioStore: f.store,
+      notifyVectorChanges() {} }, null, undefined);
+    assert.equal(result.success, true);
+    assert.deepEqual(fs.readdirSync(directory), [], 'erase must remove snapshot before returning success');
+    assert.equal(job.state, 'cancelled');
+  } finally {
+    job.abortController?.abort();
+    await running;
+    f.close();
+  }
+});

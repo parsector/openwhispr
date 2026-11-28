@@ -16884,8 +16884,11 @@ class IPCHandlers {
     );
     ipcMain.handle(
       "voice-enrollment-remove",
-      timedEnrollment("remove", (_event, sampleId) => {
-        const result = require("./voiceEnrollment").removeSample(this.databaseManager, sampleId);
+      timedEnrollment("remove", async (_event, sampleId) => {
+        const result = await require("./calibrationWorkerClient").withVoiceErasure(
+          this.meetingAudioStore,
+          () => require("./voiceEnrollment").removeSample(this.databaseManager, sampleId)
+        );
         if (result.success) {
           liveSpeakerIdentifier.invalidateAnchor();
           this.notifyVectorChanges();
@@ -17055,9 +17058,12 @@ class IPCHandlers {
     ipcMain.handle("people-clear-voice-preview", () =>
       require("./peopleActions").previewClearVoiceData(this.databaseManager)
     );
-    ipcMain.handle("people-clear-voice-apply", (_event, expected) => {
+    ipcMain.handle("people-clear-voice-apply", async (_event, expected) => {
       try {
-        const result = require("./peopleActions").clearVoiceData(this.databaseManager, expected);
+        const result = await require("./calibrationWorkerClient").withVoiceErasure(
+          this.meetingAudioStore,
+          () => require("./peopleActions").clearVoiceData(this.databaseManager, expected)
+        );
         if (result.success) {
           liveSpeakerIdentifier.reconcilePeopleMutation({ type: "clear_voice" });
           this.notifyVectorChanges();
@@ -17082,9 +17088,12 @@ class IPCHandlers {
         return { success: false, error: "persistence_failed" };
       }
     });
-    ipcMain.handle("people-apply", (_event, request) => {
+    ipcMain.handle("people-apply", async (_event, request) => {
       try {
-        const result = require("./peopleActions").applyPersonAction(this.databaseManager, request);
+        const apply = () => require("./peopleActions").applyPersonAction(this.databaseManager, request);
+        const result = ["reset", "delete"].includes(request.type)
+          ? await require("./calibrationWorkerClient").withVoiceErasure(this.meetingAudioStore, apply)
+          : apply();
         if (result.success && request.type !== "rename") this.notifyVectorChanges();
         if (result.success) {
           const displayName =

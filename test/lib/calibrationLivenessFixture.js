@@ -11,7 +11,7 @@ async function fixture(
   approved = 90,
   libraryRoot = path.resolve(__dirname, "../..")
 ) {
-  const parent = path.join(process.cwd(), "node_modules/.cache");
+  const parent = require("node:os").tmpdir();
   const directory = createTempDir("calibration-", parent);
   currentDirectory = directory;
   const load = Module._load;
