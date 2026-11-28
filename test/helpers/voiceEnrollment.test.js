@@ -1392,3 +1392,20 @@ test('B2 removing an odd or surplus sample restores sufficient approved evidence
     assert.equal(enrollment.progress(f.db, f.person.id).cleanSpans, 3);
   }
 });
+
+test('B3 a post-commit candidate refresh failure remains committed success', async t => {
+  const f = fixture(t);
+  f.note('post-commit');
+  const [candidate] = enrollment.listCandidates(f.db, f.audio, f.person.id);
+  const { token } = enrollment.play(f.db, f.audio, candidate.id);
+  f.completeReview(candidate.id, token);
+  const status = f.audio.status;
+  f.audio.status = (...args) => {
+    if (f.db.db.prepare('SELECT 1 FROM voice_exemplar_audio').get()) throw Error('refresh failed');
+    return status(...args);
+  };
+  const result = await enrollment.decide(f.db, f.audio, f.extractor, candidate.id, 'approve', token);
+  assert.equal(f.db.db.prepare('SELECT count(*) AS n FROM voice_exemplar_audio').get().n, 1);
+  assert.equal(result.success, true);
+  assert.equal(result.refreshFailed, true);
+});

@@ -1170,7 +1170,12 @@ async function decide(database, store, extractor, id, choice, token, sender = nu
     })();
     if (result.success) {
       forgetPlayback(id);
-      result.offers = candidateReport(database, store, candidate.profileId);
+      try {
+        result.offers = candidateReport(database, store, candidate.profileId);
+      } catch {
+        // Persistence already committed and consumed this listening proof.
+        result.refreshFailed = true;
+      }
     } else decisionFailure(result.error, id, playback, "recheck candidate inside transaction");
     return result;
   } catch (cause) {

@@ -75,7 +75,7 @@ export async function saveEnrollmentDecision(
       api.listVoiceEnrollmentSamples?.(candidate.profileId),
     ]);
     if (!offers || !savedSamples) throw Error("refresh_failed");
-    await refreshPeople();
+    if ((await refreshPeople()) === false) throw Error("refresh_failed");
     return {
       committed: true,
       error: decision.refreshFailed ? "refresh_failed" : "",

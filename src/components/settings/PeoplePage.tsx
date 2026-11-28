@@ -668,8 +668,10 @@ export default function PeoplePage({
     try {
       if (!window.electronAPI.listPeople) throw Error("unavailable");
       setPeople(await window.electronAPI.listPeople());
+      return true;
     } catch {
       setError(true);
+      return false;
     } finally {
       setLoading(false);
       setRefreshing(false);

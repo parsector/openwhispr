@@ -101,3 +101,15 @@ test("committed approval remains visible when the People refresh fails", async (
     ["candidate-3"]
   );
 });
+
+test("B3 an explicitly failed People refresh reports a committed refresh failure", async () => {
+  const { saveEnrollmentDecision } = await import("../../src/components/settings/enrollmentDecision.ts");
+  const candidate = { id: "b3", profileId: 7, rowIds: ["r"] };
+  const result = await saveEnrollmentDecision(candidate, "approve", "proof", {
+    decideVoiceEnrollmentCandidate: async () => ({ success: true }),
+    listVoiceEnrollmentCandidates: async () => ({ candidates: [] }),
+    listVoiceEnrollmentSamples: async () => [],
+  }, [candidate], [], async () => false);
+  assert.equal(result.committed, true);
+  assert.equal(result.error, "refresh_failed");
+});
