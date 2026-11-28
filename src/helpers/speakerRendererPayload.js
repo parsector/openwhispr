@@ -18,13 +18,33 @@ function historyProjection(raw) {
   }
 }
 function speakerRendererPayload(value) {
-  if (Array.isArray(value)) return value.map(speakerRendererPayload);
-  if (!value || typeof value !== "object" || Buffer.isBuffer(value)) return value;
-  const result = { ...value };
-  for (const key of ["speaker_action_log", "speaker_label_undo"])
-    if (key in result) result[key] = historyProjection(result[key]);
-  if (result.note) result.note = speakerRendererPayload(result.note);
-  if (result.notes) result.notes = speakerRendererPayload(result.notes);
+  if (Array.isArray(value)) {
+    const result = value.map(speakerRendererPayload);
+    return result.every((item, i) => item === value[i]) ? value : result;
+  }
+  if (!value || typeof value !== "object" ||
+      ![Object.prototype, null].includes(Object.getPrototypeOf(value))) return value;
+  let result = value;
+  for (const key of Object.keys(value)) {
+    const projected = ["speaker_action_log", "speaker_label_undo"].includes(key)
+      ? historyProjection(value[key]) : speakerRendererPayload(value[key]);
+    if (projected !== value[key]) {
+      if (result === value) result = { ...value };
+      result[key] = projected;
+    }
+  }
   return result;
 }
-module.exports = { speakerRendererPayload };
+// Apply once at the IPC response boundary, including nested note results and
+// future note channels. Main-process database reads remain authoritative.
+function rendererIpcMain(mainIpc) {
+  return new Proxy(mainIpc, {
+    get(target, key) {
+      if (key === "handle") return (channel, listener) => target.handle(channel,
+        async (...args) => speakerRendererPayload(await listener(...args)));
+      const value = Reflect.get(target, key);
+      return typeof value === "function" ? value.bind(target) : value;
+    },
+  });
+}
+module.exports = { speakerRendererPayload, rendererIpcMain };

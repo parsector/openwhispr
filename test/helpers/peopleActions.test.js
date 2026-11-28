@@ -1006,3 +1006,66 @@ test('C2 renderer note reads omit biometric undo data while main retains undo', 
   assert.equal(JSON.stringify(f.db.getNote(noteId)).includes(Buffer.alloc(2048, 34).toString('base64')), true);
   assert.equal(undoPersonAction(f.db, action.id).success, true);
 });
+
+test('R2 inventory projects every note IPC result and retains authoritative undo', async t => {
+  const f = fixture(t); if (!f) return;
+  const person = f.person('Alice', 34);
+  const noteId = f.note('renderer inventory', [{ id: 'r', speaker: 's', speakerName: 'Alice', speakerLockSource: 'user', suggestedProfileId: person.id }], [['s', person]]);
+  const action = applyPersonAction(f.db, { type: 'rename', profileId: person.id, name: 'Alicia' });
+  const raw = f.db.getNote(noteId);
+  const secret = Buffer.alloc(2048, 34).toString('base64');
+  assert.ok(JSON.stringify(raw).includes(secret));
+  const source = fs.readFileSync(path.join(__dirname, '../../src/helpers/ipcHandlers.js'), 'utf8');
+  const ts = require('typescript');
+  const tree = ts.createSourceFile('ipcHandlers.js', source, ts.ScriptTarget.Latest, true, ts.ScriptKind.JS);
+  const handlers = new Map();
+  const base = { handle: (channel, handler) => handlers.set(channel, handler) };
+  const localRequire = Module.createRequire(path.join(__dirname, '../../src/helpers/ipcHandlers.js'));
+  // Execute the production IPC binding (baseline has the direct Electron binding).
+  let ipc = base;
+  for (const statement of tree.statements) {
+    if (!ts.isVariableStatement(statement)) continue;
+    for (const d of statement.declarationList.declarations) {
+      if (d.name.getText(tree) === 'ipcMain')
+        ipc = Function('require', 'mainIpc', `return ${d.initializer.getText(tree)}`)(localRequire, base);
+    }
+  }
+  const inventory = [];
+  function visit(node) {
+    if (ts.isCallExpression(node) && node.expression.getText(tree) === 'ipcMain.handle' && ts.isStringLiteral(node.arguments[0])) {
+      const channel = node.arguments[0].text;
+      const callback = node.arguments[1].getText(tree);
+      // Include all note-reading/writing handlers, including raw n.* / SELECT *
+      // producers. The common registration boundary must also protect new ones.
+      if (/databaseManager\.[A-Za-z]*[Nn]ote[A-Za-z]*\(/.test(callback)) {
+        inventory.push(channel);
+        ipc.handle(channel, () => ({ note: raw, notes: [raw] }));
+      }
+      if (['db-get-note-by-client-id', 'db-update-note-share-state', 'db-get-device-note'].includes(channel)) {
+        const handler = Function('require', 'isRowIdArgument', 'broadcastToWindows', `return (${callback})`).call(
+          { databaseManager: f.db }, localRequire, Number.isSafeInteger, () => {});
+        ipc.handle(channel, handler);
+      }
+    }
+    ts.forEachChild(node, visit);
+  }
+  visit(tree);
+  assert.ok(inventory.length > 30, 'inventory includes all note channels, not just the reported three');
+  console.log('R2 note IPC inventory:', inventory.sort().join(', '));
+  const clientId = raw.client_note_id;
+  const leaks = [];
+  for (const channel of inventory) {
+    const args = channel === 'db-get-note-by-client-id' ? [clientId] : channel === 'db-update-note-share-state' ? [noteId, { is_shared: 1 }] : [noteId];
+    if (channel === 'db-get-device-note') {
+      f.db.setActiveAccountId('previous-account');
+      f.db.setActiveAccountId('current-account');
+    }
+    const payload = await handlers.get(channel)(null, ...args);
+    if (channel === 'db-get-device-note') f.db.setActiveAccountId(null);
+    if (channel === 'db-get-device-note') assert.ok(payload, 'device detail is a real note');
+    if (JSON.stringify(payload).includes(secret)) leaks.push(channel);
+  }
+  assert.deepEqual(leaks, [], 'all inventoried note channels must project raw note rows');
+  assert.ok(JSON.stringify(f.db.getNote(noteId)).includes(secret), 'main keeps authoritative data');
+  assert.equal(undoPersonAction(f.db, action.id).success, true);
+});
