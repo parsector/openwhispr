@@ -752,7 +752,7 @@ function applySpeakerIdentification(
     return segment;
   }
 
-  return normalizeTranscriptSegment(
+  const updated = normalizeTranscriptSegment(
     resolveAutomaticSpeaker(segment, segment.speakerDecision, latestRosterNote, {
       ...segment,
       speaker: identification.speakerId,
@@ -772,6 +772,7 @@ function applySpeakerIdentification(
       speakerAssessmentAvailable: true,
     })
   );
+  return JSON.stringify(updated) === JSON.stringify(segment) ? segment : updated;
 }
 
 function applyNewestSpeakerIdentification(segment: TranscriptSegment): TranscriptSegment {

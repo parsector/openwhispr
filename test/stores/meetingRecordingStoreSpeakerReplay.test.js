@@ -488,3 +488,18 @@ for (const finalChange of [false, true]) {
     }
   });
 }
+
+test('D4 intersecting duplicate speaker ticks preserve rows and publications', async t => {
+  const f = await fixture(t);
+  f.final('same accepted speech', f.now);
+  f.identify('speaker_0', f.now - 100, f.now + 500);
+  const segments = f.rows();
+  assert.equal(segments[0].speakerName, 'A');
+  let publications = 0;
+  const unsubscribe = f.store.useMeetingRecordingStore.subscribe((next, prev) => { if (next.segments !== prev.segments) publications++; });
+  t.after(unsubscribe);
+  for (let i=0; i<100; i++) f.identify('speaker_0', f.now - 100, f.now + 500);
+  assert.equal(f.rows(), segments, 'semantic no-op keeps the published array');
+  assert.equal(f.rows()[0], segments[0]);
+  assert.equal(publications, 0);
+});
