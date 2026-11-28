@@ -1168,7 +1168,8 @@ export default function PeoplePage({
           <AlertDescription>{t("people.exemplarDeviceKeyUnavailable")}</AlertDescription>
         </Alert>
       )}
-      <div className={view === "people" ? "space-y-4" : "hidden"}>
+      {view === "people" && (
+      <div className="space-y-4">
         {refreshing && !loading && (
           <p role="status" className="text-xs text-muted-foreground">
             {t("people.loading")}
@@ -1981,6 +1982,7 @@ export default function PeoplePage({
           </div>
         )}
       </div>
+      )}
       {view === "history" && (
         <div className="space-y-4">
           <SectionHeader title={t("people.actionHistory")} />
