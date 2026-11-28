@@ -10,7 +10,8 @@ async function recover(store) {
   await fs.rm(jobsDirectory(store), { recursive: true, force: true });
 }
 
-async function runWorker(job, database, store, scope, budget, model, options = {}) {
+async function runWorker(entry, database, store, scope, budget, model, options = {}) {
+  const { job } = entry;
   job.abortController = new AbortController();
   const signal = job.abortController.signal;
   const started = Date.now();
@@ -145,8 +146,17 @@ async function runWorker(job, database, store, scope, budget, model, options = {
     // Allow an async decoder to observe abort and kill its child before thread
     // termination. Termination also interrupts synchronous report/SQLite work.
     if (job.cancelled && worker) await new Promise((resolve) => setTimeout(resolve, 25));
-    await worker?.terminate();
-    if (directory) await fs.rm(directory, { recursive: true, force: true });
+    entry.cleanup = async () => {
+      try {
+        await worker?.terminate();
+        if (directory) await fs.rm(directory, { recursive: true, force: true });
+        entry.cleanupFailed = false;
+      } catch (error) {
+        entry.cleanupFailed = true;
+        throw error;
+      }
+    };
+    await entry.cleanup();
     job.progress.elapsedMs = Date.now() - started;
   }
 }
@@ -158,14 +168,16 @@ async function run(job, database, store, ...args) {
     await erasures.get(store.root);
     return run(job, database, store, ...args);
   }
-  const entry = { job, done: runWorker(job, database, store, ...args) };
+  const entry = { job };
+  entry.done = runWorker(entry, database, store, ...args);
   if (!active.has(store.root)) active.set(store.root, new Set());
   const jobs = active.get(store.root);
   jobs.add(entry);
   try {
     return await entry.done;
   } finally {
-    jobs.delete(entry);
+    entry.settled = true;
+    if (!entry.cleanupFailed) jobs.delete(entry);
     if (!jobs.size) active.delete(store.root);
   }
 }
@@ -182,7 +194,14 @@ async function withVoiceErasure(store, erase) {
       job.abortController?.abort();
     }
     // Cleanup failures must prevent an erasure acknowledgement.
-    await Promise.all(jobs.map(({ done }) => done));
+    await Promise.all(jobs.map(async (entry) => {
+      if (entry.settled && entry.cleanupFailed) {
+        await entry.cleanup();
+        const tracked = active.get(store.root);
+        tracked?.delete(entry);
+        if (!tracked?.size) active.delete(store.root);
+      } else await entry.done;
+    }));
     return await erase();
   } finally {
     if (erasures.get(store.root) === barrier) erasures.delete(store.root);

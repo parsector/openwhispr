@@ -462,3 +462,44 @@ test("C3 clear voice data waits for active calibration snapshot cleanup", async 
     f.close();
   }
 });
+
+test('R3 failed snapshot removal remains an erasure barrier on retry', async () => {
+  const f = await fixture(340);
+  const fs = require('node:fs');
+  const promises = require('node:fs/promises');
+  const path = require('node:path');
+  const client = require('../../src/helpers/calibrationWorkerClient');
+  const originalRm = promises.rm;
+  let entered, release;
+  const extracting = new Promise(r => { entered = r; });
+  const model = { ...f.model, extractEmbeddingFromSamples: () => { entered(); return new Promise(r => { release = r; }); } };
+  const job = { state: 'running', progress: {} };
+  const running = client.run(job, f.database, f.store, { kind: 'all' }, { notes: 34, rows: 340 }, model,
+    { codecModule: path.resolve(__dirname, '../lib/fakeAudioCodec.js') });
+  const outcome = running.catch(e => e);
+  let snapshot;
+  try {
+    await extracting;
+    const base = `${f.store.root}.calibration-jobs`;
+    snapshot = path.join(base, fs.readdirSync(base)[0]);
+    assert.ok(fs.existsSync(path.join(snapshot, 'snapshot.db')));
+    promises.rm = async (target, ...args) => {
+      if (target === snapshot) throw Error('injected snapshot rm failure');
+      return originalRm(target, ...args);
+    };
+    release(null);
+    await assert.rejects(client.withVoiceErasure(f.store, () => ({ success: true })), /snapshot rm failure/);
+    await outcome;
+    const retry = await client.withVoiceErasure(f.store, () => ({ success: true })).catch(error => ({ success: false, error }));
+    assert.ok(!retry.success || !fs.existsSync(snapshot), 'erase cannot acknowledge success with a retained snapshot');
+    promises.rm = originalRm;
+    assert.deepEqual(await client.withVoiceErasure(f.store, () => ({ success: true })), { success: true });
+    assert.equal(fs.existsSync(snapshot), false, 'successful retry must verify snapshot removal');
+  } finally {
+    promises.rm = originalRm;
+    release?.(null);
+    job.abortController?.abort();
+    await outcome;
+    f.close();
+  }
+});
