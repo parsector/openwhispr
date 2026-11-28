@@ -1159,8 +1159,11 @@ class MeetingAudioStore {
     for (const manifest of candidates.sort((a, b) => a.startedAt - b.startedAt)) {
       if (usedBytes + incomingBytes <= this.policy.budgetBytes) break;
       if (this.active.has(manifest.noteId)) continue;
+      const accountedBytes = TRACKS.reduce(
+        (sum, track) => sum + (manifest.tracks?.[track]?.byteLength || 0), 0
+      );
       const result = this.delete(this._noteId(manifest.noteId), "evicted");
-      usedBytes -= result.freedBytes;
+      usedBytes -= accountedBytes;
       removed.push({ noteId: manifest.noteId, reason: "evicted", ...result });
     }
     return { ...usage, usedBytes, evictions: this.evictions, removed };

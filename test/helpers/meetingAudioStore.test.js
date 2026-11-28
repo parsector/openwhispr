@@ -496,6 +496,7 @@ test('D3 retention accounts for archived bytes without authenticating old chunks
   assert.ok(result.usedBytes > 0);
   assert.equal(decrypts, 0, 'retention accounting must not decrypt unrelated meetings');
   assert.ok(manifests <= 200, 'avoid the redundant third archive traversal');
+  assert.equal(result.usedBytes, store.usage().usedBytes);
 });
 
 test('D6 clean completed recordings do not authenticate archived chunks at startup', t => {
@@ -518,4 +519,47 @@ test('D6 clean completed recordings do not authenticate archived chunks at start
   reopened.cancelRecovery();
   console.log(JSON.stringify({ ms, decrypts, meetings: 20, chunks: 120 }));
   assert.equal(decrypts, 0, 'clean recordings must use lazy playback authentication');
+});
+
+test('R7 eviction returns manifest bytes even with an unindexed incomplete tail', t => {
+  const f = fixture(t);
+  const store = f.makeStore();
+  store.cancelRecovery();
+  store.begin(1, f.clock);
+  store.append(1, 'mic', signal(5, 220), f.clock);
+  store.fail(1, 'interrupted write');
+  fs.writeFileSync(path.join(f.root, '1', 'mic-0000999.owac'), Buffer.alloc(200000));
+  store.begin(2, f.clock + 1000);
+  store.append(2, 'system', signal(5, 440), f.clock + 1000);
+  store.finish(2);
+  const remaining = store.status(2).bytes;
+  store.policy.budgetBytes = remaining;
+  const result = store.enforce();
+  assert.equal(result.removed[0].noteId, 1);
+  assert.equal(result.usedBytes, store.usage().usedBytes, 'returned accounting equals a fresh manifest inventory');
+  assert.equal(result.usedBytes, remaining);
+  assert.ok(result.usedBytes >= 0);
+});
+
+test('D2 queued multi-chunk PCM retains exact bytes, track and order through finish', async t => {
+  const f = fixture(t);
+  const store = f.makeStore();
+  let release;
+  const blocked = new Promise(r => { release = r; });
+  store.codec = { ...fakeCodec, encodeAsync: async pcm => { await blocked; return fakeCodec.encode(pcm); } };
+  store.begin(1);
+  const mic = [signal(5, 220), signal(5, 330), signal(2, 440)];
+  const system = [signal(5, 550), signal(5, 660), signal(2, 770)];
+  const pending = [];
+  for (let i = 0; i < 3; i++) {
+    pending.push(store.appendAsync(1, 'mic', mic[i], f.clock));
+    pending.push(store.appendAsync(1, 'system', system[i], f.clock));
+  }
+  const finishing = store.finishAsync(1);
+  release();
+  await Promise.all([...pending, finishing]);
+  for (const [track, chunks] of [['mic', mic], ['system', system]]) {
+    assert.deepEqual(store.status(1).tracks[track].chunks.map(c => c.startSample), [0, 5 * RATE, 10 * RATE]);
+    assert.deepEqual(store.span(1, track, 0, 12).wav.subarray(44), Buffer.concat(chunks));
+  }
 });
