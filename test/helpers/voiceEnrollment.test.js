@@ -1473,3 +1473,44 @@ test('B7 a muted sender cannot complete a listening proof', t => {
   sender.emit('audio-state-changed', { audible: false });
   assert.equal(enrollment.complete(f.db, f.audio, candidate.id, playback.token, sender).success, false);
 });
+
+for (const origin of ['approved', 'mapping', 'confirmed']) {
+  test(`R5 mixed ${origin} and user owners refuse shared audio in listing and save`, async t => {
+    const f = fixture(t);
+    const { noteId } = f.note('mixed-owners', 2);
+    const doc = JSON.parse(f.db.getNote(noteId).transcript);
+    const bob = f.db.createNamedSpeakerProfile('Bob');
+    doc.rows[1].audioSpan = { ...doc.rows[0].audioSpan };
+    doc.rows[1].speaker = doc.rows[0].speaker;
+    // Alice's attribution is authoritative without the exact user-lock marker.
+    delete doc.rows[0].speakerLockSource;
+    doc.rows[0].speakerStatus = 'confirmed';
+    if (origin === 'mapping') {
+      delete doc.rows[0].suggestedProfileId;
+      f.db.db.prepare('INSERT OR REPLACE INTO speaker_mappings(note_id,speaker_id,profile_id,display_name) VALUES(?,?,?,?)')
+        .run(noteId, doc.rows[0].speaker, f.person.id, 'Alex');
+    }
+    if (origin === 'confirmed') doc.rows[0].speakerLockSource = 'cluster';
+    f.db.db.prepare('UPDATE notes SET transcript=? WHERE id=?').run(JSON.stringify(doc), noteId);
+    assert.equal(JSON.parse(f.db.getNote(noteId).transcript).rows[0].speakerLockSource, origin === 'confirmed' ? 'cluster' : undefined);
+    const candidate = enrollment.listCandidates(f.db, f.audio, f.person.id).find(c => c.rowIds.includes(doc.rows[0].id));
+    assert.ok(candidate);
+    const { token } = enrollment.play(f.db, f.audio, candidate.id);
+    f.completeReview(candidate.id, token);
+    // Race a correction after locate/embed begins, so the transaction's real
+    // focused-save guard must independently reject it.
+    const originalExtract = f.extractor.extractEmbeddingFromSamples;
+    f.extractor.extractEmbeddingFromSamples = async (...args) => {
+      const vector = await originalExtract(...args);
+      const { applySpeakerCorrection } = require('../../src/helpers/speakerCorrectionTransaction');
+      assert.equal(applySpeakerCorrection(f.db, null, { type: 'apply', noteId, id: `mixed-${origin}`,
+        scope: 'row', rowIds: [doc.rows[1].id], name: 'Bob', profileId: bob.id }).success, true);
+      return vector;
+    };
+    const result = await enrollment.decide(f.db, f.audio, f.extractor, candidate.id, 'approve', token);
+    assert.equal(result.success, false, 'focused save refuses mixed ownership');
+    assert.equal(enrollment.listCandidates(f.db, f.audio, f.person.id).length, 0, 'Alice listing refuses');
+    assert.equal(enrollment.listCandidates(f.db, f.audio, bob.id).length, 0, 'Bob listing refuses');
+    assert.equal(f.db.db.prepare('SELECT count(*) n FROM voice_exemplar_audio').get().n, 0);
+  });
+}

@@ -126,6 +126,20 @@ function attributed(db, noteId, row, profileId) {
     )
     .get(noteId, row.speaker, profileId);
 }
+// Resolve the same authoritative ownership used by enrollment attribution.
+// Explicit row ownership wins over an older shared machine-cluster mapping.
+function effectiveOwner(db, noteId, row) {
+  if (row.speakerLockSource === "user")
+    return row.suggestedProfileId != null ? `profile:${row.suggestedProfileId}` : `name:${row.speakerName}`;
+  if (row.suggestedProfileId != null) return `profile:${row.suggestedProfileId}`;
+  const mapped = (row.diarizationRunId && db.prepare(
+    "SELECT profile_id FROM speaker_run_mappings WHERE note_id=? AND run_id=? AND cluster_id=?"
+  ).get(noteId, row.diarizationRunId, row.speaker)) || db.prepare(
+    "SELECT profile_id FROM speaker_mappings WHERE note_id=? AND speaker_id=?"
+  ).get(noteId, row.speaker);
+  if (mapped?.profile_id != null) return `profile:${mapped.profile_id}`;
+  return row.speakerStatus === "confirmed" && row.speakerName ? `name:${row.speakerName}` : null;
+}
 function clean(db, sample) {
   if (sample.durable_audio) return sample.valid !== 0;
   const rows = rowsFor(db, sample.note_id);
@@ -478,10 +492,9 @@ function createEligibilityContext(database, store) {
       };
     const overlap = rows.some((other) => {
       if (other === row || other.deleted) return false;
-      const conflictingOwners =
-        other.speakerLockSource === "user" && row.speakerLockSource === "user" &&
-        (other.suggestedProfileId ?? other.speakerName) !==
-          (row.suggestedProfileId ?? row.speakerName);
+      const owner = effectiveOwner(db, note.id, row);
+      const otherOwner = effectiveOwner(db, note.id, other);
+      const conflictingOwners = owner != null && otherOwner != null && owner !== otherOwner;
       if (other.speaker === row.speaker && !conflictingOwners) return false;
       const otherSpan = resolve(note, rows, other, status);
       return (
