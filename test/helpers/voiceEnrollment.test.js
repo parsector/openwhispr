@@ -1369,3 +1369,26 @@ test('B1 shared machine cluster cannot enrol overlapping human owners', t => {
   assert.equal(enrollment.listCandidates(f.db, f.audio, f.person.id).length, 0);
   assert.equal(enrollment.listCandidates(f.db, f.audio, bob.id).length, 0);
 });
+
+test('B2 removing an odd or surplus sample restores sufficient approved evidence', async t => {
+  const f = fixture(t);
+  f.note('clean-a', 2);
+  f.note('clean-b', 1);
+  for (const candidate of enrollment.listCandidates(f.db, f.audio, f.person.id)) {
+    const { token } = enrollment.play(f.db, f.audio, candidate.id);
+    f.completeReview(candidate.id, token);
+    assert.equal((await enrollment.decide(f.db, f.audio, f.extractor, candidate.id, 'approve', token)).success, true);
+  }
+  assert.equal(enrollment.progress(f.db, f.person.id).usable, true);
+  for (const odd of [true, false]) {
+    f.note(`surplus-${odd}`);
+    f.extractor.extractEmbeddingFromSamples = async () => odd ? f.vector(0, 1) : f.vector(1);
+    const [candidate] = enrollment.listCandidates(f.db, f.audio, f.person.id);
+    const { token } = enrollment.play(f.db, f.audio, candidate.id);
+    f.completeReview(candidate.id, token);
+    assert.equal((await enrollment.decide(f.db, f.audio, f.extractor, candidate.id, 'approve', token)).success, true);
+    assert.equal(enrollment.removeSample(f.db, candidate.id).success, true);
+    assert.equal(enrollment.progress(f.db, f.person.id).usable, true, `remaining evidence after odd=${odd}`);
+    assert.equal(enrollment.progress(f.db, f.person.id).cleanSpans, 3);
+  }
+});

@@ -1285,6 +1285,11 @@ function removeSample(database, sampleId) {
         ? null
         : JSON.stringify({ ...sample, embedding: sample.embedding.toString("base64") })
     );
+    // Removing evidence intentionally re-evaluates the still-approved samples,
+    // just as approval does. Invalid/conflicting survivors still veto usability.
+    db.prepare("UPDATE speaker_profiles SET voice_needs_reapproval = 0 WHERE id = ?").run(
+      sample.profile_id
+    );
     rebuild(db, sample.profile_id);
     history.add(db, {
       id: actionId,
