@@ -217,7 +217,11 @@ function restore(previous) {
   state = next;
   return current();
 }
-function effectiveFloor() {
-  return state.statuses.similarityFloor === "calibrated" ? state.values.similarityFloor : 0.6;
+function effectivePolicy() {
+  // Configured guesses remain effective until the owner applies other values.
+  return { ...state.values };
 }
-module.exports = { DEFAULTS, configure, current, apply, restore, effectiveFloor };
+function effectiveFloor() {
+  return effectivePolicy().similarityFloor;
+}
+module.exports = { DEFAULTS, configure, current, apply, restore, effectiveFloor, effectivePolicy };

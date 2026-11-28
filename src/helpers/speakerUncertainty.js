@@ -1,13 +1,12 @@
-const { current, effectiveFloor } = require("./speakerDecisionThresholds");
+const { effectivePolicy } = require("./speakerDecisionThresholds");
 // Reasons are emitted only when the corresponding measurement exists. Keep the
 // row payload open-ended so later analyzers can add evidence without migration.
 function matchReason(best, runnerUp) {
   if (!best) return null;
-  if (runnerUp && best.score - runnerUp.score < current().values.runnerUpMargin) {
+  if (runnerUp && best.score - runnerUp.score < effectivePolicy().runnerUpMargin) {
     return { reason: "close_match", candidates: [best.name, runnerUp.name] };
   }
-  // This uncertainty-only default is another guess until owner calibration.
-  if (best.score <= effectiveFloor()) return { reason: "not_sure" };
+  if (best.score <= effectivePolicy().similarityFloor) return { reason: "not_sure" };
   return null;
 }
 
@@ -15,7 +14,7 @@ function shortSpanReason(span) {
   return span &&
     Number.isFinite(span.start) &&
     Number.isFinite(span.end) &&
-    span.end - span.start < current().values.minimumVoicedSeconds
+    span.end - span.start < effectivePolicy().minimumVoicedSeconds
     ? { reason: "too_short" }
     : null;
 }

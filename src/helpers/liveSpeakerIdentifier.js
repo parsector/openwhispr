@@ -49,8 +49,8 @@ const SPEECH_THRESHOLD = 0.15;
 const SILENCE_THRESHOLD = 0.08;
 const SILENCE_WINDOWS_TO_END = 24;
 // Anchor defaults below are still guesses until an owner report is applied.
-const matchFloor = () => speakerThresholds.current().values.similarityFloor;
-const matchMargin = () => speakerThresholds.current().values.runnerUpMargin;
+const matchFloor = () => speakerThresholds.effectivePolicy().similarityFloor;
+const matchMargin = () => speakerThresholds.effectivePolicy().runnerUpMargin;
 const anchorFloor = () =>
   speakerThresholds.current().statuses?.similarityFloor === "calibrated" ? matchFloor() : 0.6;
 const anchorMargin = () =>
@@ -58,7 +58,7 @@ const anchorMargin = () =>
 const anchorMinSamples = () =>
   SAMPLE_RATE *
   (speakerThresholds.current().statuses?.minimumVoicedSeconds === "calibrated"
-    ? speakerThresholds.current().values.minimumVoicedSeconds
+    ? speakerThresholds.effectivePolicy().minimumVoicedSeconds
     : 3);
 const ANCHOR_MIN_CONSISTENCY = 0.8;
 const RECLUSTER_SIMILARITY = 0.93;
@@ -1110,7 +1110,7 @@ class LiveSpeakerIdentifier {
     // wasted main-thread memcpy during continuous speech.
     if (
       totalSampleCount(this.speechChunks) <
-      SAMPLE_RATE * speakerThresholds.current().values.minimumVoicedSeconds
+      SAMPLE_RATE * speakerThresholds.effectivePolicy().minimumVoicedSeconds
     ) {
       return;
     }

@@ -17272,7 +17272,7 @@ class IPCHandlers {
               best.profile,
               scope,
               {
-                acousticAccepted: best.score > 0.6 && !reason,
+                acousticAccepted: best.score > require("./speakerDecisionThresholds").effectivePolicy().similarityFloor && !reason,
               }
             );
             const evidence = speakerScope.decision(scope, {
@@ -17283,9 +17283,9 @@ class IPCHandlers {
               profiles,
               scores: { best: best.score, runnerUp: ranked[1]?.score ?? 0 },
               effectiveThresholds: {
-                ...require("./speakerDecisionThresholds").current().values,
+                ...require("./speakerDecisionThresholds").effectivePolicy(),
                 similarityFloor: require("./speakerDecisionThresholds").effectiveFloor(),
-                retroactiveFloor: 0.6,
+                retroactiveFloor: require("./speakerDecisionThresholds").effectivePolicy().similarityFloor,
               },
               rejectionReason: allowed ? null : "retroactive_rejected",
             });
@@ -18136,7 +18136,7 @@ class IPCHandlers {
                   profiles,
                   scores: { best: bestSim, runnerUp: runnerUpSim },
                   effectiveThresholds: {
-                    ...require("./speakerDecisionThresholds").current().values,
+                    ...require("./speakerDecisionThresholds").effectivePolicy(),
                     similarityFloor: require("./speakerDecisionThresholds").effectiveFloor(),
                   },
                   rejectionReason: !eligibleWinner

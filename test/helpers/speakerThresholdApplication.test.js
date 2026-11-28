@@ -162,3 +162,11 @@ test("threshold evidence from an old or unknown embedding space resets to uncali
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("A3 uncertainty uses the same configured floor as live recognition", () => {
+  const config = require("../../src/helpers/speakerDecisionThresholds");
+  config.configure(null);
+  const { matchReason } = require("../../src/helpers/speakerUncertainty");
+  assert.equal(config.current().values.similarityFloor, 0.65);
+  assert.equal(matchReason({ score: 0.62, name: "A" }, null)?.reason, "not_sure");
+});
