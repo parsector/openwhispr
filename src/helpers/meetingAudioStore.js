@@ -1102,7 +1102,9 @@ class MeetingAudioStore {
     let usedBytes = 0;
     for (const name of fs.readdirSync(this.root)) {
       if (!/^\d+$/.test(name)) continue;
-      usedBytes += this.status(Number(name)).bytes;
+      const manifest = this._manifest(Number(name));
+      if (manifest && !["deleted", "expired", "evicted"].includes(manifest.status))
+        usedBytes += TRACKS.reduce((sum, track) => sum + (manifest.tracks?.[track]?.byteLength || 0), 0);
     }
     const hasExemplars = this.database?.db
       ?.prepare(
@@ -1140,7 +1142,8 @@ class MeetingAudioStore {
         removed.push({ noteId, reason: "expired", ...this.delete(noteId, "expired") });
       } else candidates.push(manifest);
     }
-    let { usedBytes } = this.usage();
+    const usage = this.usage();
+    let { usedBytes } = usage;
     for (const manifest of candidates.sort((a, b) => a.startedAt - b.startedAt)) {
       if (usedBytes + incomingBytes <= this.policy.budgetBytes) break;
       if (this.active.has(manifest.noteId)) continue;
@@ -1148,7 +1151,7 @@ class MeetingAudioStore {
       usedBytes -= result.freedBytes;
       removed.push({ noteId: manifest.noteId, reason: "evicted", ...result });
     }
-    return { ...this.usage(), removed };
+    return { ...usage, usedBytes, evictions: this.evictions, removed };
   }
 }
 

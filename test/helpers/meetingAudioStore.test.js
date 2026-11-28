@@ -471,3 +471,29 @@ test('D2 queued tracks stay ordered and retention backpressure is bounded', asyn
   await assert.rejects(store.appendAsync(2, 'mic', Buffer.alloc(RATE * 2 * 2 * 30 + 2)), /queue is full/);
   store.fail(2, 'queue is full');
 });
+
+test('D3 retention accounts for archived bytes without authenticating old chunks', t => {
+  const f = fixture(t);
+  const store = f.makeStore();
+  store.cancelRecovery();
+  const enforce = store.enforce;
+  store.enforce = () => ({ usedBytes: 0, budgetBytes: 2 ** 40 });
+  const pcm = signal(1, 220);
+  for (let note = 1; note <= 100; note++) {
+    store.begin(note);
+    store.append(note, 'mic', pcm, f.clock);
+    store.finish(note);
+  }
+  store.enforce = enforce;
+  let decrypts = 0, manifests = 0;
+  const decrypt = store.encryption.decryptBytes;
+  store.encryption.decryptBytes = bytes => { decrypts++; return decrypt(bytes); };
+  const manifest = store._manifest.bind(store);
+  store._manifest = (...args) => { manifests++; return manifest(...args); };
+  const start = performance.now();
+  const result = store.enforce(100);
+  console.log(JSON.stringify({ ms: performance.now() - start, decrypts, manifests, usedBytes: result.usedBytes }));
+  assert.ok(result.usedBytes > 0);
+  assert.equal(decrypts, 0, 'retention accounting must not decrypt unrelated meetings');
+  assert.ok(manifests <= 200, 'avoid the redundant third archive traversal');
+});
