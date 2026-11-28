@@ -355,6 +355,8 @@ function noteSpaceListCondition(column, spaceIds) {
   };
 }
 
+const speakerProfileSnapshots = new WeakMap();
+
 class DatabaseManager {
   constructor() {
     this.db = null;
@@ -10783,6 +10785,16 @@ class DatabaseManager {
   getSpeakerProfiles(includeEmbedding = false, { includeProvisional = false, noteId } = {}) {
     try {
       if (!this.db) throw new Error("Database not initialized");
+      const identity = includeEmbedding && noteId === undefined && !this.db.inTransaction
+        ? require("./voiceExemplarAudio").verificationIdentity(this.db)
+        : null;
+      const version = identity
+        ? `${this.db.prepare("SELECT total_changes() AS n").get().n}:${this.db.pragma("data_version", { simple: true })}`
+        : null;
+      const cached = speakerProfileSnapshots.get(this.db);
+      if (identity && cached?.version === version && cached.keyHash === identity.keyHash &&
+          cached.decrypt === identity.decrypt && cached.includeProvisional === includeProvisional)
+        return cached.profiles.map(p => ({ ...p, embedding: Buffer.from(p.embedding) }));
       // Embeddings are only returned for auto-matching, so restrict them to the
       // current feature-extraction version. Legacy-space embeddings would produce
       // meaningless cosine scores; the profile survives (name/email) and is matched
@@ -10813,7 +10825,7 @@ class DatabaseManager {
       // Approved evidence is authoritative even when the derived profile cache
       // is missing. Resolve from its saved vectors without reconstructing audio
       // or repairing the separate diarization-centroid write path.
-      return profiles
+      const resolvedProfiles = profiles
         .map((profile) => {
           const { result, embedding } = require("./voiceEnrollment").resolveProfile(
             this.db,
@@ -10833,6 +10845,11 @@ class DatabaseManager {
             profile.embedding?.length === EMBEDDING_DIM * 4 &&
             (includeProvisional || profile.voice_usable === 1)
         );
+      if (identity) speakerProfileSnapshots.set(this.db, {
+        version, ...identity, includeProvisional,
+        profiles: resolvedProfiles.map(p => ({ ...p, embedding: Buffer.from(p.embedding) })),
+      });
+      return resolvedProfiles;
     } catch (error) {
       debugLogger.error("Error getting speaker profiles", { error: error.message }, "database");
       throw error;

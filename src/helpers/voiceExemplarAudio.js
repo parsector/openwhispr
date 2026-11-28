@@ -9,6 +9,20 @@ function registerStore(db, store) {
   stores.set(db, store);
 }
 
+function verificationIdentity(db) {
+  const encryption = stores.get(db)?.encryption || crypto;
+  const key = encryption.getWorkerKey?.();
+  if (!key) return null;
+  try {
+    return {
+      keyHash: createHash("sha256").update(key).digest("hex"),
+      decrypt: encryption.decryptBytes,
+    };
+  } finally {
+    key.fill(0);
+  }
+}
+
 function availability(db, id) {
   const result = play(db, stores.get(db), id);
   return { state: result?.state || "unavailable", reason: result?.error || null };
@@ -385,6 +399,7 @@ module.exports = {
   save,
   play,
   availability,
+  verificationIdentity,
   registerStore,
   sweepOrphans,
   scrubVectorSnapshots,
