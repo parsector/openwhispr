@@ -844,6 +844,10 @@ function locate(database, store, id) {
 function play(database, store, id, sender = null) {
   exemplarAudio.registerStore(database.db, store);
   forgetPlayback(id);
+  if (sender) {
+    for (const [previousId, session] of played)
+      if (session.sender === sender) forgetPlayback(previousId);
+  }
   const exemplar = exemplarAudio.play(database.db, store, id);
   if (exemplar) return exemplar;
   const candidate = locate(database, store, id);
@@ -880,7 +884,7 @@ function play(database, store, id, sender = null) {
     session.audioListener = (event) => {
       const at = (store.now || Date.now)();
       if (session.audibleSince != null) session.audibleMs += Math.max(0, at - session.audibleSince);
-      session.audibleSince = event.audible ? at : null;
+      session.audibleSince = event.audible && !sender.isAudioMuted?.() ? at : null;
     };
     sender.on("audio-state-changed", session.audioListener);
   }
@@ -901,6 +905,7 @@ function complete(database, store, id, token, sender = null) {
   )
     return { success: false, error: "playback_required" };
   if (sender) {
+    if (sender.isAudioMuted?.()) return { success: false, error: "playback_required" };
     const audibleMs =
       session.audibleMs +
       (session.audibleSince == null ? 0 : Math.max(0, now - session.audibleSince));

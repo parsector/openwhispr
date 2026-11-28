@@ -1442,3 +1442,34 @@ test('B6 source integrity errors are not classified as retryable writes', async 
   assert.deepEqual(await enrollment.decide(f.db, f.audio, f.extractor, candidate.id, 'approve', token),
     { success: false, error: 'span_mismatch' });
 });
+
+test('B7 starting another candidate invalidates the sender previous proof', t => {
+  const f = fixture(t);
+  f.note('competing-playback', 2);
+  let now = 1000;
+  f.audio.now = () => now;
+  const sender = new EventEmitter();
+  const [first, second] = enrollment.listCandidates(f.db, f.audio, f.person.id);
+  const a = enrollment.play(f.db, f.audio, first.id, sender);
+  const b = enrollment.play(f.db, f.audio, second.id, sender);
+  sender.emit('audio-state-changed', { audible: true });
+  now += 5000;
+  sender.emit('audio-state-changed', { audible: false });
+  assert.equal(enrollment.complete(f.db, f.audio, first.id, a.token, sender).success, false);
+  assert.equal(enrollment.complete(f.db, f.audio, second.id, b.token, sender).success, true);
+});
+
+test('B7 a muted sender cannot complete a listening proof', t => {
+  const f = fixture(t);
+  f.note('muted-playback');
+  let now = 1000;
+  f.audio.now = () => now;
+  const sender = new EventEmitter();
+  sender.isAudioMuted = () => true;
+  const [candidate] = enrollment.listCandidates(f.db, f.audio, f.person.id);
+  const playback = enrollment.play(f.db, f.audio, candidate.id, sender);
+  sender.emit('audio-state-changed', { audible: true });
+  now += 5000;
+  sender.emit('audio-state-changed', { audible: false });
+  assert.equal(enrollment.complete(f.db, f.audio, candidate.id, playback.token, sender).success, false);
+});
