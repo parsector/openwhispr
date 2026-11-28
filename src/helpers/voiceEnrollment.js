@@ -477,7 +477,12 @@ function createEligibilityContext(database, store) {
           : "resolution",
       };
     const overlap = rows.some((other) => {
-      if (other === row || other.deleted || other.speaker === row.speaker) return false;
+      if (other === row || other.deleted) return false;
+      const conflictingOwners =
+        other.speakerLockSource === "user" && row.speakerLockSource === "user" &&
+        (other.suggestedProfileId ?? other.speakerName) !==
+          (row.suggestedProfileId ?? row.speakerName);
+      if (other.speaker === row.speaker && !conflictingOwners) return false;
       const otherSpan = resolve(note, rows, other, status);
       return (
         !otherSpan.reason &&

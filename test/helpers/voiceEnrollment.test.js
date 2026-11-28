@@ -1355,3 +1355,17 @@ test('overlapping speech is not offered and clipped audio cannot be approved', a
   assert.deepEqual(decision, { success: false, error: 'poor_audio' });
   assert.equal(f.db.db.prepare('SELECT COUNT(*) n FROM voice_exemplars').get().n, 0);
 });
+
+test('B1 shared machine cluster cannot enrol overlapping human owners', t => {
+  const f = fixture(t);
+  const { noteId } = f.note('two-owners', 2);
+  const doc = JSON.parse(f.db.getNote(noteId).transcript);
+  doc.rows[1].audioSpan = { ...doc.rows[0].audioSpan };
+  f.db.updateNote(noteId, { transcript: JSON.stringify(doc) });
+  const bob = f.db.createNamedSpeakerProfile('Bob');
+  const { applySpeakerCorrection } = require('../../src/helpers/speakerCorrectionTransaction');
+  assert.equal(applySpeakerCorrection(f.db, null, { type: 'apply', noteId, id: 'bob-owner',
+    scope: 'row', rowIds: [doc.rows[1].id], name: 'Bob', profileId: bob.id }).success, true);
+  assert.equal(enrollment.listCandidates(f.db, f.audio, f.person.id).length, 0);
+  assert.equal(enrollment.listCandidates(f.db, f.audio, bob.id).length, 0);
+});
