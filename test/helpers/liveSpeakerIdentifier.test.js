@@ -1081,3 +1081,21 @@ test("A4 trailing silence cannot satisfy the minimum voiced duration", async () 
   }
   assert.equal(events.filter(event => event.displayName).length, 0);
 });
+
+test("A5 reconsideration uses the configured uncalibrated policy", () => {
+  const config = require("../../src/helpers/speakerDecisionThresholds");
+  config.configure(null);
+  const { LiveSpeakerIdentifier } = loadIdentifier();
+  const identifier = new LiveSpeakerIdentifier();
+  const vector = unit([1, 0, 0]);
+  identifier.getSpeakerProfiles = () => [
+    { id: 1, display_name: "Alice", embedding: unit([0.8, 0.6, 0]), voice_usable: 1 },
+    { id: 2, display_name: "Bob", embedding: unit([0.75, 0, Math.sqrt(1 - 0.75 ** 2)]), voice_usable: 1 },
+  ];
+  identifier.getSpeakerScope = () => ({ noteId: 42, revision: "ab", roster: [], eligibleProfileIds: [1, 2] });
+  const live = identifier._resolveSpeakerForEmbedding(vector);
+  const reconsidered = identifier.matchEligibleCluster(live.speakerId, vector, { evaluateRow: true });
+  assert.equal(live.displayName, "Alice");
+  assert.equal(reconsidered.profile?.id, 1);
+  assert.deepEqual(reconsidered.speakerDecision.effectiveThresholds, live.speakerDecision.effectiveThresholds);
+});

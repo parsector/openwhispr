@@ -292,7 +292,7 @@ class LiveSpeakerIdentifier {
         profile: best?.profile,
         profiles,
         scores: best ? { best: best.similarity, runnerUp } : null,
-        effectiveThresholds: { similarityFloor: matchFloor(), runnerUpMargin: anchorMargin() },
+        effectiveThresholds: { similarityFloor: matchFloor(), runnerUpMargin: matchMargin() },
         rejectionReason: reason,
       }),
     });
@@ -325,7 +325,7 @@ class LiveSpeakerIdentifier {
           (this.transientCohorts.get(speakerId) || "system")
       )
         runnerUp = Math.max(runnerUp, speakerEmbeddings.cosineSimilarity(centroid, other));
-    if (best.similarity - runnerUp < anchorMargin()) return rejected("close_match", best, runnerUp);
+    if (best.similarity - runnerUp < matchMargin()) return rejected("close_match", best, runnerUp);
     const scope = context.scope || this._scope();
     const accepted = rosterPolicy.eligible(scope, best.profile.id);
     const evidence = speakerScope.decision(scope, {
@@ -334,7 +334,7 @@ class LiveSpeakerIdentifier {
       profile: best.profile,
       profiles,
       scores: { best: best.similarity, runnerUp },
-      effectiveThresholds: { similarityFloor: matchFloor(), runnerUpMargin: anchorMargin() },
+      effectiveThresholds: { similarityFloor: matchFloor(), runnerUpMargin: matchMargin() },
       rejectionReason: accepted ? null : "outside_roster",
     });
     return accepted
