@@ -429,3 +429,62 @@ test('D4 speaker ticks outside transcript windows preserve the published segment
   assert.equal(publications, 0);
   assert.equal(f.rows(), segments);
 });
+
+for (const finalChange of [false, true]) {
+  test(`R1 producer voice change preserves Alice rows (${finalChange ? 'final' : 'live'})`, async t => {
+    const f = await fixture(t);
+    const Module = require('node:module');
+    const modulePath = require.resolve('../../src/helpers/liveSpeakerIdentifier');
+    const original = Module._load;
+    let vector = Float32Array.of(1, 0);
+    Module._load = function(name, ...args) {
+      if (name === './speakerEmbeddings') return {
+        MAX_EMBEDDING_SECONDS: 8,
+        extractEmbeddingFromSamples: async () => vector,
+        cosineSimilarity: (a, b) => a.reduce((s, v, i) => s + v * b[i], 0),
+      };
+      return original.call(this, name, ...args);
+    };
+    delete require.cache[modulePath];
+    let LiveSpeakerIdentifier;
+    try { ({ LiveSpeakerIdentifier } = require(modulePath)); } finally { Module._load = original; }
+    const producer = new LiveSpeakerIdentifier();
+    producer.enabled = true;
+    producer.getSpeakerProfiles = () => [
+      { id: 1, display_name: 'Alice', embedding: Float32Array.of(1, 0), voice_usable: 1 },
+      { id: 2, display_name: 'Bob', embedding: Float32Array.of(0, 1), voice_usable: 1 },
+    ];
+    producer.getSpeakerScope = () => require('../../src/helpers/speakerRosterPolicy').resolveSpeakerRoster(
+      { id: NOTE_ID, participants: '[]', speaker_roster_revision: 0 }, null, producer.getSpeakerProfiles());
+    const events = [];
+    producer.onSpeakerIdentified = event => {
+      events.push(event);
+      // The IPC adapter converts the producer's sample-clock seconds to captured timestamps.
+      f.callbacks.MeetingSpeakerIdentified({ ...event,
+        startTime: f.now + event.startTime * 1000, endTime: f.now + event.endTime * 1000 });
+    };
+    producer.speechActive = true;
+    producer.segmentStartSample = 0;
+    producer.segmentEndSample = 32000;
+    producer.speechChunks = [new Float32Array(32000).fill(0.1)];
+    producer.speechVoicedSamples = 32000;
+    f.final('Alice earlier', f.now + 500);
+    await producer._identifyActiveSpeechSegment(true);
+    assert.equal(f.rows()[0].speakerName, 'Alice');
+    vector = Float32Array.of(0, 1);
+    producer.speechChunks.push(new Float32Array(32000).fill(0.2));
+    producer.speechVoicedSamples += 32000;
+    producer.segmentEndSample = 64000;
+    f.final('Bob later', f.now + 3500);
+    await producer[finalChange ? '_finalizeSpeechSegment' : '_identifyActiveSpeechSegment'](true);
+    assert.equal(f.rows()[0].speakerName, 'Alice', 'Bob must not rewrite earlier Alice speech');
+    assert.equal(f.rows()[1].speakerName, 'Bob');
+    assert.ok(events[1].startTime >= 2, 'new segment begins at the observed change boundary');
+    if (!finalChange) {
+      assert.equal(producer.segmentStartSample, 32000);
+      assert.equal(producer.speechChunks.reduce((n, c) => n + c.length, 0), 32000);
+      await producer._finalizeSpeechSegment();
+      assert.equal(f.rows()[0].speakerName, 'Alice', 'finalization retains the split');
+    }
+  });
+}
