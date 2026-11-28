@@ -4104,20 +4104,20 @@ class IPCHandlers {
           this.notifyVectorChanges();
           this._asyncMirrorWrite(result.note);
         }
-        return result;
+        return require("./speakerRendererPayload").speakerRendererPayload(result);
       }
     );
 
     ipcMain.handle("db-get-note", async (event, id) => {
-      return this.databaseManager.getNote(id);
+      return require("./speakerRendererPayload").speakerRendererPayload(this.databaseManager.getNote(id));
     });
 
     ipcMain.handle("db-get-notes", async (event, noteType, limit, folderId, spaceId, spaceIds) => {
-      return this.databaseManager.getNotes(noteType, limit, folderId, spaceId, spaceIds);
+      return require("./speakerRendererPayload").speakerRendererPayload(this.databaseManager.getNotes(noteType, limit, folderId, spaceId, spaceIds));
     });
 
     ipcMain.handle("db-get-space-notes", async (event, spaceId, limit) => {
-      return this.databaseManager.getNotesForSpace(spaceId, limit);
+      return require("./speakerRendererPayload").speakerRendererPayload(this.databaseManager.getNotesForSpace(spaceId, limit));
     });
 
     ipcMain.handle("db-get-note-undos", () => this.databaseManager.getNoteUndos());
@@ -4134,7 +4134,7 @@ class IPCHandlers {
         this.notifyVectorChanges();
         this._asyncMirrorWrite(result.note);
       }
-      return result;
+      return require("./speakerRendererPayload").speakerRendererPayload(result);
     });
 
     ipcMain.handle("db-update-note", async (event, id, updates, options) => {
@@ -4156,7 +4156,7 @@ class IPCHandlers {
           this._refreshMeetingSpeakerConfigFromNote(id, result.note);
         }
       }
-      return result;
+      return require("./speakerRendererPayload").speakerRendererPayload(result);
     });
 
     ipcMain.handle("db-delete-note", async (event, id) => {
@@ -18370,7 +18370,6 @@ class IPCHandlers {
         send(
           {
             segments: enrichedSegments,
-            speakerEmbeddings: speakerEmbeddingsMap,
           },
           evidence
         );

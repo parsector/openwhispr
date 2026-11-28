@@ -989,3 +989,20 @@ test('C1 deleting a merge survivor scrubs vectors from earlier owner history', t
   const snapshots = f.db.db.prepare('SELECT snapshot FROM person_identity_actions').all();
   assert.equal(snapshots.some(row => row.snapshot.includes(vector.toString('base64'))), false);
 });
+
+test('C2 renderer note reads omit biometric undo data while main retains undo', async t => {
+  const f = fixture(t); if (!f) return;
+  const person = f.person('Alice', 34);
+  const noteId = f.note('private undo', [{ id: 'r', speaker: 's', speakerName: 'Alice',
+    speakerLockSource: 'user', suggestedProfileId: person.id }], [['s', person]]);
+  const action = applyPersonAction(f.db, { type: 'rename', profileId: person.id, name: 'Alicia' });
+  assert.equal(action.success, true);
+  const source = fs.readFileSync(path.join(__dirname, '../../src/helpers/ipcHandlers.js'), 'utf8');
+  const body = source.match(/ipcMain.handle\("db-get-note", async \(event, id\) => \{([\s\S]*?)\n    \}\);/)[1];
+  const localRequire = Module.createRequire(path.join(__dirname, '../../src/helpers/ipcHandlers.js'));
+  const read = Function('require', `return async function(event, id) {${body}}`)(localRequire);
+  const payload = await read.call({ databaseManager: f.db }, null, noteId);
+  assert.equal(JSON.stringify(payload).includes(Buffer.alloc(2048, 34).toString('base64')), false);
+  assert.equal(JSON.stringify(f.db.getNote(noteId)).includes(Buffer.alloc(2048, 34).toString('base64')), true);
+  assert.equal(undoPersonAction(f.db, action.id).success, true);
+});
