@@ -115,6 +115,13 @@ export default function PeoplePage({
     const host = rootRef.current?.closest(".overflow-y-auto");
     if (view === "people") {
       peopleScroll.current = { windowY: window.scrollY, hostY: host?.scrollTop || 0 };
+      const player = exemplarPlayer.current;
+      if (player && exemplarPlayback) {
+        exemplarPlayerState.current = {
+          id: exemplarPlayback.id, currentTime: player.currentTime,
+          paused: player.paused, volume: player.volume,
+        };
+      }
     }
     setView(next);
     requestAnimationFrame(() => {
@@ -230,6 +237,10 @@ export default function PeoplePage({
   const [exemplarPlayback, setExemplarPlayback] = useState<{ id: string; url: string } | null>(
     null
   );
+  const exemplarPlayer = useRef<HTMLAudioElement | null>(null);
+  const exemplarPlayerState = useRef<{
+    id: string; currentTime: number; paused: boolean; volume: number;
+  } | null>(null);
   const [exemplarError, setExemplarError] = useState<{ id: string; code: string } | null>(null);
   const deviceKeyUnavailable =
     exemplarError?.code === "exemplar_key_unavailable" ||
@@ -273,6 +284,7 @@ export default function PeoplePage({
   const playExemplar = async (id: string) => {
     const request = ++exemplarRequest.current;
     setExemplarError(null);
+    exemplarPlayerState.current = null;
     setExemplarPlayback(null);
     try {
       const result = await window.electronAPI.playVoiceEnrollmentCandidate?.(id);
@@ -1921,8 +1933,18 @@ export default function PeoplePage({
                               )}
                               {exemplarPlayback?.id === sample.id && (
                                 <audio
+                                  ref={exemplarPlayer}
                                   controls
-                                  autoPlay
+                                  onLoadedMetadata={(event) => {
+                                    const player = event.currentTarget;
+                                    const saved = exemplarPlayerState.current;
+                                    if (saved?.id === exemplarPlayback.id) {
+                                      player.currentTime = saved.currentTime;
+                                      player.volume = saved.volume;
+                                      if (saved.paused) return;
+                                    }
+                                    void player.play().catch(() => {});
+                                  }}
                                   className="max-w-full dark:[color-scheme:dark]"
                                   src={exemplarPlayback.url}
                                   aria-label={t("people.approvedSamples")}
