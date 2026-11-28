@@ -1566,6 +1566,19 @@ export function MeetingTranscriptChat({
     [segments, speakerMappings, youLabel]
   );
 
+  const clusterCounts = useMemo(() => {
+    const runs = new Map<TranscriptSegment["diarizationRunId"], Map<TranscriptSegment["speaker"], { total: number; selected: number }>>();
+    for (const row of segments) {
+      let clusters = runs.get(row.diarizationRunId);
+      if (!clusters) runs.set(row.diarizationRunId, (clusters = new Map()));
+      const count = clusters.get(row.speaker) || { total: 0, selected: 0 };
+      count.total++;
+      if (selectedSegmentIds?.has(row.id)) count.selected++;
+      clusters.set(row.speaker, count);
+    }
+    return runs;
+  }, [segments, selectedSegmentIds]);
+
   const colorByKey = useMemo(() => {
     const map = new Map<string, number>();
     let nextIdx = 0;
@@ -1955,21 +1968,8 @@ export function MeetingTranscriptChat({
                     onSplitCluster={onSplitCluster}
                     onUndoCorrection={onUndoCorrection}
                     selectedRowIds={selectedSegmentIds}
-                    selectedClusterCount={
-                      segments.filter(
-                        (row) =>
-                          row.speaker === segment.speaker &&
-                          row.diarizationRunId === segment.diarizationRunId &&
-                          selectedSegmentIds?.has(row.id)
-                      ).length
-                    }
-                    clusterRowCount={
-                      segments.filter(
-                        (row) =>
-                          row.speaker === segment.speaker &&
-                          row.diarizationRunId === segment.diarizationRunId
-                      ).length
-                    }
+                    selectedClusterCount={clusterCounts.get(segment.diarizationRunId)?.get(segment.speaker)?.selected ?? 0}
+                    clusterRowCount={clusterCounts.get(segment.diarizationRunId)?.get(segment.speaker)?.total ?? 0}
                     onConfirmSuggestion={onConfirmSuggestion}
                     onDismissSuggestion={onDismissSuggestion}
                     onAttachSpeakerEmail={onAttachSpeakerEmail}

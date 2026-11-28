@@ -410,3 +410,22 @@ for (const fresh of [false, true]) {
     assert.equal(humanProtected(f.rows()[0]), false);
   });
 }
+
+test('D4 speaker ticks outside transcript windows preserve the published segments reference', async t => {
+  const f = await fixture(t);
+  const segments = Array.from({ length: 1000 }, (_, i) => ({
+    id: `d4-${i}`, text: 'old speech', source: 'system', speaker: 'speaker_0',
+    timestamp: f.now - 100000 - i * 1000,
+  }));
+  f.store.useMeetingRecordingStore.setState({ segments });
+  let publications = 0;
+  const unsubscribe = f.store.useMeetingRecordingStore.subscribe((next, previous) => {
+    if (next.segments !== previous.segments) publications++;
+  });
+  t.after(unsubscribe);
+  const start = performance.now();
+  for (let i = 0; i < 100; i++) f.identify('speaker_1', f.now + i * 1000, f.now + i * 1000 + 500);
+  console.log(JSON.stringify({ ticks: 100, rows: 1000, publications, ms: performance.now() - start }));
+  assert.equal(publications, 0);
+  assert.equal(f.rows(), segments);
+});

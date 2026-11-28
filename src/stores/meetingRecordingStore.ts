@@ -1751,9 +1751,11 @@ export async function startRecording(args: StartRecordingArgs): Promise<StartRec
           ),
           data,
         ];
-        const next = useMeetingRecordingStore
-          .getState()
-          .segments.map(applyNewestSpeakerIdentification);
+        const current = useMeetingRecordingStore.getState().segments;
+        const next = current.map(row =>
+          isSegmentWithinIdentificationWindow(row, data) ? applyNewestSpeakerIdentification(row) : row
+        );
+        if (next.every((row, index) => row === current[index])) return;
         segmentsRefValue = next;
         useMeetingRecordingStore.setState({ segments: next });
       });
