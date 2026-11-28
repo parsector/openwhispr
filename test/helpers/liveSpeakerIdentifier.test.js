@@ -384,6 +384,7 @@ for (const producer of ["active", "final"]) {
     const emit = async () => {
       f.identifier.activeCohort = "system";
       f.identifier.speechChunks = [new Float32Array(16000 * 4)];
+      f.identifier.speechVoicedSamples = f.identifier.speechChunks.reduce((sum, chunk) => sum + chunk.length, 0);
       f.identifier.segmentEndSample = 16000 * 4;
       if (producer === "active") await f.identifier._identifyActiveSpeechSegment(true);
       else await f.identifier._finalizeSpeechSegment();
@@ -735,6 +736,7 @@ function loadIdentifierCapturingEmbeddings() {
 test("live identification below the minimum sample count never embeds, even forced", async () => {
   const { identifier, embeddingInputs } = loadIdentifierCapturingEmbeddings();
   identifier.speechChunks = [new Float32Array(LIVE_ID_MIN_SAMPLES - 1)];
+  identifier.speechVoicedSamples = identifier.speechChunks.reduce((sum, chunk) => sum + chunk.length, 0);
   identifier.segmentEndSample = LIVE_ID_MIN_SAMPLES - 1;
 
   await identifier._identifyActiveSpeechSegment();
@@ -746,6 +748,7 @@ test("live identification below the minimum sample count never embeds, even forc
 test("the interval gate throttles repeat identification; force bypasses it", async () => {
   const { identifier, embeddingInputs } = loadIdentifierCapturingEmbeddings();
   identifier.speechChunks = [new Float32Array(LIVE_ID_MIN_SAMPLES)];
+  identifier.speechVoicedSamples = identifier.speechChunks.reduce((sum, chunk) => sum + chunk.length, 0);
   identifier.lastLiveIdentificationSample = 50000;
   identifier.segmentEndSample = 50000 + LIVE_ID_INTERVAL_SAMPLES - 1;
 
@@ -765,6 +768,7 @@ test("identification embeds the exact tail of the concatenated speech chunks", a
   const { identifier, embeddingInputs } = loadIdentifierCapturingEmbeddings();
   const chunks = [1, 2, 3, 4].map((value) => new Float32Array(40000).fill(value));
   identifier.speechChunks = chunks;
+  identifier.speechVoicedSamples = identifier.speechChunks.reduce((sum, chunk) => sum + chunk.length, 0);
   identifier.segmentEndSample = 160000;
 
   await identifier._identifyActiveSpeechSegment();
@@ -1047,6 +1051,7 @@ test("A1 continuous speech revalidates a changed voice before carrying its name"
   identifier.getSpeakerScope = () => ({ noteId: 42, revision: "ab", roster: [], eligibleProfileIds: [1, 2] });
   identifier.speechActive = true;
   identifier.speechChunks = [new Float32Array(32000)];
+  identifier.speechVoicedSamples = identifier.speechChunks.reduce((sum, chunk) => sum + chunk.length, 0);
   identifier.segmentStartSample = 0;
   identifier.segmentEndSample = 32000;
   const events = [];
@@ -1058,4 +1063,21 @@ test("A1 continuous speech revalidates a changed voice before carrying its name"
   assert.deepEqual(events.map(event => event.displayName), ["Alice", "Bob"]);
   assert.notEqual(events[0].speakerId, events[1].speakerId);
   assert.notEqual(events[0].speakerDecision.decisionId, events[1].speakerDecision.decisionId);
+});
+
+test("A4 trailing silence cannot satisfy the minimum voiced duration", async () => {
+  const { LiveSpeakerIdentifier } = loadIdentifier({ extractEmbeddingFromSamples: async () => voiceA });
+  const identifier = new LiveSpeakerIdentifier();
+  identifier.enabled = true;
+  identifier.getSpeakerProfiles = () => [{ id: 1, display_name: "Alice", embedding: voiceA, voice_usable: 1 }];
+  identifier.getSpeakerScope = () => ({ noteId: 42, revision: "a", roster: [], eligibleProfileIds: [1] });
+  const events = [];
+  identifier.onSpeakerIdentified = event => events.push(event);
+  let probability = 1;
+  identifier._getVadProbability = async () => probability;
+  for (let i = 0; i < 56; i++) {
+    if (i === 32) probability = 0;
+    await identifier._processWindow(new Float32Array(512), i * 512, (i + 1) * 512);
+  }
+  assert.equal(events.filter(event => event.displayName).length, 0);
 });

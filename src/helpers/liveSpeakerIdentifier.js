@@ -36,8 +36,6 @@ function loadOnnxRuntime() {
 
 const SAMPLE_RATE = 16000;
 const VAD_WINDOW_SIZE = 512;
-const MIN_SEGMENT_SECONDS = 1.5;
-const MIN_SEGMENT_SAMPLES = Math.round(SAMPLE_RATE * MIN_SEGMENT_SECONDS);
 const LIVE_IDENTIFICATION_INTERVAL_SECONDS = 1.0;
 const LIVE_IDENTIFICATION_INTERVAL_SAMPLES = Math.round(
   SAMPLE_RATE * LIVE_IDENTIFICATION_INTERVAL_SECONDS
@@ -83,6 +81,7 @@ const STREAM_STATE_FIELDS = [
   "audioRemainder",
   "vadStates",
   "speechChunks",
+  "speechVoicedSamples",
   "speechActive",
   "silenceWindows",
   "sampleCursor",
@@ -190,6 +189,7 @@ class LiveSpeakerIdentifier {
     this.vadStateOutputs = [];
     this.vadStates = new Map();
     this.speechChunks = [];
+    this.speechVoicedSamples = 0;
     this.speechActive = false;
     this.silenceWindows = 0;
     this.sampleCursor = 0;
@@ -893,6 +893,7 @@ class LiveSpeakerIdentifier {
     this.pcmRemainder = Buffer.alloc(0);
     this.audioRemainder = new Float32Array(0);
     this.speechChunks = [];
+    this.speechVoicedSamples = 0;
     this.speechActive = false;
     this.silenceWindows = 0;
     this.sampleCursor = 0;
@@ -943,6 +944,7 @@ class LiveSpeakerIdentifier {
         audioRemainder: new Float32Array(0),
         vadStates: new Map(),
         speechChunks: [],
+        speechVoicedSamples: 0,
         speechActive: false,
         silenceWindows: 0,
         sampleCursor: 0,
@@ -1012,6 +1014,7 @@ class LiveSpeakerIdentifier {
       this.segmentEndSample = windowEndSample;
 
       if (probability >= SILENCE_THRESHOLD) {
+        this.speechVoicedSamples += window.length;
         this.silenceWindows = 0;
         await this._identifyActiveSpeechSegment();
         return;
@@ -1032,6 +1035,7 @@ class LiveSpeakerIdentifier {
     this.segmentStartSample = windowStartSample;
     this.segmentEndSample = windowEndSample;
     this.speechChunks = [cloneFloat32Array(window)];
+    this.speechVoicedSamples = window.length;
     this.silenceWindows = 0;
     this.currentSegmentSpeakerId = null;
     this.currentSegmentSpeakerName = null;
@@ -1109,7 +1113,7 @@ class LiveSpeakerIdentifier {
     // first — concatenating up to 32s of float32 per window is ~64 MB/s of
     // wasted main-thread memcpy during continuous speech.
     if (
-      totalSampleCount(this.speechChunks) <
+      this.speechVoicedSamples <
       SAMPLE_RATE * speakerThresholds.effectivePolicy().minimumVoicedSeconds
     ) {
       return;
@@ -1162,11 +1166,13 @@ class LiveSpeakerIdentifier {
 
   async _finalizeSpeechSegment() {
     const samples = concatFloat32Arrays(this.speechChunks);
+    const voicedSamples = this.speechVoicedSamples;
     this.speechChunks = [];
+    this.speechVoicedSamples = 0;
     this.speechActive = false;
     this.silenceWindows = 0;
 
-    if (samples.length < MIN_SEGMENT_SAMPLES) {
+    if (voicedSamples < SAMPLE_RATE * speakerThresholds.effectivePolicy().minimumVoicedSeconds) {
       return;
     }
 
@@ -1179,7 +1185,7 @@ class LiveSpeakerIdentifier {
 
     const resolved = this._resolveSpeakerForEmbedding(embedding, {
       updateCentroid: true,
-      voicedSamples: samples.length,
+      voicedSamples,
       cohort: this.activeCohort,
     });
     if (!resolved?.speakerId) {
