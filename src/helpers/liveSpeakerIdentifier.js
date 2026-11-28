@@ -1429,26 +1429,22 @@ class LiveSpeakerIdentifier {
       }
     }
 
-    let speakerId =
-      this.currentSegmentSpeakerId &&
-      (this.transientCohorts.get(this.currentSegmentSpeakerId) || "system") === cohort
-        ? this.currentSegmentSpeakerId
-        : this._findTransientMatch(embedding, cohort);
-    let displayName =
-      this.currentSegmentSpeakerId === speakerId ? this.currentSegmentSpeakerName || null : null;
+    // Every embedding must compete with the current profiles, including
+    // uninterrupted speech and a previously named transient cluster.
+    const matchedProfile = this._findStoredProfileMatch(embedding);
+    let speakerId = this._findTransientMatch(embedding, cohort);
+    if (
+      speakerId &&
+      !this.humanClusters.has(speakerId) &&
+      this.transientProfileIds.has(speakerId) &&
+      this.transientProfileIds.get(speakerId) !== matchedProfile?.id
+    ) speakerId = null;
 
     if (speakerId) {
-      if (updateCentroid) {
-        this._updateCentroid(speakerId, embedding, voicedSamples);
-      }
-
-      return {
-        speakerId,
-        displayName: displayName || this.transientDisplayNames.get(speakerId) || null,
-      };
+      if (updateCentroid) this._updateCentroid(speakerId, embedding, voicedSamples);
+      return { speakerId, displayName: this.transientDisplayNames.get(speakerId) || null };
     }
 
-    const matchedProfile = this._findStoredProfileMatch(embedding);
     if (matchedProfile) {
       speakerId = this._findTransientSpeakerForProfile(matchedProfile.id, cohort);
       if (!speakerId) {
@@ -1469,18 +1465,7 @@ class LiveSpeakerIdentifier {
       };
     }
 
-    speakerId =
-      this.currentSegmentSpeakerId &&
-      (this.transientCohorts.get(this.currentSegmentSpeakerId) || "system") === cohort
-        ? this.currentSegmentSpeakerId
-        : null;
-    if (speakerId) {
-      if (updateCentroid) {
-        this._updateCentroid(speakerId, embedding, voicedSamples);
-      }
-    } else {
-      speakerId = this._assignCluster(embedding, voicedSamples, cohort);
-    }
+    speakerId = this._assignCluster(embedding, voicedSamples, cohort);
 
     return {
       speakerId,

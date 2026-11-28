@@ -1034,3 +1034,28 @@ test("run6: a matching batch reuses its supplied profile and fingerprint snapsho
   }
   assert.equal(reads, 0);
 });
+
+test("A1 continuous speech revalidates a changed voice before carrying its name", async () => {
+  let vector = voiceA;
+  const { LiveSpeakerIdentifier } = loadIdentifier({ extractEmbeddingFromSamples: async () => vector });
+  const identifier = new LiveSpeakerIdentifier();
+  identifier.enabled = true;
+  identifier.getSpeakerProfiles = () => [
+    { id: 1, display_name: "Alice", embedding: voiceA, voice_usable: 1 },
+    { id: 2, display_name: "Bob", embedding: voiceB, voice_usable: 1 },
+  ];
+  identifier.getSpeakerScope = () => ({ noteId: 42, revision: "ab", roster: [], eligibleProfileIds: [1, 2] });
+  identifier.speechActive = true;
+  identifier.speechChunks = [new Float32Array(32000)];
+  identifier.segmentStartSample = 0;
+  identifier.segmentEndSample = 32000;
+  const events = [];
+  identifier.onSpeakerIdentified = event => events.push(event);
+  await identifier._identifyActiveSpeechSegment(true);
+  vector = voiceB;
+  identifier.segmentEndSample += 16000;
+  await identifier._identifyActiveSpeechSegment(true);
+  assert.deepEqual(events.map(event => event.displayName), ["Alice", "Bob"]);
+  assert.notEqual(events[0].speakerId, events[1].speakerId);
+  assert.notEqual(events[0].speakerDecision.decisionId, events[1].speakerDecision.decisionId);
+});
