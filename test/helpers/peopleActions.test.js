@@ -977,3 +977,15 @@ test("run7: manual resolution clears People legacy review classification and und
   );
   assert.equal(review().reason, "unassessed");
 });
+
+test('C1 deleting a merge survivor scrubs vectors from earlier owner history', t => {
+  const f = fixture(t); if (!f) return;
+  const vector = Buffer.alloc(2048, 33);
+  const source = f.person('Source', 33);
+  const survivor = f.db.createNamedSpeakerProfile('Survivor');
+  assert.equal(applyPersonAction(f.db, { type: 'rename', profileId: source.id, name: 'Renamed' }).success, true);
+  assert.equal(applyPersonAction(f.db, { type: 'merge', profileId: source.id, survivorId: survivor.id }).success, true);
+  assert.equal(applyPersonAction(f.db, { type: 'delete', profileId: survivor.id }).success, true);
+  const snapshots = f.db.db.prepare('SELECT snapshot FROM person_identity_actions').all();
+  assert.equal(snapshots.some(row => row.snapshot.includes(vector.toString('base64'))), false);
+});

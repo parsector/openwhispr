@@ -1199,6 +1199,8 @@ function deletePerson(database, built) {
     .prepare("SELECT id FROM person_identity_actions WHERE profile_id = ? OR survivor_id = ?")
     .all(current.id, current.id))
     history.invalidateAction(db, action.id);
+  // Merge history is needed to discover every previous biometric owner.
+  require("./voiceExemplarAudio").scrubVectorSnapshots(db, { profileIds: [current.id] });
   db.prepare("DELETE FROM person_identity_actions WHERE profile_id = ? OR survivor_id = ?").run(
     current.id,
     current.id
