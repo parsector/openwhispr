@@ -17249,7 +17249,7 @@ class IPCHandlers {
     return evidence;
   }
 
-  _retroactiveMapping(profile, onlyNoteId = null) {
+  _retroactiveMapping(profile, onlyNoteId = null, retried = false) {
     if (!profile.embedding?.length || profile.sample_count === 0) return;
     setImmediate(async () => {
       try {
@@ -17367,8 +17367,8 @@ class IPCHandlers {
               changed = true;
             }
           }
-          if (changed)
-            this.databaseManager.updateNote(
+          if (changed) {
+            const result = this.databaseManager.updateNote(
               noteId,
               {
                 transcript: require("./transcriptDocument").writeTranscriptDocument(
@@ -17382,6 +17382,9 @@ class IPCHandlers {
                 speakerEvaluations: evaluations,
               }
             );
+            if (result?.error === "transcript_changed" && !retried)
+              this._retroactiveMapping(profile, noteId, true);
+          }
         }
       } catch (error) {
         debugLogger.warn("Retroactive speaker mapping failed", { error: error.message });
