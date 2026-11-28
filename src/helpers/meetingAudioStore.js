@@ -40,6 +40,10 @@ function writeJsonAtomic(file, value) {
   }
 }
 
+function indexHash(manifest) {
+  return createHash("sha256").update(JSON.stringify(manifest.tracks)).digest("hex");
+}
+
 function encodeArgs() {
   return [
       "-hide_banner",
@@ -516,6 +520,7 @@ class MeetingAudioStore {
     try {
       for (const track of TRACKS) this._flush(noteId, track, session.pending[track]);
       session.manifest.status = "complete";
+      session.manifest.cleanIndexHash = indexHash(session.manifest);
       session.manifest.endedAt = this.now();
       writeJsonAtomic(this._manifestPath(noteId), session.manifest);
     } finally {
@@ -567,6 +572,8 @@ class MeetingAudioStore {
         ["deleted", "expired", "evicted"].includes(manifest.status)
       )
         continue;
+      if (manifest.status === "complete" && manifest.cleanIndexHash === indexHash(manifest)) continue;
+      let authenticated = true;
       let changed = false;
       if (manifest.status === "recording") {
         manifest.status = "incomplete";
@@ -599,6 +606,7 @@ class MeetingAudioStore {
             sampleCount = Math.max(sampleCount, entry.startSample + entry.sampleCount);
             byteLength += bytes.length;
           } catch {
+            authenticated = false;
             // Preserve an indexed ciphertext chunk if its key is temporarily
             // unavailable; continue recovering independent chunks and meetings.
             const prior = state.chunks.find((chunk) => chunk.file === fileName);
@@ -624,6 +632,10 @@ class MeetingAudioStore {
         if (state.sampleCount !== sampleCount || state.byteLength !== byteLength) changed = true;
         state.sampleCount = sampleCount;
         state.byteLength = byteLength;
+      }
+      if (manifest.status === "complete" && authenticated) {
+        manifest.cleanIndexHash = indexHash(manifest);
+        changed = true;
       }
       if (changed) writeJsonAtomic(this._manifestPath(noteId), manifest);
     }

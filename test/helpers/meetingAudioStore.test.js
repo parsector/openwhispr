@@ -497,3 +497,25 @@ test('D3 retention accounts for archived bytes without authenticating old chunks
   assert.equal(decrypts, 0, 'retention accounting must not decrypt unrelated meetings');
   assert.ok(manifests <= 200, 'avoid the redundant third archive traversal');
 });
+
+test('D6 clean completed recordings do not authenticate archived chunks at startup', t => {
+  const f = fixture(t);
+  const store = f.makeStore();
+  store.cancelRecovery();
+  store.enforce = () => ({ usedBytes: 0, budgetBytes: 2 ** 40 });
+  const pcm = signal(30, 220);
+  for (let note = 1; note <= 20; note++) {
+    store.begin(note);
+    store.append(note, 'mic', pcm, f.clock);
+    store.finish(note);
+  }
+  let decrypts = 0;
+  const decrypt = f.encryption.decryptBytes;
+  f.encryption.decryptBytes = bytes => { decrypts++; return decrypt(bytes); };
+  const start = performance.now();
+  const reopened = f.makeStore();
+  const ms = performance.now() - start;
+  reopened.cancelRecovery();
+  console.log(JSON.stringify({ ms, decrypts, meetings: 20, chunks: 120 }));
+  assert.equal(decrypts, 0, 'clean recordings must use lazy playback authentication');
+});
