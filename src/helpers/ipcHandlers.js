@@ -17355,7 +17355,11 @@ class IPCHandlers {
                   doc.unknownNumberHighWater
                 ),
               },
-              { reconcileTranscript: evaluations.size === 0, speakerEvaluations: evaluations }
+              {
+                expectedTranscript: note.transcript,
+                reconcileTranscript: evaluations.size === 0,
+                speakerEvaluations: evaluations,
+              }
             );
         }
       } catch (error) {
