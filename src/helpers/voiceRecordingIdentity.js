@@ -68,6 +68,8 @@ function open(db) {
       recovery_attempts=0, recovery_next_at=0
       WHERE reason='recording_content_mismatch' OR recovery_reason='recording_content_mismatch'`);
   })();
+  db.exec(`CREATE INDEX IF NOT EXISTS idx_voice_evidence_provenance_profile
+    ON voice_evidence_provenance(profile_id)`);
 }
 
 // The store emits canonical mono s16le/24 kHz WAVs. Hash only their PCM data,
