@@ -77,20 +77,25 @@ async function speakerExtract({ samplesBuffer }) {
       ? allSamples.subarray(allSamples.length - SPEAKER_MAX_SAMPLES)
       : allSamples;
 
-  const fbank = computeFbank(samples);
-  if (!fbank) return { embeddingBuffer: null };
-
-  const feeds = {
-    [speakerInputName]: new ort.Tensor("float32", fbank.features, [
-      1,
-      fbank.numFrames,
-      FBANK_NUM_MELS,
-    ]),
-  };
-  const results = await speakerSession.run(feeds);
-  const output = results[Object.keys(results)[0]];
-  const data = new Float32Array(output.data);
-  return { embeddingBuffer: data.buffer };
+  let fbank;
+  try {
+    fbank = computeFbank(samples);
+    if (!fbank) return { embeddingBuffer: null };
+    const feeds = {
+      [speakerInputName]: new ort.Tensor("float32", fbank.features, [
+        1,
+        fbank.numFrames,
+        FBANK_NUM_MELS,
+      ]),
+    };
+    const results = await speakerSession.run(feeds);
+    const output = results[Object.keys(results)[0]];
+    const data = new Float32Array(output.data);
+    return { embeddingBuffer: data.buffer };
+  } finally {
+    allSamples.fill(0);
+    fbank?.features.fill(0);
+  }
 }
 
 // Unloads clear the session before releasing it, so a release that throws can't leave ping

@@ -20,6 +20,7 @@ async function runWorker(entry, database, store, scope, budget, model, options =
   let worker;
   let heartbeat;
   let lastMessage = Date.now();
+  const brokered = new Set();
   try {
     await fs.mkdir(base, { recursive: true, mode: 0o700 });
     directory = await fs.mkdtemp(path.join(base, "run-"));
@@ -111,8 +112,8 @@ async function runWorker(entry, database, store, scope, budget, model, options =
         } else if (message.type === "embedding") {
           // ONNX is already isolated in its utility process. Keep that shared
           // lifecycle, but move PCM conversion and all other CPU work away.
-          Promise.resolve()
-            .then(() => model.extractEmbeddingFromSamples(message.samples))
+          const pending = Promise.resolve()
+            .then(() => finished ? null : model.extractEmbeddingFromSamples(message.samples))
             .then(
               (vector) => {
                 send({ type: "embedding", vector });
@@ -121,7 +122,12 @@ async function runWorker(entry, database, store, scope, budget, model, options =
                 send({ type: "embedding", error: error.message });
               }
             )
-            .catch(finish);
+            .catch(finish)
+            .finally(() => {
+              message.samples.fill(0);
+              brokered.delete(pending);
+            });
+          brokered.add(pending);
         } else if (message.type === "complete") {
           job.report = message.report;
           job.validationCurrent = message.validationCurrent;
@@ -149,6 +155,9 @@ async function runWorker(entry, database, store, scope, budget, model, options =
     entry.cleanup = async () => {
       try {
         await worker?.terminate();
+        // Terminating the calibration thread does not cancel the shared model
+        // queue. Wait until every brokered extraction releases its PCM copies.
+        await Promise.allSettled([...brokered]);
         if (directory) await fs.rm(directory, { recursive: true, force: true });
         entry.cleanupFailed = false;
       } catch (error) {

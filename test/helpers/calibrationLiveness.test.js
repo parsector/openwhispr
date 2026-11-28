@@ -427,11 +427,11 @@ test("C3 clear voice data waits for active calibration snapshot cleanup", async 
   const f = await fixture(340);
   const fs = require("node:fs");
   const path = require("node:path");
-  let entered;
+  let entered, release;
   const extracting = new Promise(resolve => { entered = resolve; });
   const model = { ...f.model, extractEmbeddingFromSamples: () => {
     entered();
-    return new Promise(() => {});
+    return new Promise(resolve => { release = resolve; });
   } };
   const job = { state: "running", progress: {} };
   const running = require("../../src/helpers/speakerInAppCalibration").runJob(
@@ -451,12 +451,18 @@ test("C3 clear voice data waits for active calibration snapshot cleanup", async 
     const handler = Function('require', 'liveSpeakerIdentifier', 'broadcastToWindows', 'debugLogger',
       `return async function(_event, expected) {${body}}`)(localRequire,
       { reconcilePeopleMutation() {} }, () => {}, { error() {} });
-    const result = await handler.call({ databaseManager: f.database, meetingAudioStore: f.store,
-      notifyVectorChanges() {} }, null, undefined);
+    let acknowledged = false;
+    const pending = handler.call({ databaseManager: f.database, meetingAudioStore: f.store,
+      notifyVectorChanges() {} }, null, undefined).then(result => { acknowledged = true; return result; });
+    await new Promise(resolve => setTimeout(resolve, 40));
+    assert.equal(acknowledged, false, 'clear waits for brokered model work');
+    release(null);
+    const result = await pending;
     assert.equal(result.success, true);
     assert.deepEqual(fs.readdirSync(directory), [], 'erase must remove snapshot before returning success');
     assert.equal(job.state, 'cancelled');
   } finally {
+    release?.(null);
     job.abortController?.abort();
     await running;
     f.close();
@@ -501,5 +507,72 @@ test('R3 failed snapshot removal remains an erasure barrier on retry', async () 
     job.abortController?.abort();
     await outcome;
     f.close();
+  }
+});
+
+test('R4 approval undo waits for snapshot cleanup and brokered PCM release', async () => {
+  const f = await fixture(340, 90, undefined, { voicedAudio: true });
+  const fs = require('node:fs'), path = require('node:path');
+  const enrollment = require('../../src/helpers/voiceEnrollment');
+  let release, held;
+  const extracting = new Promise(resolve => { release = resolve; });
+  let entered;
+  const started = new Promise(resolve => { entered = resolve; });
+  const vector = Float32Array.from({ length: require('../../src/constants/speakerDetection.json').EMBEDDING_DIM }, (_, i) => i === 0 ? 1 : 0);
+  const job = { state: 'running', progress: {} };
+  let running;
+  try {
+    const person = f.database.createNamedSpeakerProfile('Undo owner');
+    const noteId = f.database.saveNote('undo approval', '', 'meeting').note.id;
+    const pcm = Buffer.alloc(24000 * 2 * 4);
+    for (let i=0; i<24000*4; i++) pcm.writeInt16LE(Math.round(10000 * Math.sin(i / 24)), i*2);
+    f.store.begin(noteId); f.store.append(noteId, 'mic', pcm); f.store.finish(noteId);
+    const recordingId = f.store.status(noteId).recordingId;
+    f.database.updateNote(noteId, { transcript: JSON.stringify({ version: 2, rows: [{ id: 'undo-row', text: 'voice',
+      speaker: 'undo-speaker', speakerName: 'Undo owner', speakerLockSource: 'user', suggestedProfileId: person.id,
+      source: 'mic', audioSpan: { recordingId, trackId: 'mic', startSample: 0, endSample: 96000 } }] }) });
+    const [candidate] = enrollment.listCandidates(f.database, f.store, person.id);
+    assert.ok(candidate);
+    const playback = enrollment.play(f.database, f.store, candidate.id);
+    const clock = f.store.now(); f.store.now = () => clock + 5000;
+    assert.equal(enrollment.complete(f.database, f.store, candidate.id, playback.token).success, true);
+    const approval = await enrollment.decide(f.database, f.store, { extractEmbeddingFromSamples: async () => vector }, candidate.id, 'approve', playback.token);
+    assert.equal(approval.success, true);
+    const model = { ...f.model, extractEmbeddingFromSamples: samples => {
+      assert.ok(samples.some(value => value !== 0), 'pending inference holds actual nonzero PCM');
+      held = samples; entered(); return extracting;
+    } };
+    running = require('../../src/helpers/calibrationWorkerClient').run(job, f.database, f.store, { kind: 'all' }, { notes: 35, rows: 341 }, model,
+      { codecModule: path.resolve(__dirname, '../lib/fakeAudioCodec.js') });
+    await started;
+    const directory = `${f.store.root}.calibration-jobs`;
+    const snapshot = path.join(directory, fs.readdirSync(directory)[0], 'snapshot.db');
+    const snapshotDb = new (require('better-sqlite3'))(snapshot, { readonly: true });
+    assert.ok(snapshotDb.prepare('SELECT id FROM voice_exemplar_audio WHERE id=?').get(candidate.id));
+    snapshotDb.close();
+    const source = fs.readFileSync(path.resolve(__dirname, '../../src/helpers/ipcHandlers.js'), 'utf8');
+    const ts = require('typescript'), tree = ts.createSourceFile('ipc.js', source, ts.ScriptTarget.Latest, true, ts.ScriptKind.JS);
+    let callback;
+    const visit = node => {
+      if (ts.isCallExpression(node) && node.expression.getText(tree) === 'ipcMain.handle' && node.arguments[0]?.text === 'voice-enrollment-undo') callback = node.arguments[1].getText(tree);
+      ts.forEachChild(node, visit);
+    }; visit(tree);
+    const handler = Function('require', 'timedEnrollment', 'liveSpeakerIdentifier', 'broadcastToWindows', `return ${callback}`).call(
+      { databaseManager: f.database, meetingAudioStore: f.store, notifyVectorChanges() {} },
+      require('node:module').createRequire(path.resolve(__dirname, '../../src/helpers/ipcHandlers.js')),
+      (_name, fn) => fn, { invalidateAnchor() {} }, () => {});
+    let acknowledged = false;
+    const pending = Promise.resolve(handler.call({ databaseManager: f.database, meetingAudioStore: f.store, notifyVectorChanges() {} }, null, approval.id))
+      .then(result => { acknowledged = true; return result; });
+    await new Promise(r => setTimeout(r, 60));
+    assert.equal(acknowledged, false, 'undo must wait for in-flight model work');
+    release(vector);
+    assert.equal((await pending).success, true);
+    assert.deepEqual(fs.readdirSync(directory), []);
+    assert.ok(held.every(value => value === 0), 'broker PCM is wiped before acknowledgement');
+    assert.equal(f.database.db.prepare('SELECT id FROM voice_exemplar_audio WHERE id=?').get(candidate.id), undefined);
+  } finally {
+    release(vector); job.abortController?.abort();
+    await running; f.close();
   }
 });

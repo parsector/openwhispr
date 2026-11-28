@@ -17010,8 +17010,11 @@ class IPCHandlers {
     );
     ipcMain.handle(
       "voice-enrollment-undo",
-      timedEnrollment("undo", (_event, id) => {
-        const result = require("./voiceEnrollment").undo(this.databaseManager, id);
+      timedEnrollment("undo", async (_event, id) => {
+        const result = await require("./calibrationWorkerClient").withVoiceErasure(
+          this.meetingAudioStore,
+          () => require("./voiceEnrollment").undo(this.databaseManager, id)
+        );
         if (result.success) {
           liveSpeakerIdentifier.invalidateAnchor();
           this.notifyVectorChanges();

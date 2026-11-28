@@ -9,7 +9,8 @@ let currentDirectory;
 async function fixture(
   count = 2216,
   approved = 90,
-  libraryRoot = path.resolve(__dirname, "../..")
+  libraryRoot = path.resolve(__dirname, "../.."),
+  { voicedAudio = false } = {}
 ) {
   const parent = require("node:os").tmpdir();
   const directory = createTempDir("calibration-", parent);
@@ -83,6 +84,9 @@ async function fixture(
     return { ...person, vector };
   });
   const pcm = Buffer.alloc(RATE * 2 * 5);
+  if (voicedAudio)
+    for (let i = 0; i < RATE * 5; i++)
+      pcm.writeInt16LE(Math.round(10000 * Math.sin(i / 24)), i * 2);
   const notes = [];
   let serial = 0;
   for (let n = 0; n < 34; n++) {

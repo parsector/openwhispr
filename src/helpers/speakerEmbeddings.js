@@ -94,10 +94,11 @@ class SpeakerEmbeddings {
     // A timer armed by an earlier extract must not queue an unload behind this one.
     this._clearIdleTimer();
     return this._enqueue(async () => {
+      let samplesBuffer;
       try {
         await this._ensureLoaded();
 
-        const samplesBuffer = samples.buffer.slice(
+        samplesBuffer = samples.buffer.slice(
           samples.byteOffset,
           samples.byteOffset + samples.byteLength
         );
@@ -110,6 +111,7 @@ class SpeakerEmbeddings {
         if (!embeddingBuffer) return null;
         return new Float32Array(embeddingBuffer);
       } finally {
+        if (samplesBuffer) new Uint8Array(samplesBuffer).fill(0);
         this._armIdleTimer();
       }
     });

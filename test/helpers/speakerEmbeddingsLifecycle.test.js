@@ -39,6 +39,7 @@ function createTimers() {
 function createHarness() {
   const events = [];
   const logs = [];
+  const utilityPcm = [];
   const timers = createTimers();
   let releaseInference;
   let gateInference = false;
@@ -81,7 +82,10 @@ function createHarness() {
         this.failNext = null;
         throw new Error("worker unavailable");
       }
-      const { reply } = await dispatch({ id: 1, method, payload });
+      // The production MessagePort clones request payloads into the utility process.
+      const cloned = structuredClone(payload);
+      if (method === "speaker.extract") utilityPcm.push(cloned.samplesBuffer);
+      const { reply } = await dispatch({ id: 1, method, payload: cloned });
       if (reply.error) throw new Error(reply.error.message);
       return reply.result;
     },
@@ -115,6 +119,7 @@ function createHarness() {
     client,
     events,
     logs,
+    utilityPcm,
     timers,
     gateInference() {
       gateInference = true;
@@ -247,4 +252,25 @@ test("a failed idle unload is logged and the next extract still reloads", async 
   );
   await h.speaker.extractEmbeddingFromSamples(SAMPLES);
   assert.equal(h.events.filter((event) => event === "speaker.load").length, 2);
+});
+
+
+test("R4 inference wipes helper and utility PCM copies before resolving", async () => {
+  const h = createHarness();
+  const source = new Float32Array(32000).fill(0.1);
+  const expected = source.slice();
+  const copies = [];
+  const request = h.client.request.bind(h.client);
+  h.client.request = (method, payload) => {
+    if (method === "speaker.extract") copies.push(payload.samplesBuffer);
+    return request(method, payload);
+  };
+  assert.ok(await h.speaker.extractEmbeddingFromSamples(source));
+  assert.deepEqual(source, expected, "the caller retains ownership of its input");
+  assert.ok(copies.length && h.utilityPcm.length);
+  for (const buffer of [...copies, ...h.utilityPcm])
+    assert.ok(new Uint8Array(buffer).every(byte => byte === 0), "completed inference must erase its PCM copies");
+  h.client.failNext = "speaker.extract";
+  await assert.rejects(h.speaker.extractEmbeddingFromSamples(source));
+  assert.ok(new Uint8Array(copies.at(-1)).every(byte => byte === 0), "failed inference also wipes its helper copy");
 });
