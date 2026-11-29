@@ -446,7 +446,7 @@ test("C3 clear voice data waits for active calibration snapshot cleanup", async 
     const directory = `${f.store.root}.calibration-jobs`;
     assert.ok(fs.readdirSync(directory).some(name => fs.existsSync(path.join(directory, name, 'snapshot.db'))));
     const source = fs.readFileSync(path.resolve(__dirname, "../../src/helpers/ipcHandlers.js"), 'utf8');
-    const body = source.match(/ipcMain.handle\("people-clear-voice-apply", (?:async )?\(_event, expected\) => \{([\s\S]*?)\n    \}\);/)[1];
+    const body = source.match(/ipcMain.handle\("people-clear-voice-apply", (?:async )?\(_event, expected\) => \{([\s\S]*?)\n {4}\}\);/)[1];
     const localRequire = require('node:module').createRequire(path.resolve(__dirname, '../../src/helpers/ipcHandlers.js'));
     const handler = Function('require', 'liveSpeakerIdentifier', 'broadcastToWindows', 'debugLogger',
       `return async function(_event, expected) {${body}}`)(localRequire,

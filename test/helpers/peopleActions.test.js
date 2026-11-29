@@ -998,7 +998,7 @@ test('C2 renderer note reads omit biometric undo data while main retains undo', 
   const action = applyPersonAction(f.db, { type: 'rename', profileId: person.id, name: 'Alicia' });
   assert.equal(action.success, true);
   const source = fs.readFileSync(path.join(__dirname, '../../src/helpers/ipcHandlers.js'), 'utf8');
-  const body = source.match(/ipcMain.handle\("db-get-note", async \(event, id\) => \{([\s\S]*?)\n    \}\);/)[1];
+  const body = source.match(/ipcMain.handle\("db-get-note", async \(event, id\) => \{([\s\S]*?)\n {4}\}\);/)[1];
   const localRequire = Module.createRequire(path.join(__dirname, '../../src/helpers/ipcHandlers.js'));
   const read = Function('require', `return async function(event, id) {${body}}`)(localRequire);
   const payload = await read.call({ databaseManager: f.db }, null, noteId);
