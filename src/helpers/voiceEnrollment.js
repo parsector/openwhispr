@@ -128,15 +128,13 @@ function attributed(db, noteId, row, profileId) {
 }
 // Resolve the same authoritative ownership used by enrollment attribution.
 // Explicit row ownership wins over an older shared machine-cluster mapping.
-function effectiveOwner(db, noteId, row) {
+function effectiveOwner(mappings, noteId, row) {
   if (row.speakerLockSource === "user")
     return row.suggestedProfileId != null ? `profile:${row.suggestedProfileId}` : `name:${row.speakerName}`;
   if (row.suggestedProfileId != null) return `profile:${row.suggestedProfileId}`;
-  const mapped = (row.diarizationRunId && db.prepare(
-    "SELECT profile_id FROM speaker_run_mappings WHERE note_id=? AND run_id=? AND cluster_id=?"
-  ).get(noteId, row.diarizationRunId, row.speaker)) || db.prepare(
-    "SELECT profile_id FROM speaker_mappings WHERE note_id=? AND speaker_id=?"
-  ).get(noteId, row.speaker);
+  const mapped = (row.diarizationRunId &&
+    mappings.run.get(noteId, row.diarizationRunId, row.speaker)) ||
+    mappings.cluster.get(noteId, row.speaker);
   if (mapped?.profile_id != null) return `profile:${mapped.profile_id}`;
   return row.speakerStatus === "confirmed" && row.speakerName ? `name:${row.speakerName}` : null;
 }
@@ -411,6 +409,24 @@ function createEligibilityContext(database, store) {
   const statuses = new Map();
   const changedByNote = new Map();
   const resolvedByNote = new Map();
+  const ownersByNote = new Map();
+  const mappings = {
+    run: db.prepare(
+      "SELECT profile_id FROM speaker_run_mappings WHERE note_id=? AND run_id=? AND cluster_id=?"
+    ),
+    cluster: db.prepare(
+      "SELECT profile_id FROM speaker_mappings WHERE note_id=? AND speaker_id=?"
+    ),
+  };
+  const ownerFor = (noteId, row) => {
+    let owners = ownersByNote.get(noteId);
+    if (!owners) {
+      owners = new Map();
+      ownersByNote.set(noteId, owners);
+    }
+    if (!owners.has(row.id)) owners.set(row.id, effectiveOwner(mappings, noteId, row));
+    return owners.get(row.id);
+  };
   const approvedByProfile = new Map();
   const echoBySpan = new Map();
   const availabilityBySpan = new Map();
@@ -490,10 +506,10 @@ function createEligibilityContext(database, store) {
           ? "audio"
           : "resolution",
       };
+    const owner = ownerFor(note.id, row);
     const overlap = rows.some((other) => {
       if (other === row || other.deleted) return false;
-      const owner = effectiveOwner(db, note.id, row);
-      const otherOwner = effectiveOwner(db, note.id, other);
+      const otherOwner = ownerFor(note.id, other);
       const conflictingOwners = owner != null && otherOwner != null && owner !== otherOwner;
       if (other.speaker === row.speaker && !conflictingOwners) return false;
       const otherSpan = resolve(note, rows, other, status);

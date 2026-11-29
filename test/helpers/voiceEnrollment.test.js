@@ -1514,3 +1514,30 @@ for (const origin of ['approved', 'mapping', 'confirmed']) {
     assert.equal(f.db.db.prepare('SELECT count(*) n FROM voice_exemplar_audio').get().n, 0);
   });
 }
+
+test('N3 mapped owner lookups grow linearly across 1000 eligible rows', t => {
+  const f = fixture(t);
+  const { noteId } = f.note('owner-scale', 1000, { labelled: false });
+  const doc = JSON.parse(f.db.getNote(noteId).transcript);
+  for (const row of doc.rows) row.speakerStatus = 'confirmed';
+  f.db.db.prepare('UPDATE notes SET transcript=? WHERE id=?').run(JSON.stringify(doc), noteId);
+  f.db.db.prepare('INSERT INTO speaker_mappings(note_id,speaker_id,profile_id,display_name) VALUES(?,?,?,?)')
+    .run(noteId, 'speaker_0', f.person.id, 'Alex');
+  // Count real synchronous mapping statements, including prepare and get.
+  const prepare = f.db.db.prepare.bind(f.db.db);
+  let prepares = 0, gets = 0;
+  f.db.db.prepare = sql => {
+    const statement = prepare(sql);
+    if (/SELECT profile_id FROM speaker_(run_)?mappings/.test(sql)) {
+      prepares++;
+      const get = statement.get.bind(statement);
+      statement.get = (...args) => { gets++; return get(...args); };
+    }
+    return statement;
+  };
+  const report = enrollment.candidateReport(f.db, f.audio, f.person.id);
+  assert.equal(report.candidates.length, 1000);
+  console.log(JSON.stringify({ ownerRows: 1000, mappingPrepares: prepares, mappingGets: gets }));
+  assert.ok(gets <= 1000, `owner lookups should be at most one per row, got ${gets}`);
+  assert.ok(prepares <= 2, `mapping statements should be reused, got ${prepares}`);
+});
