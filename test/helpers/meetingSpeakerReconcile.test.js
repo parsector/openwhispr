@@ -577,7 +577,8 @@ test("a stopped session's diarization reserves its speaker ids until its result 
     payload.segments.map((segment) => segment.speaker),
     ["speaker_2", "speaker_3"]
   );
-  assert.deepEqual(Object.keys(payload.speakerEmbeddings).sort(), ["speaker_2", "speaker_3"]);
+  // Centroids are persisted before notification; biometric vectors stay in main.
+  assert.equal(Object.hasOwn(payload, "speakerEmbeddings"), false);
   assert.deepEqual(stored.map((item) => item.speaker_id).sort(), ["speaker_2", "speaker_3"]);
   assert.deepEqual(sent[0].storedAtSend.map((item) => item.speaker_id).sort(), [
     "speaker_2",
