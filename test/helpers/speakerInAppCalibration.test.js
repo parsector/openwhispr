@@ -212,7 +212,7 @@ test("applying a supported report records an ordered action and undo restores st
   try {
     thresholds.configure(path.join(dir, "thresholds.json"));
     const before = thresholds.current();
-    assert.equal(thresholds.effectiveFloor(), 0.6);
+    assert.equal(thresholds.effectiveFloor(), 0.65);
     const report = buildReport(recommendationFixture());
     const applied = action.apply({ db }, report);
     assert.equal(applied.success, true);
@@ -235,13 +235,19 @@ test("applying a supported report records an ordered action and undo restores st
     assert.deepEqual(snapshot.revisions, report.evidence.revisions);
     assert.deepEqual(snapshot.fingerprints, report.fingerprints);
     assert.deepEqual(snapshot.exclusions, report.evidence.exclusions);
+    // Undoing an older uncalibrated snapshot must use the current margin guard.
+    snapshot.previous.values.runnerUpMargin = 0.03;
+    db.prepare("UPDATE speaker_calibration_actions SET snapshot = ? WHERE id = ?").run(
+      JSON.stringify(snapshot),
+      applied.id
+    );
     const history = require("../../src/helpers/speakerGlobalHistory");
     history.add(db, { id: "later-owner-correction", kind: "correction", noteId: 1 });
     assert.equal(action.undo({ db }, applied.id).error, "later_change");
     history.remove(db, "later-owner-correction", 1);
     assert.equal(action.undo({ db }, applied.id).success, true);
     assert.deepEqual(thresholds.current(), before);
-    assert.equal(thresholds.effectiveFloor(), 0.6);
+    assert.equal(thresholds.effectiveFloor(), 0.65);
     assert.equal(db.prepare("SELECT COUNT(*) AS n FROM speaker_global_actions").get().n, 0);
   } finally {
     db.close();

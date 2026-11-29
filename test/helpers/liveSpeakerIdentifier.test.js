@@ -1097,8 +1097,10 @@ test("A5 reconsideration uses the configured uncalibrated policy", () => {
   identifier.getSpeakerScope = () => ({ noteId: 42, revision: "ab", roster: [], eligibleProfileIds: [1, 2] });
   const live = identifier._resolveSpeakerForEmbedding(vector);
   const reconsidered = identifier.matchEligibleCluster(live.speakerId, vector, { evaluateRow: true });
-  assert.equal(live.displayName, "Alice");
-  assert.equal(reconsidered.profile?.id, 1);
+  assert.equal(live.displayName, null);
+  assert.equal(reconsidered.profile, undefined);
+  assert.equal(reconsidered.reason, "close_match");
+  assert.equal(live.speakerDecision.effectiveThresholds.runnerUpMargin, 0.08);
   assert.deepEqual(reconsidered.speakerDecision.effectiveThresholds, live.speakerDecision.effectiveThresholds);
 });
 

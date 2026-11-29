@@ -10,7 +10,7 @@ const {
 // Guess values until the owner explicitly applies a report from reviewed audio.
 const DEFAULTS = Object.freeze({
   similarityFloor: 0.65,
-  runnerUpMargin: 0.03,
+  runnerUpMargin: 0.08,
   minimumVoicedSeconds: 1.6,
   overlapToleranceSeconds: 0.1,
 });
@@ -94,7 +94,14 @@ function configure(destination) {
     );
     state = {
       embeddingVersion: EMBEDDING_VERSION,
-      values: saved.values,
+      values: {
+        ...saved.values,
+        // An uncalibrated stored guess must not pin an older default guard.
+        runnerUpMargin:
+          statuses.runnerUpMargin === "calibrated"
+            ? saved.values.runnerUpMargin
+            : DEFAULTS.runnerUpMargin,
+      },
       status: Object.values(statuses).some((status) => status === "calibrated")
         ? "calibrated"
         : "uncalibrated",
@@ -205,6 +212,9 @@ function restore(previous) {
           statuses: Object.fromEntries(Object.keys(DEFAULTS).map((key) => [key, "uncalibrated"])),
           evidence: null,
         };
+  // Calibration undo can restore a snapshot saved before the default changed.
+  if (next.statuses?.runnerUpMargin !== "calibrated")
+    next.values.runnerUpMargin = DEFAULTS.runnerUpMargin;
   if (file) {
     const temp = `${file}.${randomUUID()}.pending`;
     try {

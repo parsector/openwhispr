@@ -928,7 +928,8 @@ test("cohort provenance records a below-floor raw winner as rejected", async (t)
   delete require.cache[uncertaintyPath];
   t.after(() => { delete require.cache[uncertaintyPath]; });
   f.profiles[0].embedding = Buffer.from(new Float32Array([.62, Math.sqrt(1 - .62 ** 2), 0]).buffer);
-  f.profiles[1].embedding = Buffer.from(new Float32Array([.58, -Math.sqrt(1 - .58 ** 2), 0]).buffer);
+  // Keep the gap above the margin so this fixture isolates the floor refusal.
+  f.profiles[1].embedding = Buffer.from(new Float32Array([.53, -Math.sqrt(1 - .53 ** 2), 0]).buffer);
   f.profiles[2].embedding = Buffer.from(new Float32Array([0, 0, 1]).buffer);
   const result = await rosterFinal(t, f, {
     extra: [["speaker_01", new Float32Array([0, 1, 0])]],
