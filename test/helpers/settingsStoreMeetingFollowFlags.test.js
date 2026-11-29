@@ -78,7 +78,12 @@ test("Note Recording modes survive the follow-flag migration", async (t) => {
   const countWrites = (key) => writes.filter((written) => written === key).length;
   const reload = async () => {
     writes.length = 0;
-    vite.moduleGraph.invalidateAll();
+    // Only the store owns these module-evaluation migrations. Keep its
+    // dependencies cached, as they are in the renderer between settings reads.
+    const store = vite.moduleGraph.getModuleById(
+      require.resolve("../../src/stores/settingsStore.ts")
+    );
+    if (store) vite.moduleGraph.invalidateModule(store);
     const mod = await vite.ssrLoadModule("/stores/settingsStore.ts");
     return { mod, state: mod.useSettingsStore.getState() };
   };
