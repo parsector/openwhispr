@@ -223,7 +223,7 @@ test(
     assert.match(await clear.textContent(), /Saving/);
     await page.evaluate(() => window.finishClearVoice());
     await clear.waitFor({ state: "hidden" });
-    await page.getByRole("button", { name: "Undo" }).waitFor();
+    await page.getByRole("button", { name: "Restore speaker mappings", exact: true }).waitFor();
 
     await page.getByRole("tab", { name: "People" }).click();
     const row = page.locator('[data-person-row="1"]');
