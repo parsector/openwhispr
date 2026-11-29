@@ -1058,7 +1058,9 @@ test("A1 continuous speech revalidates a changed voice before carrying its name"
   identifier.onSpeakerIdentified = event => events.push(event);
   await identifier._identifyActiveSpeechSegment(true);
   vector = voiceB;
-  identifier.segmentEndSample += 16000;
+  identifier.speechChunks.push(new Float32Array(25600));
+  identifier.speechVoicedSamples += 25600;
+  identifier.segmentEndSample += 25600;
   await identifier._identifyActiveSpeechSegment(true);
   assert.deepEqual(events.map(event => event.displayName), ["Alice", "Bob"]);
   assert.notEqual(events[0].speakerId, events[1].speakerId);
@@ -1099,3 +1101,57 @@ test("A5 reconsideration uses the configured uncalibrated policy", () => {
   assert.equal(reconsidered.profile?.id, 1);
   assert.deepEqual(reconsidered.speakerDecision.effectiveThresholds, live.speakerDecision.effectiveThresholds);
 });
+
+for (const finalize of [false, true]) {
+  for (const retainedSamples of [32 * 512, 25600]) {
+    test(`N1 ${finalize ? 'final' : 'live'} split rechecks duration and embeds retained voice (${retainedSamples})`, async () => {
+      const inputs = [];
+      const { LiveSpeakerIdentifier } = loadIdentifier({
+        extractEmbeddingFromSamples: async samples => {
+          inputs.push(samples.length);
+          // The unsplit observation suggests Bob; only retained audio is Carol.
+          return samples[0] === 1 ? (samples.length === 25600 ? voiceA : voiceB) : voiceC;
+        },
+      });
+      const identifier = new LiveSpeakerIdentifier();
+      identifier.enabled = true;
+      identifier.getSpeakerProfiles = () => [voiceA, voiceB, voiceC].map((embedding, i) => ({
+        id: i + 1, display_name: ['Alice', 'Bob', 'Carol'][i], embedding, voice_usable: 1,
+      }));
+      identifier.getSpeakerScope = () => require('../../src/helpers/speakerRosterPolicy').resolveSpeakerRoster(
+        { id: 42, participants: '[]', speaker_roster_revision: 0 }, null, identifier.getSpeakerProfiles());
+      const events = [];
+      identifier.onSpeakerIdentified = event => events.push(event);
+      identifier.segmentStartSample = 0;
+      identifier.segmentEndSample = identifier.speechVoicedSamples = 25600;
+      identifier.speechChunks = [new Float32Array(25600).fill(1)];
+      await identifier._identifyActiveSpeechSegment();
+      assert.equal(events[0].displayName, 'Alice');
+      identifier.speechChunks.push(new Float32Array(retainedSamples).fill(2));
+      identifier.segmentEndSample += retainedSamples;
+      identifier.speechVoicedSamples += retainedSamples;
+      const centroidUpdates = [];
+      const resolve = identifier._resolveSpeakerForEmbedding.bind(identifier);
+      identifier._resolveSpeakerForEmbedding = (embedding, options) => {
+        if (options.updateCentroid) centroidUpdates.push(options.voicedSamples);
+        return resolve(embedding, options);
+      };
+      await identifier[finalize ? '_finalizeSpeechSegment' : '_identifyActiveSpeechSegment']();
+      assert.equal(identifier.segmentStartSample, 25600);
+      if (retainedSamples < 25600) {
+        assert.equal(events.length, 1, 'subminimum retained speech must defer naming');
+        assert.deepEqual(centroidUpdates, [], 'subminimum retained speech must not update a centroid');
+        if (!finalize) {
+          identifier.speechChunks.push(new Float32Array(25600 - retainedSamples).fill(2));
+          identifier.segmentEndSample += 25600 - retainedSamples;
+          identifier.speechVoicedSamples += 25600 - retainedSamples;
+          await identifier._identifyActiveSpeechSegment();
+          assert.equal(events.at(-1).displayName, 'Carol', 'naming resumes once retained voice qualifies');
+        }
+      } else {
+        assert.equal(events.at(-1).displayName, 'Carol', 'named decision uses retained embedding');
+        assert.equal(inputs.at(-1), retainedSamples);
+      }
+    });
+  }
+}

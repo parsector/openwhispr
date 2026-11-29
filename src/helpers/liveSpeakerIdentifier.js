@@ -1164,7 +1164,7 @@ class LiveSpeakerIdentifier {
       return;
     }
 
-    const resolved = this._resolveSpeakerForEmbedding(embedding, {
+    let resolved = this._resolveSpeakerForEmbedding(embedding, {
       updateCentroid: false,
       cohort: this.activeCohort,
     });
@@ -1172,7 +1172,25 @@ class LiveSpeakerIdentifier {
       return;
     }
 
+    const previousStart = this.segmentStartSample;
     this._splitChangedVoice(resolved);
+    if (this.segmentStartSample !== previousStart) {
+      if (
+        this.speechVoicedSamples <
+        SAMPLE_RATE * speakerThresholds.effectivePolicy().minimumVoicedSeconds
+      ) return;
+      const retainedSamples = concatFloat32Arrays(this.speechChunks);
+      const retainedEmbedding = await speakerEmbeddings.extractEmbeddingFromSamples(
+        retainedSamples.length > MAX_EMBEDDING_SAMPLES
+          ? retainedSamples.subarray(retainedSamples.length - MAX_EMBEDDING_SAMPLES)
+          : retainedSamples
+      );
+      resolved = retainedEmbedding && this._resolveSpeakerForEmbedding(retainedEmbedding, {
+        updateCentroid: false,
+        cohort: this.activeCohort,
+      });
+      if (!resolved?.speakerId) return;
+    }
     this.currentSegmentSpeakerId = resolved.speakerId;
     this.currentSegmentSpeakerName = resolved.displayName || null;
     this.lastLiveIdentificationSample = this.segmentEndSample;
@@ -1224,6 +1242,14 @@ class LiveSpeakerIdentifier {
     }
     const previousStart = this.segmentStartSample;
     this._splitChangedVoice(candidate);
+    if (
+      this.speechVoicedSamples <
+      SAMPLE_RATE * speakerThresholds.effectivePolicy().minimumVoicedSeconds
+    ) {
+      this.speechChunks = [];
+      this.speechVoicedSamples = 0;
+      return;
+    }
     const finalEmbedding = this.segmentStartSample !== previousStart
       ? await speakerEmbeddings.extractEmbeddingFromSamples(
           selectBestEmbeddingWindow(concatFloat32Arrays(this.speechChunks)))
