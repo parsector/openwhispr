@@ -57,6 +57,10 @@ const electronStub = {
 
 Module._load = function loadWithMocks(request, parent, isMain) {
   if (request === "electron") return electronStub;
+  // Registration must reach ipcMain through the real response-boundary wrapper.
+  if (parent?.filename === handlersModulePath && request === "./speakerRendererPayload") {
+    return originalLoad.call(this, request, parent, isMain);
+  }
   if (
     parent?.filename === handlersModulePath &&
     (request.startsWith("./") || request.startsWith("../"))

@@ -101,7 +101,13 @@ test("only the main renderer can replace process-global retention settings", () 
   assert.equal(cleanupRuns, 2);
 });
 
-test("no sweep runs before the renderer has synced the persisted settings", () => {
+test("no sweep runs before the renderer has synced the persisted settings", (t) => {
+  const Module = require("node:module");
+  const originalLoad = Module._load;
+  t.mock.method(Module, "_load", function (request, parent, isMain) {
+    if (request === "electron") return { ipcMain: {} };
+    return originalLoad.call(this, request, parent, isMain);
+  });
   const IPCHandlers = require("../../src/helpers/ipcHandlers");
   const sweeps = [];
   const context = {
