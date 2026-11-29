@@ -143,7 +143,10 @@ test(
     );
     await page.locator('[data-person-row="1"]').waitFor();
     await page.getByRole("tab", { name: "Voice settings" }).click();
-    await page.getByText("Calibration settings unavailable").waitFor();
+    await page
+      .getByRole("alert")
+      .filter({ hasText: "Calibration recommendation unavailable in this version." })
+      .waitFor();
     await page.getByRole("tab", { name: "People" }).click();
     assert.equal(await page.locator('[data-person-row="1"]').count(), 1);
     await page.getByRole("button", { name: "Review rows" }).click();
