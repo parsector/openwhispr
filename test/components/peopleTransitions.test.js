@@ -1,3 +1,4 @@
+/* global window, document, HTMLMediaElement */
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const http = require('node:http');
@@ -40,6 +41,12 @@ async function fixture(t) {
   page.on('console', msg => { if (msg.type() === 'error') console.error('browser:', msg.text()); });
   page.on('pageerror', e => { errors.push(e.message); console.error('pageerror:', e.message); });
   await page.addInitScript(() => {
+    window.__playStates = [];
+    const nativePlay = HTMLMediaElement.prototype.play;
+    HTMLMediaElement.prototype.play = function() {
+      window.__playStates.push({ muted: this.muted, volume: this.volume });
+      return nativePlay.call(this);
+    };
     const person = { id: 1, displayName: 'Alice', email: '', noteCount: 1, meetingCount: 1, segmentCount: 1,
       duplicates: [], hasVoice: true, exemplars: [{ id: 'sample', durationSeconds: 8, createdAt: '2026-11-01', audio: { state: 'available' } }],
       voiceProgress: { usable: true, cleanSpans: 3, meetings: 2 } };
@@ -55,6 +62,7 @@ async function fixture(t) {
         text(0,'RIFF'); view.setUint32(4,bytes.length-8,true); text(8,'WAVEfmt '); view.setUint32(16,16,true);
         view.setUint16(20,1,true); view.setUint16(22,1,true); view.setUint32(24,24000,true); view.setUint32(28,48000,true);
         view.setUint16(32,2,true); view.setUint16(34,16,true); text(36,'data'); view.setUint32(40,bytes.length-44,true);
+        for (let i = 0; i < 24000 * 8; i++) view.setInt16(44 + i * 2, Math.round(10000 * Math.sin(i / 24)), true);
         let raw=''; for(const byte of bytes) raw += String.fromCharCode(byte);
         return { wav: btoa(raw) };
       },
@@ -80,13 +88,16 @@ test('R8 paused, seeked and finished approved audio survives real tab transition
   assert.equal(state.paused, true, 'returning must not restart paused playback');
   assert.ok(Math.abs(state.time - 3) < 0.1, `restored seek position: ${state.time}`);
   assert.equal(state.volume, 0.25);
-  await f.page.locator('audio').evaluate(async a => { a.currentTime = 2; await a.play(); });
+  await f.page.locator('audio').evaluate(async a => { a.currentTime = 2; a.muted = true; await a.play(); });
   await f.voice(); await f.people();
   await f.page.waitForFunction(() => document.querySelector('audio')?.readyState >= 1);
-  const playing = await f.page.locator('audio').evaluate(a => ({ paused: a.paused, time: a.currentTime, volume: a.volume }));
+  const playing = await f.page.locator('audio').evaluate(a => ({ paused: a.paused, time: a.currentTime, volume: a.volume, muted: a.muted }));
   assert.equal(playing.paused, false, 'actively playing audio resumes');
   assert.ok(playing.time >= 2 && playing.time < 4);
   assert.equal(playing.volume, 0.25);
+  assert.equal(playing.muted, true, 'N4 native mute survives resumed playback');
+  assert.deepEqual(await f.page.evaluate(() => window.__playStates.at(-1)), { muted: true, volume: 0.25 },
+    'N4 mute is restored before play is called');
   await f.page.locator('audio').evaluate(a => { a.currentTime = a.duration; a.pause(); });
   await f.voice(); await f.people();
   await f.page.waitForFunction(() => document.querySelector('audio')?.readyState >= 1);

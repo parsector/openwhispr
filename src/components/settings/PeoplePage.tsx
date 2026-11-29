@@ -119,7 +119,7 @@ export default function PeoplePage({
       if (player && exemplarPlayback) {
         exemplarPlayerState.current = {
           id: exemplarPlayback.id, currentTime: player.currentTime,
-          paused: player.paused, volume: player.volume,
+          paused: player.paused, volume: player.volume, muted: player.muted,
         };
       }
     }
@@ -239,7 +239,7 @@ export default function PeoplePage({
   );
   const exemplarPlayer = useRef<HTMLAudioElement | null>(null);
   const exemplarPlayerState = useRef<{
-    id: string; currentTime: number; paused: boolean; volume: number;
+    id: string; currentTime: number; paused: boolean; volume: number; muted: boolean;
   } | null>(null);
   const [exemplarError, setExemplarError] = useState<{ id: string; code: string } | null>(null);
   const deviceKeyUnavailable =
@@ -1941,6 +1941,7 @@ export default function PeoplePage({
                                     if (saved?.id === exemplarPlayback.id) {
                                       player.currentTime = saved.currentTime;
                                       player.volume = saved.volume;
+                                      player.muted = saved.muted;
                                       if (saved.paused) return;
                                     }
                                     void player.play().catch(() => {});
