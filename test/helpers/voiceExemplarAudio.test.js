@@ -213,7 +213,9 @@ function rewriteChunks(f, transform, audioCodec = codec) {
 
 function addOverlap(f, duplicate = false) {
   const dir = path.join(directory, "recordings", String(f.noteId));
-  const manifest = f.store._manifest(f.noteId);
+  // Resume before writing, as an interrupted recording would. A clean complete
+  // index deliberately skips orphan discovery during startup repair.
+  const manifest = f.store.begin(f.noteId);
   const first = manifest.tracks.mic.chunks[0];
   const plaintext = f.encryption.decryptBytes(fs.readFileSync(path.join(dir, first.file)));
   const length = plaintext.readUInt32LE(0);
@@ -239,6 +241,16 @@ for (const duplicate of [false, true]) {
     addOverlap(f, duplicate);
     let decoded = 0;
     f.restart();
+    assert.deepEqual(
+      f.store.status(f.noteId).tracks.mic.chunks.map(({ startSample, sampleCount }) => ({
+        startSample,
+        sampleCount,
+      })),
+      [
+        { startSample: 0, sampleCount: RATE * 5 },
+        { startSample: duplicate ? 0 : RATE / 4, sampleCount: RATE * 5 },
+      ]
+    );
     f.store.codec = {
       ...codec,
       decode: (bytes) => {
