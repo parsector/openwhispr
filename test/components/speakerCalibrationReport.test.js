@@ -45,7 +45,10 @@ test("People calibration all-refusal UI shows diagnostics, one sweep, and no app
   assert.match(html, /use manual settings/);
   assert.match(html, /universal refusal cannot qualify/);
   assert.doesNotMatch(html, /Apply these values|Supported recommendation|Independent holdout/);
-  assert.equal((html.match(/<table/g) || []).length, 1);
+  assert.equal(
+    (html.match(/<caption[^>]*>Diagnostic threshold sweep<\/caption>/g) || []).length,
+    1
+  );
   assert.doesNotMatch(html, /0 right|0 wrong|live decisions|Estimate:/);
 });
 
@@ -160,7 +163,7 @@ test("too few scored examples hide the sweep table and explain its minimum", asy
   const html = render(buildReport(input));
   assert.match(html, /Developer diagnostics: Diagnostic threshold sweep/);
   assert.match(html, /Threshold sweep unavailable: 1 scored examples; at least 12 are required/);
-  assert.doesNotMatch(html, /<table/);
+  assert.doesNotMatch(html, /<caption[^>]*>Diagnostic threshold sweep<\/caption>/);
 });
 
 test("gap 6: an empty report explains absent audio without a fingerprint failure", async (t) => {
@@ -171,4 +174,42 @@ test("gap 6: an empty report explains absent audio without a fingerprint failure
   assert.match(html, /No included audio evidence is available for calibration\./);
   assert.doesNotMatch(html, /Fingerprint integrity check failed for included evidence/);
   assert.doesNotMatch(html, /Apply these values/);
+});
+
+test("profile distinctness renders measurement-only matrix, agreement, census and incompatibility without Apply", async (t) => {
+  const render = await renderer(t);
+  const constants = require("../../src/constants/speakerDetection.json");
+  const vector = (x) => [x, ...Array(constants.EMBEDDING_DIM - 1).fill(0)];
+  const report = buildReport({
+    rows: [],
+    scope: { kind: "all" },
+    modelFingerprint: null,
+    profiles: [1, 2, 3].map((id) => ({
+      id,
+      name: `Person ${id}`,
+      vector: vector(1),
+      embedding_version: id === 3 ? 2 : constants.EMBEDDING_VERSION,
+    })),
+    approvedExemplars: [1, -1].map((x, i) => ({
+      id: `clip-${i}`,
+      profile_id: 1,
+      approved_at: "2026-11-01",
+      embedding: Buffer.from(new Float32Array(vector(x)).buffer),
+    })),
+  });
+  const html = render(report);
+  assert.match(html, /Profile distinctness · measurement only/);
+  assert.match(html, /Indistinguishable \(collapsed heuristic\)/);
+  assert.match(html, /Not comparable/);
+  assert.match(html, /model_mismatch/);
+  assert.match(html, /Approved exemplar agreement/);
+  assert.match(html, /-1\.000/);
+  assert.match(html, /Label provenance census/);
+  assert.match(html, /Explicit correction/);
+  assert.match(html, /Approved recommendation/);
+  assert.match(html, /Unconfirmed machine claim/);
+  assert.match(html, /median \+ 3/);
+  assert.match(html, /192/);
+  assert.doesNotMatch(html, /<button|Apply these values|Supported recommendation/);
+  assert.equal(report.resultType, "diagnostic_only");
 });

@@ -112,6 +112,8 @@ function sweep(rows, profiles, key) {
 function buildReport({
   rows,
   profiles,
+  approvedExemplars = [],
+  diagnosticNotes = [],
   scope,
   modelFingerprint,
   exclusions = [],
@@ -312,6 +314,14 @@ function buildReport({
       : [];
   return {
     version: 3,
+    profileDistinctness: require("./profileDistinctness").buildDistinctness(
+      profiles,
+      approvedExemplars,
+      [...clusters, ...reconstructedRows].filter(
+        (row) => Array.isArray(row.vector) && row.vector.length && row.truePerson
+      ),
+      diagnosticNotes
+    ),
     resultType,
     ...admission,
     criteriaGroups: {
@@ -581,6 +591,8 @@ function collectRows(database, audioStore, scope, budget, onProgress = () => {})
   }
   return {
     rows,
+    approvedExemplars: approvedEvidence,
+    diagnosticNotes: chosen,
     exclusions,
     reviewedCount,
     consideredCount: rows.length,
@@ -639,6 +651,8 @@ async function runJobLocal(
   const started = Date.now();
   const {
     rows,
+    approvedExemplars,
+    diagnosticNotes,
     exclusions,
     reviewedCount,
     consideredCount,
@@ -704,11 +718,18 @@ async function runJobLocal(
   const profiles = database
     .getSpeakerProfiles(true, { includeProvisional: true })
     .filter((p) => p.embedding?.length)
-    .map((p) => ({ id: p.id, name: p.display_name, vector: vectorOf(p.embedding) }))
+    .map((p) => ({
+      id: p.id,
+      name: p.display_name,
+      vector: vectorOf(p.embedding),
+      embedding_version: p.embedding_version,
+    }))
     .sort((a, b) => a.id - b.id);
   job.report = buildReport({
     rows,
     profiles,
+    approvedExemplars,
+    diagnosticNotes,
     scope,
     modelFingerprint,
     exclusions,

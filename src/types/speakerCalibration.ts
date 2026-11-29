@@ -1,6 +1,7 @@
 type ThresholdPolicy = { similarityFloor: number; runnerUpMargin: number };
 
 type CalibrationReportBase = {
+  profileDistinctness?: ProfileDistinctnessDiagnostic;
   version: 3;
   id: string;
   scope: { kind: "all" | "range"; from?: string; to?: string };
@@ -74,6 +75,49 @@ type CalibrationReportBase = {
     };
   };
   support: Record<string, { status: string; method?: string; reason?: string }>;
+};
+
+export type ProfileDistinctnessDiagnostic = {
+  resultType: "diagnostic_only";
+  model: { id: string; version: number; dimension: number };
+  profiles: Array<{
+    id: number;
+    name: string;
+    status: "comparable" | "not_comparable";
+    reason: string | null;
+    dimension: number;
+  }>;
+  matrix: {
+    ids: number[];
+    values: Array<Array<number | null>>;
+    pairs: Array<{ left: number; right: number; cosine: number | null; collapsed: boolean }>;
+    distribution: {
+      count: number;
+      min: number | null;
+      median: number | null;
+      max: number | null;
+      mad: number | null;
+    };
+    collapseThreshold: number | null;
+    collapseRule: string;
+  };
+  agreement: Array<{
+    id: number;
+    name: string | null;
+    exemplars: number;
+    comparable: number;
+    status: "measured" | "insufficient_exemplars";
+    pairs: number;
+    mean: number | null;
+    median: number | null;
+    minPair: { left: string; right: string; cosine: number } | null;
+    notComparable: Array<{ id: string; reason: string }>;
+  }>;
+  provenance: {
+    total: number;
+    counts: Record<string, number>;
+    people: Array<{ name: string; total: number; counts: Record<string, number> }>;
+  };
 };
 
 export type SpeakerCalibrationReport = CalibrationReportBase &

@@ -1,6 +1,7 @@
 import { useTranslation } from "react-i18next";
 import type { SpeakerCalibrationReport as Report } from "../../types/speakerCalibration";
 import { Button } from "../ui/button";
+import { ProfileDistinctnessReport } from "./ProfileDistinctnessReport";
 
 export function SpeakerCalibrationReport({
   report,
@@ -182,6 +183,9 @@ export function SpeakerCalibrationReport({
           </div>
         )}
       </details>
+      {report.profileDistinctness && (
+        <ProfileDistinctnessReport data={report.profileDistinctness} />
+      )}
       {supported && (
         <div className="space-y-2">
           {(["similarityFloor", "runnerUpMargin"] as const).map((key) => (
