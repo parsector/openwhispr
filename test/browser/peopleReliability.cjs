@@ -346,6 +346,12 @@ test(
         await page.keyboard.press("Enter");
         await page.getByRole("dialog", { name: /Enrol voice/ }).waitFor();
         await page.keyboard.press("Escape");
+        // Closing enrollment replaces its trigger; focus returns on the next animation frame.
+        await page.waitForFunction(
+          () => document.querySelector('[data-enroll-trigger="1"]') === document.activeElement,
+          null,
+          { timeout: 3000 }
+        );
         assert.equal(
           await page
             .locator('[data-enroll-trigger="1"]')
