@@ -71,7 +71,8 @@ test(
     await page.getByRole("combobox", { name: "Sort people" }).click();
     await page.getByRole("option", { name: "Last seen" }).click();
 
-    await page.getByRole("button", { name: "Review rows" }).click();
+    const reviewTrigger = page.getByRole("button", { name: "Review rows" });
+    await reviewTrigger.click();
     const review = page.getByRole("dialog", { name: "Review rows" });
     await review.getByRole("combobox", { name: "Filter by reason" }).click();
     await page.getByRole("option", { name: "Not assessed" }).click();
@@ -114,6 +115,11 @@ test(
     );
     await page.keyboard.press("Escape");
     await review.waitFor({ state: "hidden" });
+    // Dialog disappearance precedes Radix's deferred focus restoration.
+    await page.waitForFunction(
+      (el) => el === document.activeElement,
+      await reviewTrigger.elementHandle()
+    );
     assert.equal(await page.getByRole("textbox", { name: "Search people" }).inputValue(), "Alex");
     assert.equal(
       await page.getByRole("combobox", { name: "Sort people" }).textContent(),
@@ -193,6 +199,10 @@ test(
     await capture("clear-confirmation");
     await page.keyboard.press("Escape");
     await clear.waitFor({ state: "hidden" });
+    await page.waitForFunction(
+      (el) => el === document.activeElement,
+      await page.getByRole("button", { name: "Clear all voice data" }).elementHandle()
+    );
     assert.equal(
       await page
         .getByRole("button", { name: "Clear all voice data" })

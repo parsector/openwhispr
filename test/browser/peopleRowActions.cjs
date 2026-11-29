@@ -139,6 +139,11 @@ test(
     );
     await page.keyboard.press("Escape");
     assert.equal(await row.textContent(), originalText);
+    // Rename returns focus on the next animation frame, after restoring the row.
+    await page.waitForFunction(
+      (element) => document.activeElement === element,
+      await row.locator('[data-rename-trigger="1"]').elementHandle()
+    );
     assert.equal(
       await row
         .locator('[data-rename-trigger="1"]')
@@ -150,6 +155,10 @@ test(
     await page.keyboard.press("Enter");
     await row.getByText("Alexandra New", { exact: true }).waitFor();
     assert.equal(await row.locator('[role="alertdialog"]').count(), 0);
+    await page.waitForFunction(
+      (element) => document.activeElement === element,
+      await row.locator('[data-rename-trigger="1"]').elementHandle()
+    );
     assert.equal(
       await row
         .locator('[data-rename-trigger="1"]')

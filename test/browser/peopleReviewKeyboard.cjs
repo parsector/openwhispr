@@ -86,6 +86,11 @@ test(
 
     await page.keyboard.press("Escape");
     await dialog.waitFor({ state: "hidden" });
+    // Radix restores focus in a deferred callback after the dialog unmounts.
+    await page.waitForFunction(
+      (el) => el === document.activeElement,
+      await trigger.elementHandle()
+    );
     assert.equal(await trigger.evaluate((el) => el === document.activeElement), true);
     await page.keyboard.press("Space");
     await dialog.waitFor();

@@ -137,6 +137,11 @@ test(
     assert.equal(await dialog.evaluate((el) => el.contains(document.activeElement)), true);
     await page.keyboard.press("Escape");
     await dialog.waitFor({ state: "hidden" });
+    // Wait for Radix's deferred focus restoration as well as disappearance.
+    await page.waitForFunction(
+      (el) => el === document.activeElement,
+      await trigger.elementHandle()
+    );
     assert.equal(await trigger.evaluate((el) => el === document.activeElement), true);
     await page.goto(
       `http://127.0.0.1:${server.httpServer.address().port}/people-structure.browser.html?calibration-fail`
