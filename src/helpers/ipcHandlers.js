@@ -17252,147 +17252,165 @@ class IPCHandlers {
     return evidence;
   }
 
-  _retroactiveMapping(profile, onlyNoteId = null, retried = false) {
+  _retroactiveMapping(profile, onlyNoteId = null) {
     if (!profile.embedding?.length || profile.sample_count === 0) return;
-    setImmediate(async () => {
-      try {
-        const embeddings = require("./speakerEmbeddings");
-        const profiles = this.databaseManager.getSpeakerProfiles(true);
-        for (const noteId of onlyNoteId != null
-          ? [onlyNoteId]
-          : this.databaseManager.getNotesWithUnmappedSpeakers()) {
-          const scope = speakerScope.readScope(this.databaseManager, noteId, profiles);
-          scope.profileFingerprints = profiles.map((p) => ({
-            id: p.id,
-            fingerprint: speakerScope.profileFingerprint(p),
-          }));
-          const note = this.databaseManager.getNote(noteId);
-          if (!note?.transcript) continue;
-          const doc = require("./transcriptDocument").readTranscriptDocument(note.transcript);
-          const evaluate = (rowVector, row, reevaluating = false) => {
-            const ranked = profiles
-              .map((p) => ({
-                profile: p,
-                score: embeddings.cosineSimilarity(
-                  rowVector,
-                  new Float32Array(
-                    p.embedding.buffer,
-                    p.embedding.byteOffset,
-                    p.embedding.byteLength / 4
-                  )
-                ),
-              }))
-              .sort((a, b) => b.score - a.score);
-            const best = ranked[0];
-            if (!best) return null;
-            const reason = require("./speakerUncertainty").matchReason(
-              { name: best.profile.display_name, score: best.score },
-              ranked[1] && { name: ranked[1].profile.display_name, score: ranked[1].score }
-            );
-            const allowed = rosterPolicy.mayAutoName(
-              reevaluating && ["not_sure", "close_match"].includes(row.uncertainty?.reason)
-                ? { ...row, uncertainty: undefined }
-                : row,
-              best.profile,
-              scope,
-              {
-                acousticAccepted: best.score > require("./speakerDecisionThresholds").effectivePolicy().similarityFloor && !reason,
-              }
-            );
-            const evidence = speakerScope.decision(scope, {
-              runId: row.diarizationRunId,
-              path: "retroactive",
-              profile: best.profile,
-              runnerUpProfileId: ranked[1]?.profile.id ?? null,
-              profiles,
-              scores: { best: best.score, runnerUp: ranked[1]?.score ?? 0 },
-              effectiveThresholds: {
-                ...require("./speakerDecisionThresholds").effectivePolicy(),
-                similarityFloor: require("./speakerDecisionThresholds").effectiveFloor(),
-                retroactiveFloor: require("./speakerDecisionThresholds").effectivePolicy().similarityFloor,
-              },
-              rejectionReason: allowed ? null : "retroactive_rejected",
-            });
-            return { best, profile: allowed ? best.profile : null, speakerDecision: evidence };
-          };
-          const evaluations = await require("./speakerRowEvaluation").prepareSpeakerRowEvaluations(
-            this.databaseManager,
-            { getSpeakerProfiles: () => profiles },
-            noteId,
-            null,
-            [],
-            this.meetingAudioStore,
-            embeddings,
-            { evaluateEmbedding: (vector, row) => evaluate(vector, row, true) }
-          );
-          let changed = false;
-          for (const emb of this.databaseManager.getNoteSpeakerEmbeddings(noteId)) {
-            const vector = new Float32Array(
-              emb.embedding.buffer,
-              emb.embedding.byteOffset,
-              emb.embedding.byteLength / 4
-            );
-            for (const row of doc.rows) {
-              if (row.speaker !== emb.speaker_id || row.speakerName || isSpeakerLocked(row))
-                continue;
-              const evaluation = evaluations.get(row.id);
-              const rowVector = evaluation?.embedding || vector;
-              const match = evaluation?.match || evaluate(rowVector, row);
-              if (match?.best?.profile.id !== profile.id) continue;
-              const evidence = match.speakerDecision;
-              const allowed = !!match.profile;
-              const incoming = {
-                ...row,
-                speakerDecision: evidence,
-                ...(evaluation
-                  ? { audioContentHash: evaluation.audioContentHash, uncertainty: undefined }
-                  : {}),
-                ...(allowed
-                  ? {
-                      suggestedName: profile.display_name,
-                      suggestedProfileId: profile.id,
-                      speakerStatus: "suggested",
-                    }
-                  : {}),
-              };
-              if (evaluation) Object.assign(row, incoming);
-              else
-                Object.assign(
-                  row,
-                  require("./automaticSpeakerAttribution").resolveAutomaticSpeaker(
-                    row,
-                    row.speakerDecision,
-                    scope,
-                    incoming
-                  )
+    this.retroactiveMappingWork ||= new Map();
+    for (const noteId of onlyNoteId != null
+      ? [onlyNoteId]
+      : this.databaseManager.getNotesWithUnmappedSpeakers()) {
+      let work = this.retroactiveMappingWork.get(noteId);
+      if (work) {
+        work.pending.set(profile.id, profile);
+        continue;
+      }
+      work = { pending: new Map([[profile.id, profile]]) };
+      this.retroactiveMappingWork.set(noteId, work);
+      setImmediate(async () => {
+        try {
+          // Each pass reads fresh state. Profile fan-out shares this note queue;
+          // a conflicting writer leaves the proposal pending for another pass.
+          while (work.pending.size) {
+            const [profileId, profile] = work.pending.entries().next().value;
+            work.pending.delete(profileId);
+            try {
+              const embeddings = require("./speakerEmbeddings");
+              const profiles = this.databaseManager.getSpeakerProfiles(true);
+              const scope = speakerScope.readScope(this.databaseManager, noteId, profiles);
+              scope.profileFingerprints = profiles.map((p) => ({
+                id: p.id,
+                fingerprint: speakerScope.profileFingerprint(p),
+              }));
+              const note = this.databaseManager.getNote(noteId);
+              if (!note?.transcript) continue;
+              const doc = require("./transcriptDocument").readTranscriptDocument(note.transcript);
+              const evaluate = (rowVector, row, reevaluating = false) => {
+                const ranked = profiles
+                  .map((p) => ({
+                    profile: p,
+                    score: embeddings.cosineSimilarity(
+                      rowVector,
+                      new Float32Array(
+                        p.embedding.buffer,
+                        p.embedding.byteOffset,
+                        p.embedding.byteLength / 4
+                      )
+                    ),
+                  }))
+                  .sort((a, b) => b.score - a.score);
+                const best = ranked[0];
+                if (!best) return null;
+                const reason = require("./speakerUncertainty").matchReason(
+                  { name: best.profile.display_name, score: best.score },
+                  ranked[1] && { name: ranked[1].profile.display_name, score: ranked[1].score }
                 );
-              if (!allowed) speakerScope.veto(row, row.speakerDecision, scope);
-              changed = true;
+                const allowed = rosterPolicy.mayAutoName(
+                  reevaluating && ["not_sure", "close_match"].includes(row.uncertainty?.reason)
+                    ? { ...row, uncertainty: undefined }
+                    : row,
+                  best.profile,
+                  scope,
+                  {
+                    acousticAccepted: best.score > require("./speakerDecisionThresholds").effectivePolicy().similarityFloor && !reason,
+                  }
+                );
+                const evidence = speakerScope.decision(scope, {
+                  runId: row.diarizationRunId,
+                  path: "retroactive",
+                  profile: best.profile,
+                  runnerUpProfileId: ranked[1]?.profile.id ?? null,
+                  profiles,
+                  scores: { best: best.score, runnerUp: ranked[1]?.score ?? 0 },
+                  effectiveThresholds: {
+                    ...require("./speakerDecisionThresholds").effectivePolicy(),
+                    similarityFloor: require("./speakerDecisionThresholds").effectiveFloor(),
+                    retroactiveFloor: require("./speakerDecisionThresholds").effectivePolicy().similarityFloor,
+                  },
+                  rejectionReason: allowed ? null : "retroactive_rejected",
+                });
+                return { best, profile: allowed ? best.profile : null, speakerDecision: evidence };
+              };
+              const evaluations = await require("./speakerRowEvaluation").prepareSpeakerRowEvaluations(
+                this.databaseManager,
+                { getSpeakerProfiles: () => profiles },
+                noteId,
+                null,
+                [],
+                this.meetingAudioStore,
+                embeddings,
+                { evaluateEmbedding: (vector, row) => evaluate(vector, row, true) }
+              );
+              let changed = false;
+              for (const emb of this.databaseManager.getNoteSpeakerEmbeddings(noteId)) {
+                const vector = new Float32Array(
+                  emb.embedding.buffer,
+                  emb.embedding.byteOffset,
+                  emb.embedding.byteLength / 4
+                );
+                for (const row of doc.rows) {
+                  if (row.speaker !== emb.speaker_id || row.speakerName || isSpeakerLocked(row))
+                    continue;
+                  const evaluation = evaluations.get(row.id);
+                  const rowVector = evaluation?.embedding || vector;
+                  const match = evaluation?.match || evaluate(rowVector, row);
+                  if (match?.best?.profile.id !== profile.id) continue;
+                  const evidence = match.speakerDecision;
+                  const allowed = !!match.profile;
+                  const incoming = {
+                    ...row,
+                    speakerDecision: evidence,
+                    ...(evaluation
+                      ? { audioContentHash: evaluation.audioContentHash, uncertainty: undefined }
+                      : {}),
+                    ...(allowed
+                      ? {
+                          suggestedName: profile.display_name,
+                          suggestedProfileId: profile.id,
+                          speakerStatus: "suggested",
+                        }
+                      : {}),
+                  };
+                  if (evaluation) Object.assign(row, incoming);
+                  else
+                    Object.assign(
+                      row,
+                      require("./automaticSpeakerAttribution").resolveAutomaticSpeaker(
+                        row,
+                        row.speakerDecision,
+                        scope,
+                        incoming
+                      )
+                    );
+                  if (!allowed) speakerScope.veto(row, row.speakerDecision, scope);
+                  changed = true;
+                }
+              }
+              if (changed) {
+                const result = this.databaseManager.updateNote(
+                  noteId,
+                  {
+                    transcript: require("./transcriptDocument").writeTranscriptDocument(
+                      doc.rows,
+                      doc.unknownNumberHighWater
+                    ),
+                  },
+                  {
+                    expectedTranscript: note.transcript,
+                    reconcileTranscript: evaluations.size === 0,
+                    speakerEvaluations: evaluations,
+                  }
+                );
+                if (result?.error === "transcript_changed" && !work.pending.has(profile.id))
+                  work.pending.set(profile.id, profile);
+              }
+            } catch (error) {
+              debugLogger.warn("Retroactive speaker mapping failed", { error: error.message });
             }
           }
-          if (changed) {
-            const result = this.databaseManager.updateNote(
-              noteId,
-              {
-                transcript: require("./transcriptDocument").writeTranscriptDocument(
-                  doc.rows,
-                  doc.unknownNumberHighWater
-                ),
-              },
-              {
-                expectedTranscript: note.transcript,
-                reconcileTranscript: evaluations.size === 0,
-                speakerEvaluations: evaluations,
-              }
-            );
-            if (result?.error === "transcript_changed" && !retried)
-              this._retroactiveMapping(profile, noteId, true);
-          }
+        } finally {
+          this.retroactiveMappingWork.delete(noteId);
         }
-      } catch (error) {
-        debugLogger.warn("Retroactive speaker mapping failed", { error: error.message });
-      }
-    });
+      });
+    }
   }
 
   // Stored profiles in the current embedding version, each with its voice.
