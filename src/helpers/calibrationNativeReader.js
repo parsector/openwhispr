@@ -126,6 +126,13 @@ function openCalibrationReader(
         new Error("Guarded SQLite adapter unavailable")
       );
     const canonical = fs.realpathSync(filename);
+    for (const suffix of ["-wal", "-shm"]) {
+      try {
+        fs.accessSync(`${canonical}${suffix}`, fs.constants.R_OK);
+      } catch (cause) {
+        if (cause.code !== "ENOENT") throw refusal("calibration_db_readonly_unavailable", cause);
+      }
+    }
     const uri = pathToFileURL(canonical);
     uri.searchParams.set("mode", "ro");
     db = new SQLite(uri.href, {
@@ -233,4 +240,4 @@ function openCalibrationReader(
   }
 }
 
-module.exports = { openCalibrationReader, bindingPath, refusal };
+module.exports = { openCalibrationReader, bindingPath, refusal, abortCodes: reasons };

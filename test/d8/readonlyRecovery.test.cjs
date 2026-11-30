@@ -4,6 +4,7 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const { spawn } = require("node:child_process");
+const { execFileSync } = require("node:child_process");
 const { once } = require("node:events");
 const { openCalibrationReader, bindingPath } = require("../../src/helpers/calibrationNativeReader");
 
@@ -63,6 +64,43 @@ test("D8 readonly hot-journal refusal never performs recovery writes", async () 
       child.kill("SIGKILL");
       await once(child, "exit");
     }
+    fs.rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test("D8 unreadable WAL sidecars refuse admission without writable recovery", () => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), "d8-sidecar-permission-"));
+  const filename = path.join(directory, "permission.db");
+  const writer = new (require("better-sqlite3"))(filename, { nativeBinding: bindingPath() });
+  const files = [filename, filename + "-wal"];
+  try {
+    writer.pragma("journal_mode=WAL");
+    writer.exec("CREATE TABLE evidence(id); INSERT INTO evidence VALUES(1)");
+    const before = files.map((file) => fs.readFileSync(file));
+    fs.chmodSync(filename + "-wal", 0);
+    fs.chmodSync(filename + "-shm", 0);
+    const output = execFileSync(
+      process.execPath,
+      [
+        "-e",
+        `
+      const {openCalibrationReader}=require(${JSON.stringify(require.resolve("../../src/helpers/calibrationNativeReader"))});
+      let reader;
+      try { reader=openCalibrationReader(${JSON.stringify(filename)}); reader.pin(); console.log(JSON.stringify({code:'unexpected_success'})); }
+      catch(error) { console.log(JSON.stringify({code:error.code,sqliteCode:error.sqliteCode})); }
+      finally { reader?.close(); }
+    `,
+      ],
+      { encoding: "utf8" }
+    );
+    assert.equal(JSON.parse(output).code, "calibration_db_readonly_unavailable");
+    fs.chmodSync(filename + "-wal", 0o600);
+    fs.chmodSync(filename + "-shm", 0o600);
+    files.forEach((file, i) => assert.deepEqual(fs.readFileSync(file), before[i]));
+  } finally {
+    for (const suffix of ["-wal", "-shm"])
+      if (fs.existsSync(filename + suffix)) fs.chmodSync(filename + suffix, 0o600);
+    writer.close();
     fs.rmSync(directory, { recursive: true, force: true });
   }
 });
