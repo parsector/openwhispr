@@ -160,6 +160,9 @@ test("upload transcript crosses the actual preload and save IPC handler before b
   }).call(owner)`,
     {
       owner,
+      // The extracted handler resolves response projection relative to its
+      // own module, just as it does when loaded by the main process.
+      require: require("node:module").createRequire(require.resolve("../../src/helpers/ipcHandlers")),
       tokenStore: { getState: () => ({ generation: 3 }) },
       setImmediate: (fn) => fn(),
       broadcastToWindows: (...args) => broadcasts.push(args),
