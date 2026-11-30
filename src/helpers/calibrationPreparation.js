@@ -376,6 +376,7 @@ async function prepareCalibrationInputs(request, control = {}) {
         result.invalid,
         result.conflict,
       ]);
+      retain(profileInputs.at(-1));
       if (result.cleanSpans > 0 && embedding.length === EMBEDDING_DIM * 4) {
         const resolved = {
           ...profile,
@@ -461,6 +462,8 @@ async function prepareCalibrationInputs(request, control = {}) {
     fingerprints.profiles = createHash("sha256")
       .update(JSON.stringify(scoringProfiles.map((p) => [p.id, p.name, p.vector])))
       .digest("hex");
+    retain(scoringProfiles);
+    retain(fingerprints);
     preparation.fingerprintMs = now() - fingerprintStarted;
     preparation.profiles = profiles.length;
     preparation.selectedCandidates = collected.consideredCount;
