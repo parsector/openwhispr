@@ -26,6 +26,7 @@ function verificationIdentity(db) {
 function availability(db, id) {
   const prepared = require("./calibrationPreparedEvidence").get(db);
   if (prepared) {
+    prepared.preparation.repeatedVerifications++;
     const fact = prepared.verifications.get(id);
     if (!fact) throw Error("Missing preparation authentication fact");
     return { state: fact.state, reason: fact.error || null };
@@ -221,6 +222,7 @@ function save(db, candidate, bytes, ciphertext, embedding) {
 function play(db, store, id) {
   const prepared = require("./calibrationPreparedEvidence").get(db);
   if (prepared) {
+    prepared.preparation.repeatedVerifications++;
     const fact = prepared.verifications.get(id);
     if (!fact) throw Error("Missing preparation authentication fact");
     return fact;

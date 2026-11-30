@@ -226,7 +226,6 @@ test("D8 validation uses readonly preparation and rejects intervening changes", 
   try {
     const { runJob, reportStillCurrent } = require("../../src/helpers/speakerInAppCalibration");
     const options = {
-      livePreparation: true,
       codecModule: require.resolve("../lib/fakeAudioCodec"),
     };
     const job = {
@@ -311,6 +310,35 @@ test("D8 unsupported schema refuses before collecting partial facts", async () =
     f.database.db.exec("DROP TABLE note_speaker_completion");
     await assert.rejects(prepare(request(f)), { code: "calibration_schema_unsupported" });
     assert.equal(f.database.db.pragma("wal_checkpoint(TRUNCATE)")[0].busy, 0);
+  } finally {
+    f.close();
+  }
+});
+
+test("D8 readonly admission refuses missing non-WAL and unreadable formats without writes", async () => {
+  const f = await fixture(34, 0);
+  const fs = require("node:fs"),
+    path = require("node:path");
+  try {
+    const missing = path.join(f.directory, "missing.db");
+    await assert.rejects(prepare({ ...request(f), databasePath: missing }), {
+      code: "calibration_db_unavailable",
+    });
+    assert.equal(fs.existsSync(missing), false);
+    const unknown = path.join(f.directory, "unsupported # ? %.db");
+    const bytes = Buffer.from("unsupported opaque database format");
+    fs.writeFileSync(unknown, bytes);
+    await assert.rejects(prepare({ ...request(f), databasePath: unknown }), {
+      code: "calibration_db_unavailable",
+      sqliteCode: "SQLITE_NOTADB",
+    });
+    assert.deepEqual(fs.readFileSync(unknown), bytes);
+    assert.ok(!fs.existsSync(unknown + "-wal"));
+    f.database.db.pragma("journal_mode=DELETE");
+    const before = fs.readFileSync(f.database.db.name);
+    await assert.rejects(prepare(request(f)), { code: "calibration_db_readonly_unavailable" });
+    assert.deepEqual(fs.readFileSync(f.database.db.name), before);
+    assert.ok(!fs.existsSync(f.database.db.name + "-wal"));
   } finally {
     f.close();
   }

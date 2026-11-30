@@ -1,4 +1,7 @@
-const { ready: readyEnrollment, configure: configureAnalysis } = require('../lib/preparedEnrollment');
+const {
+  ready: readyEnrollment,
+  configure: configureAnalysis,
+} = require("../lib/preparedEnrollment");
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { fixture, measure } = require("../lib/calibrationLivenessFixture");
@@ -47,14 +50,28 @@ test("worker report delivery preserves the local engine's full persisted report"
       codecModule: require.resolve("../lib/fakeAudioCodec"),
     });
     assert.equal(worker.state, "complete");
+    assert.equal(worker.report.preparationVersion, 1);
+    assert.equal(worker.report.preparation.databaseCopyBytes, 0);
+    for (const key of ["referenceEvidence", "suppression"])
+      assert.equal(
+        worker.report.fingerprints[key],
+        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      );
     const persisted = (report) => {
       const {
         id: _id,
         generatedAt: _generatedAt,
+        preparationVersion: _preparationVersion,
+        preparation: _preparation,
+        fingerprints: {
+          referenceEvidence: _referenceEvidence,
+          suppression: _suppression,
+          ...fingerprints
+        },
         evidence: { bytesRead: _bytesRead, ...evidence },
         ...rest
       } = JSON.parse(JSON.stringify(report));
-      return { ...rest, evidence };
+      return { ...rest, evidence, fingerprints };
     };
     assert.deepEqual(persisted(worker.report), persisted(local.report));
   } finally {
@@ -333,7 +350,14 @@ for (const fault of ["messageerror", "reply delivery"]) {
         queueMicrotask(() => {
           if (fault === "messageerror")
             this.emit("messageerror", new Error("cannot deserialize worker message"));
-          else this.emit("message", { type: "embedding", samples: new Float32Array(16) });
+          else {
+            this.emit("message", {
+              type: "readerClosed",
+              preparation: { connectionOpened: false },
+            });
+            this.emit("message", { type: "prepared" });
+            this.emit("message", { type: "embedding", samples: new Float32Array(16) });
+          }
         });
       }
       postMessage() {
@@ -427,7 +451,7 @@ test("pending key broker has a deadline, cancels promptly and erases late keys",
     );
   try {
     const failed = { state: "running", progress: {} };
-    await assert.rejects(run(failed), /Calibration key recovery timed out/);
+    await assert.rejects(run(failed), { code: "calibration_preparation_timeout" });
     assert.equal(failed.state, "failed");
     assert.equal(failed.report, undefined);
     const late = Buffer.alloc(32, 7);
@@ -456,44 +480,95 @@ test("pending key broker has a deadline, cancels promptly and erases late keys",
   }
 });
 
-test("C3 clear voice data waits for active calibration snapshot cleanup", async () => {
+test("C3 erasure waits for live reader close and brokered PCM cleanup", async () => {
   const f = await fixture(340);
   const fs = require("node:fs");
   const path = require("node:path");
   let entered, release;
-  const extracting = new Promise(resolve => { entered = resolve; });
-  const model = { ...f.model, extractEmbeddingFromSamples: () => {
-    entered();
-    return new Promise(resolve => { release = resolve; });
-  } };
+  const extracting = new Promise((resolve) => {
+    entered = resolve;
+  });
+  const model = {
+    ...f.model,
+    extractEmbeddingFromSamples: () => {
+      entered();
+      return new Promise((resolve) => {
+        release = resolve;
+      });
+    },
+  };
   const job = { state: "running", progress: {} };
   const running = require("../../src/helpers/speakerInAppCalibration").runJob(
-    job, f.database, f.store, { kind: "all" }, { notes: 34, rows: 340 }, model,
+    job,
+    f.database,
+    f.store,
+    { kind: "all" },
+    { notes: 34, rows: 340 },
+    model,
     { codecModule: path.resolve(__dirname, "../lib/fakeAudioCodec.js") }
   );
   try {
-    await Promise.race([extracting, new Promise((_, reject) => {
-      const timer = setTimeout(() => reject(Error('worker did not request embedding')), 15000);
-      timer.unref();
-    })]);
+    await Promise.race([
+      extracting,
+      new Promise((_, reject) => {
+        const timer = setTimeout(() => reject(Error("worker did not request embedding")), 15000);
+        timer.unref();
+      }),
+    ]);
     const directory = `${f.store.root}.calibration-jobs`;
-    assert.ok(fs.readdirSync(directory).some(name => fs.existsSync(path.join(directory, name, 'snapshot.db'))));
-    const source = fs.readFileSync(path.resolve(__dirname, "../../src/helpers/ipcHandlers.js"), 'utf8');
-    const body = source.match(/ipcMain.handle\("people-clear-voice-apply", (?:async )?\(_event, expected\) => \{([\s\S]*?)\n {4}\}\);/)[1];
-    const localRequire = require('node:module').createRequire(path.resolve(__dirname, '../../src/helpers/ipcHandlers.js'));
-    const handler = Function('require', 'liveSpeakerIdentifier', 'broadcastToWindows', 'debugLogger',
-      `return async function(_event, expected) {${body}}`)(localRequire,
-      { reconcilePeopleMutation() {} }, () => {}, { error() {} });
+    assert.equal(job.readerClosed, true, "connection close is acknowledged before inference");
+    assert.ok(job.progress.preparation.connectionClosedMonotonicMs > 0);
+    assert.equal(
+      f.database.db.pragma("wal_checkpoint(TRUNCATE)")[0].busy,
+      0,
+      "no calibration read mark survives preparation"
+    );
+    assert.ok(
+      !fs
+        .readdirSync(directory, { recursive: true })
+        .some((name) => /\.(db|sqlite)(-|$)/.test(name))
+    );
+    const source = fs.readFileSync(
+      path.resolve(__dirname, "../../src/helpers/ipcHandlers.js"),
+      "utf8"
+    );
+    const body = source.match(
+      /ipcMain.handle\("people-clear-voice-apply", (?:async )?\(_event, expected\) => \{([\s\S]*?)\n {4}\}\);/
+    )[1];
+    const localRequire = require("node:module").createRequire(
+      path.resolve(__dirname, "../../src/helpers/ipcHandlers.js")
+    );
+    const handler = Function(
+      "require",
+      "liveSpeakerIdentifier",
+      "broadcastToWindows",
+      "debugLogger",
+      `return async function(_event, expected) {${body}}`
+    )(localRequire, { reconcilePeopleMutation() {} }, () => {}, { error() {} });
     let acknowledged = false;
-    const pending = handler.call({ databaseManager: f.database, meetingAudioStore: f.store,
-      notifyVectorChanges() {} }, null, undefined).then(result => { acknowledged = true; return result; });
-    await new Promise(resolve => setTimeout(resolve, 40));
-    assert.equal(acknowledged, false, 'clear waits for brokered model work');
+    const pending = handler
+      .call(
+        { databaseManager: f.database, meetingAudioStore: f.store, notifyVectorChanges() {} },
+        null,
+        undefined
+      )
+      .then((result) => {
+        acknowledged = true;
+        return result;
+      });
+    await new Promise((resolve) => setTimeout(resolve, 40));
+    assert.equal(acknowledged, false, "clear waits for brokered model work");
+    assert.equal(job.state, "running", "cancellation is nonterminal while PCM cleanup is pending");
     release(null);
     const result = await pending;
     assert.equal(result.success, true);
-    assert.deepEqual(fs.readdirSync(directory), [], 'erase must remove snapshot before returning success');
-    assert.equal(job.state, 'cancelled');
+    assert.deepEqual(
+      fs.readdirSync(directory),
+      [],
+      "erase must remove scratch before returning success"
+    );
+    assert.equal(job.workerStopped, true);
+    assert.equal(job.state, "cancelled");
   } finally {
     release?.(null);
     job.abortController?.abort();
@@ -502,38 +577,66 @@ test("C3 clear voice data waits for active calibration snapshot cleanup", async 
   }
 });
 
-test('R3 failed snapshot removal remains an erasure barrier on retry', async () => {
+test("R3 failed reader or scratch cleanup remains an erasure barrier on retry", async () => {
   const f = await fixture(340);
-  const fs = require('node:fs');
-  const promises = require('node:fs/promises');
-  const path = require('node:path');
-  const client = require('../../src/helpers/calibrationWorkerClient');
+  const fs = require("node:fs");
+  const promises = require("node:fs/promises");
+  const path = require("node:path");
+  const client = require("../../src/helpers/calibrationWorkerClient");
   const originalRm = promises.rm;
   let entered, release;
-  const extracting = new Promise(r => { entered = r; });
-  const model = { ...f.model, extractEmbeddingFromSamples: () => { entered(); return new Promise(r => { release = r; }); } };
-  const job = { state: 'running', progress: {} };
-  const running = client.run(job, f.database, f.store, { kind: 'all' }, { notes: 34, rows: 340 }, model,
-    { codecModule: path.resolve(__dirname, '../lib/fakeAudioCodec.js') });
-  const outcome = running.catch(e => e);
+  const extracting = new Promise((r) => {
+    entered = r;
+  });
+  const model = {
+    ...f.model,
+    extractEmbeddingFromSamples: () => {
+      entered();
+      return new Promise((r) => {
+        release = r;
+      });
+    },
+  };
+  const job = { state: "running", progress: {} };
+  const running = client.run(
+    job,
+    f.database,
+    f.store,
+    { kind: "all" },
+    { notes: 34, rows: 340 },
+    model,
+    { codecModule: path.resolve(__dirname, "../lib/fakeAudioCodec.js") }
+  );
+  const outcome = running.catch((e) => e);
   let snapshot;
   try {
     await extracting;
     const base = `${f.store.root}.calibration-jobs`;
     snapshot = path.join(base, fs.readdirSync(base)[0]);
-    assert.ok(fs.existsSync(path.join(snapshot, 'snapshot.db')));
+    assert.equal(job.readerClosed, true);
+    assert.equal(f.database.db.pragma("wal_checkpoint(TRUNCATE)")[0].busy, 0);
     promises.rm = async (target, ...args) => {
-      if (target === snapshot) throw Error('injected snapshot rm failure');
+      if (target === snapshot) throw Error("injected snapshot rm failure");
       return originalRm(target, ...args);
     };
     release(null);
-    await assert.rejects(client.withVoiceErasure(f.store, () => ({ success: true })), /snapshot rm failure/);
+    await assert.rejects(
+      client.withVoiceErasure(f.store, () => ({ success: true })),
+      /snapshot rm failure/
+    );
     await outcome;
-    const retry = await client.withVoiceErasure(f.store, () => ({ success: true })).catch(error => ({ success: false, error }));
-    assert.ok(!retry.success || !fs.existsSync(snapshot), 'erase cannot acknowledge success with a retained snapshot');
+    const retry = await client
+      .withVoiceErasure(f.store, () => ({ success: true }))
+      .catch((error) => ({ success: false, error }));
+    assert.ok(
+      !retry.success || !fs.existsSync(snapshot),
+      "erase cannot acknowledge success with a retained snapshot"
+    );
     promises.rm = originalRm;
-    assert.deepEqual(await client.withVoiceErasure(f.store, () => ({ success: true })), { success: true });
-    assert.equal(fs.existsSync(snapshot), false, 'successful retry must verify snapshot removal');
+    assert.deepEqual(await client.withVoiceErasure(f.store, () => ({ success: true })), {
+      success: true,
+    });
+    assert.equal(fs.existsSync(snapshot), false, "successful retry must verify snapshot removal");
   } finally {
     promises.rm = originalRm;
     release?.(null);
@@ -543,81 +646,185 @@ test('R3 failed snapshot removal remains an erasure barrier on retry', async () 
   }
 });
 
-test('R4 approval undo waits for snapshot cleanup and brokered PCM release', async (t) => {
+test("R4 approval undo waits for live reader and brokered PCM release", async (t) => {
   const f = await fixture(340, 90, undefined, { voicedAudio: true });
-  const fs = require('node:fs'), path = require('node:path');
-  const enrollment = require('../../src/helpers/voiceEnrollment');
-  let release, held, wipedBeforeRelease = false;
+  const fs = require("node:fs"),
+    path = require("node:path");
+  const enrollment = require("../../src/helpers/voiceEnrollment");
+  let release,
+    held,
+    wipedBeforeRelease = false;
   const transfer = ArrayBuffer.prototype.transfer;
-  t.mock.method(ArrayBuffer.prototype, 'transfer', function (...args) {
+  t.mock.method(ArrayBuffer.prototype, "transfer", function (...args) {
     if (this === held?.buffer) {
-      assert.ok(held.every(value => value === 0), 'broker PCM is wiped before release');
+      assert.ok(
+        held.every((value) => value === 0),
+        "broker PCM is wiped before release"
+      );
       wipedBeforeRelease = true;
     }
     return transfer.apply(this, args);
   });
-  const extracting = new Promise(resolve => { release = resolve; });
+  const extracting = new Promise((resolve) => {
+    release = resolve;
+  });
   let entered;
-  const started = new Promise(resolve => { entered = resolve; });
-  const vector = Float32Array.from({ length: require('../../src/constants/speakerDetection.json').EMBEDDING_DIM }, (_, i) => i === 0 ? 1 : 0);
-  const job = { state: 'running', progress: {} };
+  const started = new Promise((resolve) => {
+    entered = resolve;
+  });
+  const vector = Float32Array.from(
+    { length: require("../../src/constants/speakerDetection.json").EMBEDDING_DIM },
+    (_, i) => (i === 0 ? 1 : 0)
+  );
+  const job = { state: "running", progress: {} };
   let running;
   try {
-    const person = f.database.createNamedSpeakerProfile('Undo owner');
-    const noteId = f.database.saveNote('undo approval', '', 'meeting').note.id;
+    const person = f.database.createNamedSpeakerProfile("Undo owner");
+    const noteId = f.database.saveNote("undo approval", "", "meeting").note.id;
     const pcm = Buffer.alloc(24000 * 2 * 4);
-    for (let i=0; i<24000*4; i++) pcm.writeInt16LE(Math.round(10000 * Math.sin(i / 24)), i*2);
+    for (let i = 0; i < 24000 * 4; i++)
+      pcm.writeInt16LE(Math.round(10000 * Math.sin(i / 24)), i * 2);
     const comparison = Buffer.alloc(pcm.length);
-    for (let i=0; i<24000*4; i++) comparison.writeInt16LE(Math.round(9000 * Math.sin(i / 37)), i*2);
-    f.store.begin(noteId); f.store.append(noteId, 'mic', pcm); f.store.append(noteId, 'system', comparison); f.store.finish(noteId);
+    for (let i = 0; i < 24000 * 4; i++)
+      comparison.writeInt16LE(Math.round(9000 * Math.sin(i / 37)), i * 2);
+    f.store.begin(noteId);
+    f.store.append(noteId, "mic", pcm);
+    f.store.append(noteId, "system", comparison);
+    f.store.finish(noteId);
     const recordingId = f.store.status(noteId).recordingId;
-    f.database.updateNote(noteId, { transcript: JSON.stringify({ version: 2, rows: [{ id: 'undo-row', text: 'voice',
-      speaker: 'undo-speaker', speakerName: 'Undo owner', speakerLockSource: 'user', suggestedProfileId: person.id,
-      source: 'mic', audioSpan: { recordingId, trackId: 'mic', startSample: 0, endSample: 96000 } }] }) });
+    f.database.updateNote(noteId, {
+      transcript: JSON.stringify({
+        version: 2,
+        rows: [
+          {
+            id: "undo-row",
+            text: "voice",
+            speaker: "undo-speaker",
+            speakerName: "Undo owner",
+            speakerLockSource: "user",
+            suggestedProfileId: person.id,
+            source: "mic",
+            audioSpan: { recordingId, trackId: "mic", startSample: 0, endSample: 96000 },
+          },
+        ],
+      }),
+    });
     configureAnalysis(f.database, f.store, { extractEmbeddingFromSamples: async () => vector });
-    const [candidate] = (await readyEnrollment(enrollment.listCandidates, [f.database, f.store, person.id]));
+    const [candidate] = await readyEnrollment(enrollment.listCandidates, [
+      f.database,
+      f.store,
+      person.id,
+    ]);
     assert.ok(candidate);
     const playback = enrollment.play(f.database, f.store, candidate.id);
-    const clock = f.store.now(); f.store.now = () => clock + 5000;
-    assert.equal(enrollment.complete(f.database, f.store, candidate.id, playback.token).success, true);
-    const approval = await enrollment.decide(f.database, f.store, { extractEmbeddingFromSamples: async () => vector }, candidate.id, 'approve', playback.token);
+    const clock = f.store.now();
+    f.store.now = () => clock + 5000;
+    assert.equal(
+      enrollment.complete(f.database, f.store, candidate.id, playback.token).success,
+      true
+    );
+    const approval = await enrollment.decide(
+      f.database,
+      f.store,
+      { extractEmbeddingFromSamples: async () => vector },
+      candidate.id,
+      "approve",
+      playback.token
+    );
     assert.equal(approval.success, true);
-    const model = { ...f.model, extractEmbeddingFromSamples: samples => {
-      assert.ok(samples.some(value => value !== 0), 'pending inference holds actual nonzero PCM');
-      held = samples; entered(); return extracting;
-    } };
-    running = require('../../src/helpers/calibrationWorkerClient').run(job, f.database, f.store, { kind: 'all' }, { notes: 35, rows: 341 }, model,
-      { codecModule: path.resolve(__dirname, '../lib/fakeAudioCodec.js') });
+    const model = {
+      ...f.model,
+      extractEmbeddingFromSamples: (samples) => {
+        assert.ok(
+          samples.some((value) => value !== 0),
+          "pending inference holds actual nonzero PCM"
+        );
+        held = samples;
+        entered();
+        return extracting;
+      },
+    };
+    running = require("../../src/helpers/calibrationWorkerClient").run(
+      job,
+      f.database,
+      f.store,
+      { kind: "all" },
+      { notes: 35, rows: 341 },
+      model,
+      { codecModule: path.resolve(__dirname, "../lib/fakeAudioCodec.js") }
+    );
     await started;
     const directory = `${f.store.root}.calibration-jobs`;
-    const snapshot = path.join(directory, fs.readdirSync(directory)[0], 'snapshot.db');
-    const snapshotDb = new (require('better-sqlite3'))(snapshot, { readonly: true });
-    assert.ok(snapshotDb.prepare('SELECT id FROM voice_exemplar_audio WHERE id=?').get(candidate.id));
-    snapshotDb.close();
-    const source = fs.readFileSync(path.resolve(__dirname, '../../src/helpers/ipcHandlers.js'), 'utf8');
-    const ts = require('typescript'), tree = ts.createSourceFile('ipc.js', source, ts.ScriptTarget.Latest, true, ts.ScriptKind.JS);
+    assert.equal(job.readerClosed, true);
+    assert.ok(job.progress.preparation.connectionClosedMonotonicMs > 0);
+    assert.equal(f.database.db.pragma("wal_checkpoint(TRUNCATE)")[0].busy, 0);
+    assert.ok(
+      f.database.db.prepare("SELECT id FROM voice_exemplar_audio WHERE id=?").get(candidate.id)
+    );
+    const source = fs.readFileSync(
+      path.resolve(__dirname, "../../src/helpers/ipcHandlers.js"),
+      "utf8"
+    );
+    const ts = require("typescript"),
+      tree = ts.createSourceFile("ipc.js", source, ts.ScriptTarget.Latest, true, ts.ScriptKind.JS);
     let callback;
-    const visit = node => {
-      if (ts.isCallExpression(node) && node.expression.getText(tree) === 'ipcMain.handle' && node.arguments[0]?.text === 'voice-enrollment-undo') callback = node.arguments[1].getText(tree);
+    const visit = (node) => {
+      if (
+        ts.isCallExpression(node) &&
+        node.expression.getText(tree) === "ipcMain.handle" &&
+        node.arguments[0]?.text === "voice-enrollment-undo"
+      )
+        callback = node.arguments[1].getText(tree);
       ts.forEachChild(node, visit);
-    }; visit(tree);
-    const handler = Function('require', 'timedEnrollment', 'liveSpeakerIdentifier', 'broadcastToWindows', `return ${callback}`).call(
+    };
+    visit(tree);
+    const handler = Function(
+      "require",
+      "timedEnrollment",
+      "liveSpeakerIdentifier",
+      "broadcastToWindows",
+      `return ${callback}`
+    ).call(
       { databaseManager: f.database, meetingAudioStore: f.store, notifyVectorChanges() {} },
-      require('node:module').createRequire(path.resolve(__dirname, '../../src/helpers/ipcHandlers.js')),
-      (_name, fn) => fn, { invalidateAnchor() {} }, () => {});
+      require("node:module").createRequire(
+        path.resolve(__dirname, "../../src/helpers/ipcHandlers.js")
+      ),
+      (_name, fn) => fn,
+      { invalidateAnchor() {} },
+      () => {}
+    );
     let acknowledged = false;
-    const pending = Promise.resolve(handler.call({ databaseManager: f.database, meetingAudioStore: f.store, notifyVectorChanges() {} }, null, approval.id))
-      .then(result => { acknowledged = true; return result; });
-    await new Promise(r => setTimeout(r, 60));
-    assert.equal(acknowledged, false, 'undo must wait for in-flight model work');
+    const pending = Promise.resolve(
+      handler.call(
+        { databaseManager: f.database, meetingAudioStore: f.store, notifyVectorChanges() {} },
+        null,
+        approval.id
+      )
+    ).then((result) => {
+      acknowledged = true;
+      return result;
+    });
+    await new Promise((r) => setTimeout(r, 60));
+    assert.equal(acknowledged, false, "undo must wait for in-flight model work");
+    assert.equal(job.state, "running");
     release(vector);
     assert.equal((await pending).success, true);
     assert.deepEqual(fs.readdirSync(directory), []);
-    assert.ok(wipedBeforeRelease, 'broker PCM is wiped before acknowledgement');
-    assert.equal(held.buffer.detached, true, 'broker PCM backing memory is released before acknowledgement');
-    assert.equal(f.database.db.prepare('SELECT id FROM voice_exemplar_audio WHERE id=?').get(candidate.id), undefined);
+    assert.ok(wipedBeforeRelease, "broker PCM is wiped before acknowledgement");
+    assert.equal(job.workerStopped, true);
+    assert.equal(
+      held.buffer.detached,
+      true,
+      "broker PCM backing memory is released before acknowledgement"
+    );
+    assert.equal(
+      f.database.db.prepare("SELECT id FROM voice_exemplar_audio WHERE id=?").get(candidate.id),
+      undefined
+    );
   } finally {
-    release(vector); job.abortController?.abort();
-    await running; f.close();
+    release(vector);
+    job.abortController?.abort();
+    await running;
+    f.close();
   }
 });

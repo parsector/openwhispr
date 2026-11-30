@@ -1,4 +1,5 @@
 const { createHash } = require("node:crypto");
+const fs = require("node:fs");
 const { openCalibrationReader, refusal } = require("./calibrationNativeReader");
 const evidenceContexts = require("./calibrationPreparedEvidence");
 const Database = require("./database");
@@ -179,6 +180,16 @@ async function prepareCalibrationInputs(request, control = {}) {
       activeAccountId: request.activeAccountId,
     });
     store.database = database;
+    store._readJson = (file, strictIO = false) => {
+      try {
+        const bytes = fs.readFileSync(file);
+        preparation.filesystemBytesRead += bytes.length;
+        return JSON.parse(bytes.toString("utf8"));
+      } catch (error) {
+        if (strictIO && error.code && error.code !== "ENOENT") throw error;
+        return null;
+      }
+    };
     // Invoke read methods with this preparation's receiver; instance wrappers
     // supplied by a caller must not retain a different database connection.
     store.recordingProvenance = (...args) =>
@@ -197,7 +208,6 @@ async function prepareCalibrationInputs(request, control = {}) {
         const value = request.store._manifest.call(store, noteId, true);
         manifests.set(noteId, value);
         retain(value);
-        if (value) preparation.filesystemBytesRead += bytesOf(value);
       }
       return manifests.get(noteId);
     };
@@ -319,12 +329,12 @@ async function prepareCalibrationInputs(request, control = {}) {
       preparation.distinctVerifications++;
     }
     preparation.referenceVerificationMs = now() - authenticationStarted;
-    evidenceContexts.set(db, { inventory, verifications, check });
+    evidenceContexts.set(db, { inventory, verifications, check, preparation });
     const profiles = [],
       profileInputs = [];
     for (const profile of db
       .prepare(
-        `SELECT * FROM speaker_profiles WHERE EXISTS
+        `SELECT id,display_name,email,voice_needs_reapproval,voice_usable,sample_count,created_at,updated_at FROM speaker_profiles WHERE EXISTS
       (SELECT 1 FROM voice_exemplar_audio WHERE profile_id=speaker_profiles.id) OR
       (sample_count>0 AND length(embedding)=${EMBEDDING_DIM * 4} AND EXISTS
       (SELECT 1 FROM voice_exemplars WHERE profile_id=speaker_profiles.id)) ORDER BY id`
@@ -351,7 +361,10 @@ async function prepareCalibrationInputs(request, control = {}) {
       }
       await boundary();
     }
-    database.getSpeakerProfiles = () => profiles;
+    // Read projections request usable profiles; calibration scoring separately
+    // includes provisional references. Preserve the projection's original set.
+    database.getSpeakerProfiles = (_includeEmbedding, { includeProvisional = false } = {}) =>
+      profiles.filter((profile) => includeProvisional || profile.voice_usable === 1);
     const scope = request.validateReport?.scope || request.scope;
     const budget = request.validateReport
       ? {
@@ -440,8 +453,8 @@ async function prepareCalibrationInputs(request, control = {}) {
       fingerprints,
       preparation,
       store,
-      verifications,
-      provenance,
+      verifications: Object.freeze({ get: (id) => verifications.get(id) }),
+      provenance: Object.freeze({ get: (id) => provenance.get(id) }),
       profiles: scoringProfiles,
       database: Object.freeze({
         getNote: (id) => lookup(notes, id),
@@ -456,7 +469,12 @@ async function prepareCalibrationInputs(request, control = {}) {
   } finally {
     const cleanupStarted = now();
     if (db) evidenceContexts.delete(db);
-    if (reader) Object.assign(preparation, reader.close());
+    if (reader) {
+      const { filesystemBytesRead: walBytes, ...diagnostics } = reader.close();
+      Object.assign(preparation, diagnostics);
+      preparation.walMonitorFilesystemBytesRead = walBytes;
+      preparation.filesystemBytesRead += walBytes;
+    }
     preparation.pinnedReadMs = pinStarted ? now() - pinStarted : 0;
     preparation.cleanupMs = now() - cleanupStarted;
     preparation.preparationMs = now() - started;

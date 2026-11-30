@@ -1,11 +1,8 @@
 // No app/database/store constructors here: they migrate, repair and enforce
 // retention. This worker only reads a consistent online SQLite snapshot.
 const { parentPort, workerData: data, threadId } = require("node:worker_threads");
-const path = require("node:path");
 const fs = require("node:fs");
 const crypto = require("node:crypto");
-const SQLite = require("better-sqlite3");
-const Database = require("../helpers/database");
 const { MeetingAudioStore, defaultCodec } = require("../helpers/meetingAudioStore");
 const { runJobLocal, reportStillCurrentLocal } = require("../helpers/speakerInAppCalibration");
 const { createSession } = require("../helpers/calibrationAudioSession");
@@ -121,104 +118,6 @@ async function encryption() {
 }
 
 async function main() {
-  if (data.livePreparation) return preparedMain();
-  let source, snapshot, session, cipher;
-  try {
-    source = new SQLite(data.databasePath, { readonly: true, fileMustExist: true, timeout: 1000 });
-    const snapshotPath = path.join(data.directory, "snapshot.db");
-    await source.backup(snapshotPath, {
-      progress: () => {
-        publish();
-        return job.cancelled ? 0 : 100;
-      },
-    });
-    source.close();
-    source = null;
-    fs.chmodSync(snapshotPath, 0o600);
-    if (job.cancelled) return;
-    snapshot = new SQLite(snapshotPath, { readonly: true, fileMustExist: true, timeout: 1000 });
-    const database = Object.assign(Object.create(Database.prototype), {
-      db: snapshot,
-      activeAccountId: data.activeAccountId,
-    });
-    cipher = await encryption();
-    if (job.cancelled) return;
-    const store = Object.assign(Object.create(MeetingAudioStore.prototype), {
-      root: data.root,
-      database,
-      now: () => data.now,
-      encryption: cipher,
-      codec: data.codecModule ? require(data.codecModule) : defaultCodec,
-      legacyRecovery: {
-        protects: (noteId) =>
-          Boolean(
-            snapshot
-              .prepare(
-                `
-        SELECT 1 FROM voice_evidence_provenance p
-        LEFT JOIN voice_exemplars e ON e.id=p.sample_id
-        LEFT JOIN voice_exemplar_audio a ON a.id=p.sample_id
-        WHERE COALESCE(a.note_id, e.note_id)=? AND p.recovery_expires_at>?
-        AND ((p.recovery_state='recovered' AND p.recovery_reason='source_repaired') OR
-          (a.id IS NULL AND (p.state IN ('pending_recovery','recovery_failed') OR
-            (p.state='resolved' AND COALESCE(p.recovery_state,'pending_recovery') IN ('pending_recovery','recovery_failed')))))
-        LIMIT 1`
-              )
-              .get(noteId, data.now)
-          ),
-      },
-    });
-    session = createSession(store, data.directory);
-    session.metrics.executionThreadId = threadId;
-    const model = {
-      isAvailable: () => Boolean(data.modelPath),
-      getModelPath: () => data.modelPath,
-      extractEmbeddingFromSamples: (samples) =>
-        new Promise((resolve, reject) => {
-          const timer = setTimeout(() => {
-            pendingEmbedding = null;
-            reject(new Error("Calibration embedding timed out"));
-          }, 35000);
-          pendingEmbedding = { resolve, reject, timer };
-          parentPort.postMessage({ type: "embedding", samples }, [samples.buffer]);
-        }),
-    };
-    if (data.validateReport) {
-      const validationCurrent = await reportStillCurrentLocal(
-        data.validateReport,
-        database,
-        session,
-        model
-      );
-      parentPort.postMessage({ type: "complete", validationCurrent, progress: job.progress });
-    } else {
-      await runJobLocal(job, database, session, data.scope, data.budget, model);
-      if (!job.cancelled)
-        parentPort.postMessage({
-          type: "complete",
-          // Cloning the full evidence graph blocks main while V8 reconstructs
-          // thousands of revision records. Reports already use JSON for
-          // persistence/export; its parser avoids that expensive clone path.
-          reportJson: JSON.stringify(job.report),
-          progress: job.progress,
-          metrics: session.metrics,
-        });
-    }
-  } catch (error) {
-    if (!job.cancelled) parentPort.postMessage({ type: "failed", error: error.message });
-  } finally {
-    clearInterval(timer);
-    clearTimeout(pendingEmbedding?.timer);
-    clearTimeout(pendingKey?.timer);
-    source?.close();
-    snapshot?.close();
-    session?.close();
-    cipher?.clear();
-    parentPort.close();
-  }
-}
-
-async function preparedMain() {
   let cipher,
     session,
     terminal,
@@ -273,6 +172,8 @@ async function preparedMain() {
       }
     );
     check();
+    prepared.preparation.materializationMs = prepared.preparation.preparationMs;
+    prepared.preparation.preparationMs = Number(process.hrtime.bigint() - data.launchedNs) / 1e6;
     parentPort.postMessage({ type: "prepared", preparation: prepared.preparation });
     prepared.signal = job.abortController.signal;
     job.progress.phase = "measuring";
@@ -325,6 +226,11 @@ async function preparedMain() {
     if (job.cancelled || Atomics.load(new Int32Array(data.flag), 0) === 1)
       terminal = { type: "cancelled", progress: job.progress };
   } catch (error) {
+    job.progress.preparation = error.preparation ||
+      job.progress.preparation || { databaseCopyBytes: 0 };
+    job.progress.preparation.materializationMs = job.progress.preparation.preparationMs ?? null;
+    job.progress.preparation.preparationMs =
+      Number(process.hrtime.bigint() - data.launchedNs) / 1e6;
     terminal = {
       type: error.code === "calibration_cancelled" ? "cancelled" : "failed",
       error: {

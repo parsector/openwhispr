@@ -5,7 +5,7 @@ const { Worker } = require("node:worker_threads");
 const jobsDirectory = (store) => `${store.root}.calibration-jobs`;
 
 // Called once when IPC is registered, before any calibration can start. Only
-// disposable snapshots/cache from interrupted runs live in this directory.
+// disposable job scratch from interrupted runs lives in this directory.
 async function recover(store) {
   await fs.rm(jobsDirectory(store), { recursive: true, force: true });
 }
@@ -41,7 +41,7 @@ async function runWorker(entry, database, store, scope, budget, model, options =
       worker = new WorkerClass(path.join(__dirname, "../workers/calibrationWorker.js"), {
         // This entry and its dependencies are runtime JavaScript. Inheriting a
         // parent test/renderer TypeScript loader adds startup work to every job.
-        execArgv: options.livePreparation ? [] : process.execArgv,
+        execArgv: [],
         workerData: {
           databasePath: database.db.name,
           activeAccountId: database.activeAccountId ?? null,
@@ -54,7 +54,6 @@ async function runWorker(entry, database, store, scope, budget, model, options =
           modelPath: model.isAvailable() ? model.getModelPath() : null,
           codecModule: options.codecModule,
           validateReport: options.validateReport,
-          livePreparation: options.livePreparation === true,
           launchedNs,
           deadlineNs,
           flag,
@@ -76,7 +75,6 @@ async function runWorker(entry, database, store, scope, budget, model, options =
         Atomics.store(new Int32Array(flag), 0, 1);
         job.progress.phase = "cancelling";
         send({ type: "cancel" });
-        if (!options.livePreparation) finish();
       };
       const send = (message, transfer = []) => {
         if (finished) return;
@@ -90,7 +88,7 @@ async function runWorker(entry, database, store, scope, budget, model, options =
       heartbeat = setInterval(() => {
         job.progress.elapsedMs = Date.now() - started;
         if (job.cancelled) cancel();
-        else if (options.livePreparation && !readerClosed && process.hrtime.bigint() >= deadlineNs)
+        else if (!readerClosed && process.hrtime.bigint() >= deadlineNs)
           Atomics.compareExchange(new Int32Array(flag), 0, 0, 2);
         if (Date.now() - lastMessage > 60000)
           finish(new Error("Calibration worker stopped responding; restart calibration"));
@@ -113,6 +111,7 @@ async function runWorker(entry, database, store, scope, budget, model, options =
             return;
           }
           job.progress.phase = "measuring";
+          job.progress.preparation = message.preparation;
         } else if (message.type === "progress") {
           if (job.cancelled) return;
           Object.assign(job.progress, message.progress);
@@ -136,9 +135,10 @@ async function runWorker(entry, database, store, scope, budget, model, options =
             })
             .catch(finish);
         } else if (message.type === "embedding") {
-          if (options.livePreparation && (!readerClosed || job.cancelled)) {
+          if (!readerClosed || job.cancelled) {
             message.samples.fill(0);
             message.samples.buffer.transfer(0);
+            if (!readerClosed) finish(Error("Embedding requested before reader closure"));
             return;
           }
           // ONNX is already isolated in its utility process. Keep that shared
@@ -164,6 +164,10 @@ async function runWorker(entry, database, store, scope, budget, model, options =
             });
           brokered.add(pending);
         } else if (message.type === "complete") {
+          if (!readerClosed) {
+            finish(Error("Completion before reader closure"));
+            return;
+          }
           if (job.cancelled) {
             terminalState = "cancelled";
             finish();

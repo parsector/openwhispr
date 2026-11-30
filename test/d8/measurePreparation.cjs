@@ -67,7 +67,6 @@ async function measure(f, iteration) {
   const day = new Date().toISOString().slice(0, 10);
   const scope = approved ? { kind: "range", from: day, to: day } : { kind: "all" };
   const running = runJob(job, f.database, f.store, scope, { notes: 1, rows: 1 }, model, {
-    livePreparation: true,
     codecModule: path.join(root, "test/lib/fakeAudioCodec.js"),
   });
   let copiedUnrelatedCiphertextBytes = 0;
