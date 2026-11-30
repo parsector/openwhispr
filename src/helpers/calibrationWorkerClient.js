@@ -125,11 +125,21 @@ async function runWorker(entry, database, store, scope, budget, model, options =
             .catch(finish)
             .finally(() => {
               message.samples.fill(0);
+              // Inference has settled and no caller owns this transferred PCM.
+              // Release its backing allocation now: leaving thousands of wiped
+              // buffers for GC causes main-thread pauses during calibration.
+              message.samples.buffer.transfer(0);
               brokered.delete(pending);
             });
           brokered.add(pending);
         } else if (message.type === "complete") {
-          job.report = message.report;
+          try {
+            job.report =
+              message.reportJson === undefined ? message.report : JSON.parse(message.reportJson);
+          } catch (error) {
+            finish(error);
+            return;
+          }
           job.validationCurrent = message.validationCurrent;
           job.metrics = message.metrics;
           Object.assign(job.progress, message.progress);

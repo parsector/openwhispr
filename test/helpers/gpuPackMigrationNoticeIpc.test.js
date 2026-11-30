@@ -119,7 +119,7 @@ function setUp({ startedMinimized, controlPanel, destroyed = [] }) {
   return { mainWindow, controlPanelWindow, take, setOnboardingActive };
 }
 
-test("on a normal start only the control panel can take the notice", () => {
+test("on a normal start only the control panel can take the notice", async () => {
   const { mainWindow, controlPanelWindow, take, setOnboardingActive } = setUp({
     startedMinimized: false,
     controlPanel: true,
@@ -127,12 +127,12 @@ test("on a normal start only the control panel can take the notice", () => {
 
   setOnboardingActive(false);
   assert.deepEqual(mainWindow.sent, [], "the pill is never told to take it");
-  assert.equal(take(mainWindow), null);
-  assert.deepEqual(take(controlPanelWindow), { packs: ["CUDA whisper"] });
-  assert.equal(take(controlPanelWindow), null, "taken once");
+  assert.equal(await take(mainWindow), null);
+  assert.deepEqual(await take(controlPanelWindow), { packs: ["CUDA whisper"] });
+  assert.equal(await take(controlPanelWindow), null, "taken once");
 });
 
-test("before a normal start's control panel exists the pill can't take the notice", () => {
+test("before a normal start's control panel exists the pill can't take the notice", async () => {
   const { mainWindow, take, setOnboardingActive } = setUp({
     startedMinimized: false,
     controlPanel: false,
@@ -140,11 +140,11 @@ test("before a normal start's control panel exists the pill can't take the notic
 
   setOnboardingActive(false);
   assert.deepEqual(mainWindow.sent, []);
-  assert.equal(take(mainWindow), null);
+  assert.equal(await take(mainWindow), null);
   assert.deepEqual(pendingNotice, { packs: ["CUDA whisper"] }, "kept for the control panel");
 });
 
-test("started to the tray, the pill is told once the normal app is up", () => {
+test("started to the tray, the pill is told once the normal app is up", async () => {
   const { mainWindow, take, setOnboardingActive } = setUp({
     startedMinimized: true,
     controlPanel: false,
@@ -155,11 +155,11 @@ test("started to the tray, the pill is told once the normal app is up", () => {
   setOnboardingActive(false);
   assert.deepEqual(mainWindow.sent, ["gpu-pack-migration-notice-ready"]);
 
-  assert.equal(take(fakeWindow()), null, "an overlay window can't take it");
-  assert.deepEqual(take(mainWindow), { packs: ["CUDA whisper"] });
+  assert.equal(await take(fakeWindow()), null, "an overlay window can't take it");
+  assert.deepEqual(await take(mainWindow), { packs: ["CUDA whisper"] });
 });
 
-test("started to the tray, a control panel opened since takes the notice instead", () => {
+test("started to the tray, a control panel opened since takes the notice instead", async () => {
   const { mainWindow, controlPanelWindow, take, setOnboardingActive } = setUp({
     startedMinimized: true,
     controlPanel: true,
@@ -167,11 +167,11 @@ test("started to the tray, a control panel opened since takes the notice instead
 
   setOnboardingActive(false);
   assert.deepEqual(mainWindow.sent, []);
-  assert.equal(take(mainWindow), null);
-  assert.deepEqual(take(controlPanelWindow), { packs: ["CUDA whisper"] });
+  assert.equal(await take(mainWindow), null);
+  assert.deepEqual(await take(controlPanelWindow), { packs: ["CUDA whisper"] });
 });
 
-test("a destroyed control panel hands the notice back to a tray start's pill", () => {
+test("a destroyed control panel hands the notice back to a tray start's pill", async () => {
   const { mainWindow, controlPanelWindow, take, setOnboardingActive } = setUp({
     startedMinimized: true,
     controlPanel: true,
@@ -180,11 +180,11 @@ test("a destroyed control panel hands the notice back to a tray start's pill", (
 
   setOnboardingActive(false);
   assert.deepEqual(mainWindow.sent, ["gpu-pack-migration-notice-ready"]);
-  assert.equal(take(controlPanelWindow), null);
-  assert.deepEqual(take(mainWindow), { packs: ["CUDA whisper"] });
+  assert.equal(await take(controlPanelWindow), null);
+  assert.deepEqual(await take(mainWindow), { packs: ["CUDA whisper"] });
 });
 
-test("destroyed windows are never told about or handed the notice", () => {
+test("destroyed windows are never told about or handed the notice", async () => {
   const { mainWindow, controlPanelWindow, take, setOnboardingActive } = setUp({
     startedMinimized: true,
     controlPanel: true,
@@ -193,7 +193,7 @@ test("destroyed windows are never told about or handed the notice", () => {
 
   setOnboardingActive(false);
   assert.deepEqual(mainWindow.sent, []);
-  assert.equal(take(controlPanelWindow), null);
-  assert.equal(take(mainWindow), null);
+  assert.equal(await take(controlPanelWindow), null);
+  assert.equal(await take(mainWindow), null);
   assert.deepEqual(pendingNotice, { packs: ["CUDA whisper"] }, "kept for a later window");
 });

@@ -29,6 +29,38 @@ test("calibration delivers progress and services the main event loop during evid
   }
 });
 
+test("worker report delivery preserves the local engine's full persisted report", async () => {
+  const f = await fixture(340, 0);
+  try {
+    const { runJob, runJobLocal } = require("../../src/helpers/speakerInAppCalibration");
+    const createJob = () => ({
+      state: "running",
+      progress: { processedRows: 0, reembeddedRows: 0, bytesRead: 0 },
+    });
+    const local = createJob(),
+      worker = createJob();
+    const scope = { kind: "all" },
+      budget = { notes: 34, rows: 340 };
+    await runJobLocal(local, f.database, f.store, scope, budget, f.model);
+    await runJob(worker, f.database, f.store, scope, budget, f.model, {
+      codecModule: require.resolve("../lib/fakeAudioCodec"),
+    });
+    assert.equal(worker.state, "complete");
+    const persisted = (report) => {
+      const {
+        id: _id,
+        generatedAt: _generatedAt,
+        evidence: { bytesRead: _bytesRead, ...evidence },
+        ...rest
+      } = JSON.parse(JSON.stringify(report));
+      return { ...rest, evidence };
+    };
+    assert.deepEqual(persisted(worker.report), persisted(local.report));
+  } finally {
+    f.close();
+  }
+});
+
 test("active calibration cancels promptly and restarts without changing library evidence", async () => {
   const f = await fixture(340);
   try {
@@ -510,11 +542,19 @@ test('R3 failed snapshot removal remains an erasure barrier on retry', async () 
   }
 });
 
-test('R4 approval undo waits for snapshot cleanup and brokered PCM release', async () => {
+test('R4 approval undo waits for snapshot cleanup and brokered PCM release', async (t) => {
   const f = await fixture(340, 90, undefined, { voicedAudio: true });
   const fs = require('node:fs'), path = require('node:path');
   const enrollment = require('../../src/helpers/voiceEnrollment');
-  let release, held;
+  let release, held, wipedBeforeRelease = false;
+  const transfer = ArrayBuffer.prototype.transfer;
+  t.mock.method(ArrayBuffer.prototype, 'transfer', function (...args) {
+    if (this === held?.buffer) {
+      assert.ok(held.every(value => value === 0), 'broker PCM is wiped before release');
+      wipedBeforeRelease = true;
+    }
+    return transfer.apply(this, args);
+  });
   const extracting = new Promise(resolve => { release = resolve; });
   let entered;
   const started = new Promise(resolve => { entered = resolve; });
@@ -569,7 +609,8 @@ test('R4 approval undo waits for snapshot cleanup and brokered PCM release', asy
     release(vector);
     assert.equal((await pending).success, true);
     assert.deepEqual(fs.readdirSync(directory), []);
-    assert.ok(held.every(value => value === 0), 'broker PCM is wiped before acknowledgement');
+    assert.ok(wipedBeforeRelease, 'broker PCM is wiped before acknowledgement');
+    assert.equal(held.buffer.detached, true, 'broker PCM backing memory is released before acknowledgement');
     assert.equal(f.database.db.prepare('SELECT id FROM voice_exemplar_audio WHERE id=?').get(candidate.id), undefined);
   } finally {
     release(vector); job.abortController?.abort();

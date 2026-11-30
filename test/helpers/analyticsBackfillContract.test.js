@@ -1,7 +1,16 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
+const Module = require("node:module");
 
+// These tests call prototype methods without registering handlers, but the
+// real response-boundary wrapper still needs an Electron IPC object at load.
+const originalLoad = Module._load;
+Module._load = function (request, parent, isMain) {
+  if (request === "electron") return { ipcMain: {} };
+  return originalLoad.call(this, request, parent, isMain);
+};
 const IPCHandlers = require("../../src/helpers/ipcHandlers");
+Module._load = originalLoad;
 
 function completeBatch(overrides = {}) {
   return {

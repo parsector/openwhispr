@@ -184,7 +184,10 @@ async function main() {
       if (!job.cancelled)
         parentPort.postMessage({
           type: "complete",
-          report: job.report,
+          // Cloning the full evidence graph blocks main while V8 reconstructs
+          // thousands of revision records. Reports already use JSON for
+          // persistence/export; its parser avoids that expensive clone path.
+          reportJson: JSON.stringify(job.report),
           progress: job.progress,
           metrics: session.metrics,
         });

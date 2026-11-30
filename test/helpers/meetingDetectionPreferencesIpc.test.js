@@ -95,7 +95,7 @@ test.after(() => {
 
 const sync = (prefs) => handlers.get("sync-notification-preferences")({}, prefs);
 
-test("microphone acquisition cannot overtake admitted dictation or agent preparation", () => {
+test("microphone acquisition cannot overtake admitted dictation or agent preparation", async () => {
   const main = new EventEmitter();
   const agent = new EventEmitter();
   const panel = new EventEmitter();
@@ -112,19 +112,19 @@ test("microphone acquisition cannot overtake admitted dictation or agent prepara
   });
   const acquire = (sender, id) => handlers.get("acquire-microphone-capture")({ sender }, id);
   const release = (sender, id) => handlers.get("release-microphone-capture")({ sender }, id);
-  assert.equal(acquire(panel, "meeting"), false);
-  assert.equal(acquire(agent, "agent"), false);
-  assert.equal(acquire(main, "dictation"), true);
-  assert.equal(release(main, "dictation"), true);
+  assert.equal(await acquire(panel, "meeting"), false);
+  assert.equal(await acquire(agent, "agent"), false);
+  assert.equal(await acquire(main, "dictation"), true);
+  assert.equal(await release(main, "dictation"), true);
   dictating = false;
   agentRecording = true;
-  assert.equal(acquire(panel, "meeting"), false);
-  assert.equal(acquire(main, "dictation"), false);
-  assert.equal(acquire(agent, "agent"), true);
-  assert.equal(release(agent, "agent"), true);
+  assert.equal(await acquire(panel, "meeting"), false);
+  assert.equal(await acquire(main, "dictation"), false);
+  assert.equal(await acquire(agent, "agent"), true);
+  assert.equal(await release(agent, "agent"), true);
   agentRecording = false;
-  assert.equal(acquire(panel, "meeting"), true);
-  assert.equal(release(panel, "meeting"), true);
+  assert.equal(await acquire(panel, "meeting"), true);
+  assert.equal(await release(panel, "meeting"), true);
 });
 
 const ENABLED_SNAPSHOT = {

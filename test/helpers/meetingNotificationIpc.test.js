@@ -131,14 +131,14 @@ function setupMeeting(t) {
   };
 }
 
-test("only the current notification sender can read/select/create", (t) => {
+test("only the current notification sender can read/select/create", async (t) => {
   const ctx = setupMeeting(t);
   if (!ctx) return;
   assert.equal(
-    handlers.get("get-meeting-notification-destination")({ sender: {} }).code,
+    (await handlers.get("get-meeting-notification-destination")({ sender: {} })).code,
     "STALE_NOTIFICATION"
   );
-  const result = handlers.get("get-meeting-notification-destination")({ sender: ctx.sender });
+  const result = await handlers.get("get-meeting-notification-destination")({ sender: ctx.sender });
   assert.equal(result.success, true);
   assert.equal(result.value.recentDestinations.length, 0);
 });

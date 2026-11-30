@@ -32,6 +32,10 @@ const electron = {
 test.before(() => {
   Module._load = function (request, parent, isMain) {
     if (request === "electron") return electron;
+    // Registration must reach ipcMain through the real response-boundary wrapper.
+    if (parent?.filename === handlersPath && request === "./speakerRendererPayload") {
+      return originalLoad.call(this, request, parent, isMain);
+    }
     if (parent?.filename === handlersPath && request === "./screenContextCapture")
       return { getAccessStatus() {}, captureActiveDisplay: (...args) => capture(...args) };
     if (parent?.filename === handlersPath && request === "./tokenStore")

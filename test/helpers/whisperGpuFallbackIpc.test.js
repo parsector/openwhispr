@@ -4,6 +4,7 @@ const assert = require("node:assert/strict");
 const sent = [];
 require.cache[require.resolve("electron")] = {
   exports: {
+    ipcMain: {},
     BrowserWindow: {
       getAllWindows: () => [
         { isDestroyed: () => false, webContents: { send: (channel) => sent.push(channel) } },
