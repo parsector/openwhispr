@@ -139,7 +139,12 @@ async function prepare(version, directory) {
         defines: ["_LIBCPP_BUILDING_LIBRARY", "LIBC_NAMESPACE=__llvm_libc_cr"],
         msvs_settings: {
           VCCLCompilerTool: {
-            AdditionalOptions: ["/std:c++latest", "/clang:-Wno-macro-redefined"],
+            AdditionalOptions: [
+              "/std:c++latest",
+              "/clang:-Wno-macro-redefined",
+              // libc++ owns the reserved standard-library init priority 100.
+              "/clang:-Wno-init-priority-reserved",
+            ],
             ExceptionHandling: 1,
             RuntimeTypeInfo: "true",
           },
