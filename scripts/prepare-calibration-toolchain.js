@@ -59,8 +59,14 @@ async function prepare(version, directory) {
       )
     );
   fs.mkdirSync(compilerDirectory, { recursive: true });
-  // Windows' bundled bsdtar supports xz; node-tar supports gzip only.
-  execFileSync("tar", ["-xf", compilerArchive, "-C", compilerDirectory], { stdio: "inherit" });
+  // Use Windows' bundled bsdtar even when packaging runs from Git Bash.
+  // Relative archive paths also prevent GNU tar treating D: as a remote host.
+  const archiveTool =
+    process.platform === "win32" ? path.join(process.env.SystemRoot, "System32", "tar.exe") : "tar";
+  execFileSync(archiveTool, ["-xf", "clang.tar.xz", "-C", "clang"], {
+    cwd: directory,
+    stdio: "inherit",
+  });
 
   const libcxxDirectory = path.join(directory, "libcxx");
   // @electron/get verifies the release's SHA256 checksum for these headers,
