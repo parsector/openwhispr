@@ -10,7 +10,10 @@ permissions:
 
 concurrency:
   group: d8-packaged-reader-${{ github.ref }}
-  cancel-in-progress: true
+  # Arm64 macOS runners queue far longer than the Intel and Windows legs. With
+  # cancel-in-progress the next push killed the only job still waiting, which is
+  # what we kept seeing as "cancelled before any step ran". Let runs queue.
+  cancel-in-progress: false
 
 jobs:
   native-reader:
