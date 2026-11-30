@@ -644,6 +644,17 @@ class MeetingAudioStore {
     }
   }
 
+  _authenticateChunk(file) {
+    let ciphertext, plaintext;
+    try {
+      ciphertext = fs.readFileSync(file);
+      plaintext = this.encryption.decryptBytes(ciphertext);
+    } finally {
+      plaintext?.fill(0);
+      ciphertext?.fill(0);
+    }
+  }
+
   status(noteId) {
     this._noteId(noteId);
     const manifest = this._manifest(noteId);
@@ -682,7 +693,8 @@ class MeetingAudioStore {
         result.reason = "Stored audio chunk is missing";
       } else {
         try {
-          this.encryption.decryptBytes(fs.readFileSync(file));
+          const error = this._authenticateChunk(file);
+          if (error) throw error;
         } catch (error) {
           result.state = error.code === "audio_corrupt" ? "corrupt" : "key_unavailable";
           result.reason =

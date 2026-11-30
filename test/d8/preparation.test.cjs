@@ -62,6 +62,7 @@ test("D8 no database access occurs after prepared", async () => {
         ),
         true
       );
+      await prepared.verifyFilesystem();
     } finally {
       SQLite.prototype.prepare = original;
     }

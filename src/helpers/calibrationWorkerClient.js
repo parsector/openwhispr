@@ -26,6 +26,8 @@ async function runWorker(entry, database, store, scope, budget, model, options =
   let heartbeat;
   let lastMessage = Date.now();
   const brokered = new Set();
+  let modelBinding;
+  let finalCheckError;
   try {
     await fs.mkdir(base, { recursive: true, mode: 0o700 });
     directory = await fs.mkdtemp(path.join(base, "run-"));
@@ -101,7 +103,33 @@ async function runWorker(entry, database, store, scope, budget, model, options =
       worker.on("message", (message) => {
         if (finished) return;
         lastMessage = Date.now();
-        if (message.type === "readerClosed") {
+        if (message.type === "bindModel") {
+          const binding = Promise.resolve()
+            .then(async () => {
+              if (!model.bindCalibrationModel)
+                throw require("./calibrationNativeReader").refusal("calibration_model_changed");
+              modelBinding = Object.freeze({
+                ...(await model.bindCalibrationModel(message.expected)),
+                brokerToken: require("node:crypto").randomUUID(),
+              });
+              if (!finished && !job.cancelled) send({ type: "modelBound", binding: modelBinding });
+            })
+            .catch(finish)
+            .finally(() => brokered.delete(binding));
+          brokered.add(binding);
+        } else if (message.type === "verifyModel") {
+          const verification = Promise.resolve()
+            .then(async () => {
+              if (!modelBinding || message.modelGeneration !== modelBinding.brokerToken)
+                throw require("./calibrationNativeReader").refusal("calibration_model_changed");
+              await model.validateCalibrationModel(modelBinding);
+              if (!finished && !job.cancelled)
+                send({ type: "modelVerified", binding: modelBinding });
+            })
+            .catch(finish)
+            .finally(() => brokered.delete(verification));
+          brokered.add(verification);
+        } else if (message.type === "readerClosed") {
           readerClosed = true;
           job.progress.preparation = message.preparation;
           job.readerClosed = true;
@@ -144,12 +172,23 @@ async function runWorker(entry, database, store, scope, budget, model, options =
           // ONNX is already isolated in its utility process. Keep that shared
           // lifecycle, but move PCM conversion and all other CPU work away.
           const pending = Promise.resolve()
-            .then(() => (finished ? null : model.extractEmbeddingFromSamples(message.samples)))
+            .then(() => {
+              if (finished) return null;
+              if (!modelBinding || message.modelGeneration !== modelBinding.brokerToken)
+                throw require("./calibrationNativeReader").refusal("calibration_model_changed");
+              model.assertCalibrationModel(modelBinding);
+              return model.extractEmbeddingFromSamples(message.samples, modelBinding);
+            })
             .then(
               (vector) => {
                 send({ type: "embedding", vector });
               },
               (error) => {
+                // Generation refusals must not become a per-row exclusion.
+                if (error.code === "calibration_model_changed") {
+                  finish(error);
+                  return;
+                }
                 send({ type: "embedding", error: error.message });
               }
             )
@@ -174,17 +213,23 @@ async function runWorker(entry, database, store, scope, budget, model, options =
             return;
           }
           try {
+            job.checkModelGeneration = modelBinding
+              ? () => model.assertCalibrationModel(modelBinding)
+              : () => {
+                  if (model.isAvailable())
+                    throw require("./calibrationNativeReader").refusal("calibration_model_changed");
+                };
+            job.checkModelGeneration();
             job.report =
               message.reportJson === undefined ? message.report : JSON.parse(message.reportJson);
+            job.validationCurrent = message.validationCurrent;
+            job.metrics = message.metrics;
+            Object.assign(job.progress, message.progress);
+            terminalState = "complete";
+            finish();
           } catch (error) {
             finish(error);
-            return;
           }
-          job.validationCurrent = message.validationCurrent;
-          job.metrics = message.metrics;
-          Object.assign(job.progress, message.progress);
-          terminalState = "complete";
-          finish();
         } else if (message.type === "cancelled") {
           Object.assign(job.progress, message.progress);
           job.progress.phase = "cancelling";
@@ -202,6 +247,9 @@ async function runWorker(entry, database, store, scope, budget, model, options =
   } catch (error) {
     if (job.cancelled) terminalState = "cancelled";
     else {
+      delete job.report;
+      job.validationCurrent = false;
+      job.errorDetails ||= { code: error.code, message: error.message };
       job.progress.phase = "failing";
       job.error = error.message;
       throw error;
@@ -226,6 +274,18 @@ async function runWorker(entry, database, store, scope, budget, model, options =
       }
     };
     await entry.cleanup();
+    if (terminalState === "complete" && !job.cancelled) {
+      try {
+        job.checkModelGeneration?.();
+      } catch (error) {
+        delete job.report;
+        job.validationCurrent = false;
+        terminalState = "failed";
+        job.error = error.message;
+        job.errorDetails = { code: error.code, message: error.message, phase: "finishing" };
+        finalCheckError = error;
+      }
+    }
     if (job.cancelled) {
       terminalState = "cancelled";
       job.progress.phase = "cancelling";
@@ -235,6 +295,7 @@ async function runWorker(entry, database, store, scope, budget, model, options =
     job.state = terminalState;
     job.progress.elapsedMs = Date.now() - started;
   }
+  if (finalCheckError) throw finalCheckError;
 }
 // Track every worker, including report freshness validation, by audio library.
 const active = new Map();

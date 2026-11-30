@@ -68,7 +68,9 @@ async function run() {
     directory,
     process.platform === "win32" ? "Grüße # %.db" : "Grüße # ? %.db"
   );
-  const writer = new SQLite(filename);
+  const writer = new SQLite(filename, {
+    nativeBinding: require("../helpers/calibrationNativeReader").bindingPath(),
+  });
   const measurements = [];
   let worker, cancelTimer;
   try {

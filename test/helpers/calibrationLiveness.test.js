@@ -338,6 +338,9 @@ for (const fault of ["messageerror", "reply delivery"]) {
   test(`worker ${fault} failure rejects visibly without an unhandled rejection`, async () => {
     const f = await fixture(34, 0);
     const { EventEmitter } = require("node:events");
+    const expected = await require("../../src/helpers/calibrationModelIdentity").identify(
+      f.model.getModelPath()
+    );
     class BrokenTransportWorker extends EventEmitter {
       constructor() {
         super();
@@ -356,7 +359,7 @@ for (const fault of ["messageerror", "reply delivery"]) {
               preparation: { connectionOpened: false },
             });
             this.emit("message", { type: "prepared" });
-            this.emit("message", { type: "embedding", samples: new Float32Array(16) });
+            this.emit("message", { type: "bindModel", expected });
           }
         });
       }

@@ -1,8 +1,8 @@
-# Guarded calibration reader: prerequisite implementation
+# Guarded calibration reader
 
-This is D8's native prerequisite. Calibration still uses its existing snapshot
-until the required Windows and macOS packaged proofs pass. The accepted design
-requires those proofs before removing `backup()`.
+Calibration and validation use this live read-only reader in a worker, with no
+database copy fallback. The required Windows and macOS packaged proofs preceded
+removal of the old copy path; revision-specific evidence is in the D8 builder report.
 
 The build stages the pinned better-sqlite3 12.11.1 sources under `build/`;
 it never changes the installed `node_modules`. It removes
@@ -26,6 +26,14 @@ packaging hooks therefore install the guarded build at the packaged default
 better-sqlite3 addon path, and the reader uses that same path. No second SQLite
 library is loaded alongside the application binding. The new methods are idle
 on ordinary application connections.
+
+Source `npm start` and `npm run dev` build the Electron adapter through
+`compile:native`. `calibrationNativeReader.bindingPath()` selects the staged
+`resources/bin/calibration-sqlite/electron/<arch>/better_sqlite3.node` under
+Electron and the corresponding `node` directory under Node. The application
+writer uses that same selector. Run `npm run compile:calibration-sqlite` to build
+the source Electron adapter directly; it does not patch shared dependencies.
+Packaged runs use the installed guarded default addon when no staged build exists.
 
 Build and test the isolated native seam:
 

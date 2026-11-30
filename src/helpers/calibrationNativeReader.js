@@ -14,6 +14,8 @@ const reasons = [
 ];
 const messages = {
   calibration_cancelled: "Calibration cancelled",
+  calibration_evidence_changed: "Calibration evidence changed; run calibration again",
+  calibration_model_changed: "Calibration model generation changed; run calibration again",
   calibration_db_busy: "The database is busy; retry calibration",
   calibration_db_readonly_unavailable:
     "The database needs recovery or readable sidecars; restart the app and retry",
@@ -48,11 +50,11 @@ function bindingPath() {
   // copies in one process do not share SQLite's POSIX-lock bookkeeping.
   const staged = path.resolve(
     __dirname,
-    "../../resources/bin/calibration-sqlite/node",
+    `../../resources/bin/calibration-sqlite/${process.versions.electron ? "electron" : "node"}`,
     process.arch,
     "better_sqlite3.node"
   );
-  if (!process.versions.electron && fs.existsSync(staged)) return (selectedBinding = staged);
+  if (fs.existsSync(staged)) return (selectedBinding = staged);
   return (selectedBinding = path.join(
     path.dirname(require.resolve("better-sqlite3/package.json")),
     "build/Release/better_sqlite3.node"

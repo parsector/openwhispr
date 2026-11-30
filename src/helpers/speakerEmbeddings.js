@@ -27,6 +27,7 @@ class SpeakerEmbeddings {
   constructor() {
     this.loadPromise = null;
     this.loadedGeneration = null;
+    this.loadedModel = null;
     this.operationQueue = Promise.resolve();
     this.idleTimer = null;
   }
@@ -60,7 +61,10 @@ class SpeakerEmbeddings {
     this.loadedGeneration = onnxWorkerClient.generation;
     this.loadPromise = onnxWorkerClient
       .request("speaker.load", { modelPath })
-      .then(() => debugLogger.debug("speaker-embeddings model loaded"))
+      .then((loaded) => {
+        this.loadedModel = loaded;
+        debugLogger.debug("speaker-embeddings model loaded");
+      })
       .catch((err) => {
         this.loadPromise = null;
         throw err;
@@ -90,13 +94,88 @@ class SpeakerEmbeddings {
     this.idleTimer.unref();
   }
 
-  _extractEmbeddingFromSamples(samples) {
+  // Calibration binds to the hash of the exact bytes handed to ONNX, plus its
+  // process/session generation. A pre-existing unverified cache is reloaded.
+  bindCalibrationModel(expected) {
+    return this._enqueue(async () => {
+      const { assertFile } = require("./calibrationModelIdentity");
+      const { refusal } = require("./calibrationNativeReader");
+      assertFile(expected);
+      let modelLoadBytesRead = 0;
+      if (
+        !this.loadPromise ||
+        this.loadedGeneration !== onnxWorkerClient.generation ||
+        this.loadedModel?.fingerprint !== expected.fingerprint
+      ) {
+        this._clearIdleTimer();
+        await onnxWorkerClient.request("speaker.unload", {});
+        this.loadPromise = null;
+        this.loadedModel = null;
+        this.loadedGeneration = onnxWorkerClient.generation;
+        let loaded;
+        try {
+          loaded = await onnxWorkerClient.request("speaker.load", {
+            modelPath: expected.modelPath,
+            expectedFingerprint: expected.fingerprint,
+          });
+        } catch (cause) {
+          throw refusal("calibration_model_changed", cause);
+        }
+        if (loaded.fingerprint !== expected.fingerprint || !Number.isInteger(loaded.generation))
+          throw refusal("calibration_model_changed");
+        this.loadedModel = loaded;
+        modelLoadBytesRead = loaded.bytesRead || 0;
+        this.loadPromise = Promise.resolve();
+      }
+      assertFile(expected);
+      const verified = await onnxWorkerClient.request("speaker.verify", {});
+      if (
+        verified.fingerprint !== this.loadedModel.fingerprint ||
+        verified.generation !== this.loadedModel.generation
+      )
+        throw refusal("calibration_model_changed");
+      return Object.freeze({
+        ...expected,
+        processGeneration: this.loadedGeneration,
+        sessionGeneration: this.loadedModel.generation,
+        modelLoadBytesRead,
+      });
+    });
+  }
+
+  assertCalibrationModel(binding) {
+    if (
+      this.getModelPath() !== binding.modelPath ||
+      this.loadedGeneration !== binding.processGeneration ||
+      onnxWorkerClient.generation !== binding.processGeneration ||
+      this.loadedModel?.generation !== binding.sessionGeneration ||
+      this.loadedModel?.fingerprint !== binding.fingerprint
+    )
+      throw require("./calibrationNativeReader").refusal("calibration_model_changed");
+    require("./calibrationModelIdentity").assertFile(binding);
+  }
+
+  validateCalibrationModel(binding) {
+    return this._enqueue(async () => {
+      this.assertCalibrationModel(binding);
+      const loaded = await onnxWorkerClient.request("speaker.verify", {});
+      if (
+        loaded.generation !== binding.sessionGeneration ||
+        loaded.fingerprint !== binding.fingerprint
+      )
+        throw require("./calibrationNativeReader").refusal("calibration_model_changed");
+      this.assertCalibrationModel(binding);
+    });
+  }
+
+  _extractEmbeddingFromSamples(samples, binding) {
     // A timer armed by an earlier extract must not queue an unload behind this one.
     this._clearIdleTimer();
     return this._enqueue(async () => {
       let samplesBuffer;
       try {
-        await this._ensureLoaded();
+        if (binding) this.assertCalibrationModel(binding);
+        else await this._ensureLoaded();
 
         samplesBuffer = samples.buffer.slice(
           samples.byteOffset,
@@ -106,7 +185,13 @@ class SpeakerEmbeddings {
         // No transfer-list: MessagePortMain can't transfer ArrayBuffers, so the samples are cloned.
         const { embeddingBuffer } = await onnxWorkerClient.request("speaker.extract", {
           samplesBuffer,
+          expectedModel: binding && {
+            fingerprint: binding.fingerprint,
+            generation: binding.sessionGeneration,
+          },
         });
+
+        if (binding) this.assertCalibrationModel(binding);
 
         if (!embeddingBuffer) return null;
         return new Float32Array(embeddingBuffer);
@@ -124,18 +209,19 @@ class SpeakerEmbeddings {
       } finally {
         this.loadPromise = null;
         this.loadedGeneration = null;
+        this.loadedModel = null;
         await onnxWorkerClient.releaseIfIdle();
       }
     });
   }
 
-  async extractEmbeddingFromSamples(samples) {
+  async extractEmbeddingFromSamples(samples, binding) {
     if (samples.length < MIN_SEGMENT_SAMPLES) return null;
     const capped =
       samples.length > MAX_EMBEDDING_SAMPLES
         ? samples.subarray(samples.length - MAX_EMBEDDING_SAMPLES)
         : samples;
-    return this._extractEmbeddingFromSamples(capped);
+    return this._extractEmbeddingFromSamples(capped, binding);
   }
 
   async extractEmbedding(wavPath, startSec, endSec) {

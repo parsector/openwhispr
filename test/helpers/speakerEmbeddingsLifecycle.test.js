@@ -38,6 +38,7 @@ function createTimers() {
 
 function createHarness() {
   const events = [];
+  const modelSources = [];
   const logs = [];
   const utilityPcm = [];
   const timers = createTimers();
@@ -63,7 +64,12 @@ function createHarness() {
     require(name) {
       if (name === "onnxruntime-node")
         return {
-          InferenceSession: { create: async () => nativeSession("speaker") },
+          InferenceSession: {
+            create: async (source) => {
+              modelSources.push(source);
+              return nativeSession("speaker");
+            },
+          },
           Tensor: class {},
         };
       return requireWorkerDep(name);
@@ -118,6 +124,7 @@ function createHarness() {
     speaker: context.module.exports,
     client,
     events,
+    modelSources,
     logs,
     utilityPcm,
     timers,
@@ -134,6 +141,52 @@ function createHarness() {
 async function flush() {
   for (let i = 0; i < 10; i++) await new Promise((resolve) => setImmediate(resolve));
 }
+
+test("calibration binds ONNX to the exact hashed bytes and refuses process/session changes", async () => {
+  const h = createHarness();
+  const directory = fs.mkdtempSync(path.join(require("node:os").tmpdir(), "calibration-model-"));
+  const file = path.join(directory, "model.onnx");
+  const { identify } = require("../../src/helpers/calibrationModelIdentity");
+  try {
+    fs.writeFileSync(file, "model A");
+    h.speaker.getModelPath = () => file;
+    await h.speaker._ensureLoaded();
+    fs.writeFileSync(file, "model B");
+    const expected = await identify(file);
+    const binding = await h.speaker.bindCalibrationModel(expected);
+    assert.deepEqual(h.modelSources[1], Buffer.from("model B"));
+    await h.speaker.extractEmbeddingFromSamples(SAMPLES, binding);
+    await h.speaker.validateCalibrationModel(binding);
+    // The utility session also checks the generation on the extraction itself.
+    await h.client.request("speaker.unload", {});
+    await assert.rejects(h.speaker.validateCalibrationModel(binding), {
+      code: "calibration_model_changed",
+    });
+    h.client.generation++;
+    assert.throws(() => h.speaker.assertCalibrationModel(binding), {
+      code: "calibration_model_changed",
+    });
+  } finally {
+    h.speaker._clearIdleTimer();
+    fs.rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test("ONNX refuses a mismatched fingerprint before creating an inference session", async () => {
+  const h = createHarness();
+  const directory = fs.mkdtempSync(path.join(require("node:os").tmpdir(), "calibration-model-"));
+  const file = path.join(directory, "model.onnx");
+  try {
+    fs.writeFileSync(file, "replacement bytes");
+    await assert.rejects(
+      h.client.request("speaker.load", { modelPath: file, expectedFingerprint: "wrong-hash" }),
+      /model generation changed/
+    );
+    assert.equal(h.modelSources.length, 0);
+  } finally {
+    fs.rmSync(directory, { recursive: true, force: true });
+  }
+});
 
 test("an extract arms an idle unload that releases the speaker session, then the worker", async () => {
   const h = createHarness();
@@ -254,7 +307,6 @@ test("a failed idle unload is logged and the next extract still reloads", async 
   assert.equal(h.events.filter((event) => event === "speaker.load").length, 2);
 });
 
-
 test("R4 inference wipes helper and utility PCM copies before resolving", async () => {
   const h = createHarness();
   const source = new Float32Array(32000).fill(0.1);
@@ -269,8 +321,14 @@ test("R4 inference wipes helper and utility PCM copies before resolving", async 
   assert.deepEqual(source, expected, "the caller retains ownership of its input");
   assert.ok(copies.length && h.utilityPcm.length);
   for (const buffer of [...copies, ...h.utilityPcm])
-    assert.ok(new Uint8Array(buffer).every(byte => byte === 0), "completed inference must erase its PCM copies");
+    assert.ok(
+      new Uint8Array(buffer).every((byte) => byte === 0),
+      "completed inference must erase its PCM copies"
+    );
   h.client.failNext = "speaker.extract";
   await assert.rejects(h.speaker.extractEmbeddingFromSamples(source));
-  assert.ok(new Uint8Array(copies.at(-1)).every(byte => byte === 0), "failed inference also wipes its helper copy");
+  assert.ok(
+    new Uint8Array(copies.at(-1)).every((byte) => byte === 0),
+    "failed inference also wipes its helper copy"
+  );
 });

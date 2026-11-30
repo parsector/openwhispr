@@ -1,7 +1,6 @@
 // No app/database/store constructors here: they migrate, repair and enforce
 // retention. This worker only reads a consistent online SQLite snapshot.
 const { parentPort, workerData: data, threadId } = require("node:worker_threads");
-const fs = require("node:fs");
 const crypto = require("node:crypto");
 const { MeetingAudioStore, defaultCodec } = require("../helpers/meetingAudioStore");
 const { runJobLocal, reportStillCurrentLocal } = require("../helpers/speakerInAppCalibration");
@@ -17,6 +16,7 @@ const job = {
 const started = Date.now();
 let pendingEmbedding;
 let pendingKey;
+let pendingModel;
 parentPort.on("message", (message) => {
   if (message.type === "cancel") {
     if (data.flag) Atomics.store(new Int32Array(data.flag), 0, 1);
@@ -26,6 +26,9 @@ parentPort.on("message", (message) => {
     clearTimeout(pendingKey?.timer);
     pendingKey?.reject(new Error("Calibration cancelled"));
     pendingKey = null;
+    clearTimeout(pendingModel?.timer);
+    pendingModel?.reject(refusal("calibration_cancelled"));
+    pendingModel = null;
   } else if (message.type === "key") {
     const pending = pendingKey;
     pendingKey = null;
@@ -34,6 +37,11 @@ parentPort.on("message", (message) => {
     message.key?.fill(0);
     if (pending) pending.resolve(key);
     else key?.fill(0);
+  } else if (["modelBound", "modelVerified"].includes(message.type) && pendingModel) {
+    const pending = pendingModel;
+    pendingModel = null;
+    clearTimeout(pending.timer);
+    pending.resolve(message.binding);
   } else if (message.type === "embedding" && pendingEmbedding) {
     const pending = pendingEmbedding;
     pendingEmbedding = null;
@@ -136,6 +144,7 @@ async function main() {
     session,
     terminal,
     modelBytesRead = 0,
+    modelInferenceLoadBytesRead = 0,
     modelBytesAccounted = false,
     preparationStarted = false;
   const check = () => {
@@ -151,14 +160,26 @@ async function main() {
     cipher = await encryption();
     check();
     // Identify the model before pinning the read mark.
-    const hash = crypto.createHash("sha256");
-    if (data.modelPath)
-      for await (const chunk of fs.createReadStream(data.modelPath)) {
-        modelBytesRead += chunk.length;
-        hash.update(chunk);
-        check();
-      }
-    const modelFingerprint = data.modelPath ? hash.digest("hex") : null;
+    const identity = require("../helpers/calibrationModelIdentity");
+    const expectedModel = data.modelPath
+      ? await identity.identify(data.modelPath, (bytes) => {
+          modelBytesRead += bytes;
+          check();
+        })
+      : null;
+    const modelFingerprint = expectedModel?.fingerprint ?? null;
+    const binding = expectedModel
+      ? await new Promise((resolve, reject) => {
+          const timer = setTimeout(
+            () => reject(refusal("calibration_preparation_timeout")),
+            Math.max(1, Number(data.deadlineNs - process.hrtime.bigint()) / 1e6)
+          );
+          pendingModel = { resolve, reject, timer };
+          parentPort.postMessage({ type: "bindModel", expected: expectedModel });
+        })
+      : null;
+    modelInferenceLoadBytesRead = binding?.modelLoadBytesRead || 0;
+    check();
     const store = Object.assign(Object.create(MeetingAudioStore.prototype), {
       root: data.root,
       now: () => data.now,
@@ -196,7 +217,9 @@ async function main() {
     prepared.preparation.materializationMs = prepared.preparation.preparationMs;
     prepared.preparation.preparationMs = Number(process.hrtime.bigint() - data.launchedNs) / 1e6;
     prepared.preparation.modelIdentificationBytesRead = modelBytesRead;
-    prepared.preparation.filesystemBytesRead += modelBytesRead;
+    prepared.preparation.modelInferenceLoadBytesRead = modelInferenceLoadBytesRead;
+    prepared.preparation.filesystemBytesRead +=
+      modelBytesRead + prepared.preparation.modelInferenceLoadBytesRead;
     modelBytesAccounted = true;
     parentPort.postMessage({ type: "prepared", preparation: prepared.preparation });
     prepared.signal = job.abortController.signal;
@@ -219,7 +242,10 @@ async function main() {
             reject(Error("Calibration embedding timed out"));
           }, 35000);
           pendingEmbedding = { resolve, reject, timer };
-          parentPort.postMessage({ type: "embedding", samples }, [samples.buffer]);
+          parentPort.postMessage(
+            { type: "embedding", samples, modelGeneration: binding?.brokerToken },
+            [samples.buffer]
+          );
         });
       },
     };
@@ -241,11 +267,31 @@ async function main() {
       await runJobLocal(job, prepared.database, session, data.scope, data.budget, model, prepared);
       terminal = {
         type: "complete",
-        reportJson: JSON.stringify(job.report),
         progress: job.progress,
         metrics: session.metrics,
       };
     }
+    if (binding) {
+      await new Promise((resolve, reject) => {
+        const timer = setTimeout(() => reject(refusal("calibration_model_changed")), 35000);
+        pendingModel = { resolve, reject, timer };
+        parentPort.postMessage({ type: "verifyModel", modelGeneration: binding.brokerToken });
+      });
+    }
+    if (expectedModel) {
+      const finalModel = await identity.identify(data.modelPath, (bytes) => {
+        job.progress.preparation.filesystemBytesRead += bytes;
+        job.progress.preparation.modelRecheckBytesRead =
+          (job.progress.preparation.modelRecheckBytesRead || 0) + bytes;
+      });
+      if (
+        finalModel.fingerprint !== expectedModel.fingerprint ||
+        finalModel.identity !== expectedModel.identity
+      )
+        throw refusal("calibration_model_changed");
+    }
+    await prepared.verifyFilesystem();
+    if (!data.validateReport) terminal.reportJson = JSON.stringify(job.report);
     job.progress.phase = "finishing";
     if (job.cancelled || Atomics.load(new Int32Array(data.flag), 0) === 1)
       terminal = { type: "cancelled", progress: job.progress };
@@ -254,8 +300,11 @@ async function main() {
       job.progress.preparation || { databaseCopyBytes: 0 };
     if (!modelBytesAccounted) {
       job.progress.preparation.modelIdentificationBytesRead = modelBytesRead;
+      job.progress.preparation.modelInferenceLoadBytesRead = modelInferenceLoadBytesRead;
       job.progress.preparation.filesystemBytesRead =
-        (job.progress.preparation.filesystemBytesRead || 0) + modelBytesRead;
+        (job.progress.preparation.filesystemBytesRead || 0) +
+        modelBytesRead +
+        modelInferenceLoadBytesRead;
     }
     if (job.progress.phase === "preparing") {
       job.progress.preparation.materializationMs = job.progress.preparation.preparationMs ?? null;
@@ -278,6 +327,7 @@ async function main() {
     clearInterval(timer);
     clearTimeout(pendingEmbedding?.timer);
     clearTimeout(pendingKey?.timer);
+    clearTimeout(pendingModel?.timer);
     session?.close();
     cipher?.clear();
     data.key?.fill(0);

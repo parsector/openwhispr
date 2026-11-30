@@ -813,10 +813,14 @@ async function reportStillCurrentLocal(
   if (report?.version !== 3 || !validRowEvidence(report.evidence, report.fingerprints))
     return false;
   if (!model.isAvailable()) return false;
-  const modelHash = createHash("sha256");
-  for await (const chunk of require("node:fs").createReadStream(model.getModelPath()))
-    modelHash.update(chunk);
-  if (modelHash.digest("hex") !== report.fingerprints.model) return false;
+  let currentModelFingerprint = prepared ? model.fingerprint : null;
+  if (!currentModelFingerprint) {
+    const modelHash = createHash("sha256");
+    for await (const chunk of require("node:fs").createReadStream(model.getModelPath()))
+      modelHash.update(chunk);
+    currentModelFingerprint = modelHash.digest("hex");
+  }
+  if (currentModelFingerprint !== report.fingerprints.model) return false;
   if (
     prepared &&
     (report.preparationVersion !== 1 ||
@@ -989,9 +993,10 @@ async function runJob(job, database, audioStore, scope, budget, model, options) 
 }
 async function reportStillCurrent(report, database, audioStore, model, options = {}) {
   if (database.db?.name && database.db.name !== ":memory:" && audioStore.root) {
-    const { marker, validations, bind } = require("./calibrationValidationMarker");
+    const { marker, validations, modelGuards, bind } = require("./calibrationValidationMarker");
     bind(database, audioStore.root);
     validations.delete(report);
+    modelGuards.delete(report);
     const before = marker(database);
     const job = { state: "running", progress: {} };
     try {
@@ -1008,7 +1013,11 @@ async function reportStillCurrent(report, database, audioStore, model, options =
         });
     }
     const current = job.validationCurrent && before === marker(database);
-    if (current) validations.set(report, before);
+    if (current) {
+      job.checkModelGeneration();
+      validations.set(report, before);
+      modelGuards.set(report, job.checkModelGeneration);
+    }
     return current;
   }
   return reportStillCurrentLocal(report, database, audioStore, model);

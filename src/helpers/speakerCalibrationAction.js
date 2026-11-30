@@ -7,10 +7,12 @@ function ensure(db) {
     id TEXT PRIMARY KEY, snapshot TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)`);
 }
 function apply(database, report) {
-  const { marker, validations } = require("./calibrationValidationMarker");
+  const { marker, validations, modelGuards } = require("./calibrationValidationMarker");
   if (report?.preparationVersion === 1) {
     const expected = validations.get(report);
     validations.delete(report);
+    const checkModel = modelGuards.get(report);
+    modelGuards.delete(report);
     if (!expected) throw Error("Run calibration validation before applying");
     const db = database.db;
     const timeout = db.pragma("busy_timeout", { simple: true });
@@ -22,6 +24,7 @@ function apply(database, report) {
         .transaction(() => {
           if (marker(database) !== expected)
             throw Error("Calibration evidence changed; run calibration again");
+          checkModel?.();
           const result = applyReserved(database, report);
           applied = true;
           return result;

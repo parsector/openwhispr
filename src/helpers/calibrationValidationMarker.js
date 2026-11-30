@@ -1,6 +1,7 @@
 const { randomUUID } = require("node:crypto");
 const connections = new WeakMap();
 const validations = new WeakMap();
+const modelGuards = new WeakMap();
 const roots = new WeakMap();
 const erasureGenerations = new Map();
 const bind = (database, root) => roots.set(database, root);
@@ -18,4 +19,4 @@ function marker(database) {
     erasureGenerations.get(roots.get(database)) || 0,
   ]);
 }
-module.exports = { marker, validations, bind, invalidate };
+module.exports = { marker, validations, modelGuards, bind, invalidate };

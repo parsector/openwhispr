@@ -60,6 +60,8 @@ async function prepareCalibrationInputs(request, control = {}) {
     databaseCopyBytes: 0,
     metadataVectorLogicalBytes: 0,
     ciphertextBytesFetched: 0,
+    recordingCiphertextBytesFetched: 0,
+    recordingPlaintextBytesAuthenticated: 0,
     plaintextBytesAuthenticated: 0,
     filesystemBytesRead: 0,
     provenanceReads: 0,
@@ -80,6 +82,7 @@ async function prepareCalibrationInputs(request, control = {}) {
     fingerprintMs: 0,
   };
   let reader,
+    failure,
     db,
     pinStarted,
     result,
@@ -94,22 +97,43 @@ async function prepareCalibrationInputs(request, control = {}) {
     identities = new Map();
   const deadlineNs = control.deadlineNs ?? process.hrtime.bigint() + 15000n * 1000000n;
   const check = () => {
-    const reason = control.flag && Atomics.load(new Int32Array(control.flag), 0);
-    if (reason) {
+    if (failure) throw failure;
+    try {
+      const reason = control.flag && Atomics.load(new Int32Array(control.flag), 0);
+      if (reason) {
+        reader?.check();
+        throw refusal(
+          reason === 1 ? "calibration_cancelled" : "calibration_preparation_timeout",
+          null,
+          preparation
+        );
+      }
+      if (process.hrtime.bigint() >= deadlineNs)
+        throw refusal("calibration_preparation_timeout", null, preparation);
       reader?.check();
-      throw refusal(
-        reason === 1 ? "calibration_cancelled" : "calibration_preparation_timeout",
-        null,
-        preparation
+      preparation.retainedHeapHighWaterBytes = Math.max(
+        preparation.retainedHeapHighWaterBytes,
+        process.memoryUsage().heapUsed
       );
+    } catch (error) {
+      failure = error;
+      throw error;
     }
-    if (process.hrtime.bigint() >= deadlineNs)
-      throw refusal("calibration_preparation_timeout", null, preparation);
-    reader?.check();
-    preparation.retainedHeapHighWaterBytes = Math.max(
-      preparation.retainedHeapHighWaterBytes,
-      process.memoryUsage().heapUsed
-    );
+  };
+  // Reused projections deliberately catch read errors. Once preparation has
+  // refused, every later boundary must preserve that first refusal.
+  const guarded = (operation) => {
+    if (failure) throw failure;
+    try {
+      return operation();
+    } catch (error) {
+      failure ||= error;
+      throw failure;
+    }
+  };
+  const memoryLimit = () => {
+    failure ||= refusal("calibration_preparation_memory_limit", null, preparation);
+    throw failure;
   };
   const boundary = async () => {
     check();
@@ -129,8 +153,7 @@ async function prepareCalibrationInputs(request, control = {}) {
   const retain = (value) => {
     retainedBytes += bytesOf(value);
     preparation.payloadHighWaterBytes = Math.max(preparation.payloadHighWaterBytes, retainedBytes);
-    if (retainedBytes > PAYLOAD_LIMIT)
-      throw refusal("calibration_preparation_memory_limit", null, preparation);
+    if (retainedBytes > PAYLOAD_LIMIT) memoryLimit();
   };
   const digest = async (values) => {
     const hash = createHash("sha256");
@@ -162,27 +185,44 @@ async function prepareCalibrationInputs(request, control = {}) {
           throw Error("Preparation read contract violation");
         for (const match of sql.matchAll(/\b(?:FROM|JOIN)\s+(\w+)/gi))
           if (!allowedTables.has(match[1])) throw Error("Preparation table outside read inventory");
-        const statement = reader.prepare(sql);
+        const statement = guarded(() => reader.prepare(sql));
         const account = (value) => {
           check();
-          preparation.metadataVectorLogicalBytes += bytesOf(value);
+          const size = bytesOf(value);
+          preparation.metadataVectorLogicalBytes += size;
+          if (retainedBytes + size > PAYLOAD_LIMIT) {
+            preparation.payloadHighWaterBytes = Math.max(
+              preparation.payloadHighWaterBytes,
+              retainedBytes + size
+            );
+            memoryLimit();
+          }
           return value;
         };
         return {
-          get: (...args) => account(statement.get(...args)),
-          all: (...args) => {
-            const rows = [];
-            let size = 0;
-            for (const row of statement.iterate(...args)) {
-              size += bytesOf(row);
-              if (size > PAYLOAD_LIMIT)
-                throw refusal("calibration_preparation_memory_limit", null, preparation);
-              rows.push(account(row));
-            }
-            return rows;
-          },
+          get: (...args) => guarded(() => account(statement.get(...args))),
+          all: (...args) =>
+            guarded(() => {
+              const rows = [];
+              let size = 0;
+              for (const row of statement.iterate(...args)) {
+                rows.push(account(row));
+                size += bytesOf(row);
+                preparation.payloadHighWaterBytes = Math.max(
+                  preparation.payloadHighWaterBytes,
+                  retainedBytes + size
+                );
+                if (retainedBytes + size > PAYLOAD_LIMIT) memoryLimit();
+              }
+              return rows;
+            }),
           *iterate(...args) {
-            for (const row of statement.iterate(...args)) yield account(row);
+            try {
+              for (const row of statement.iterate(...args)) yield guarded(() => account(row));
+            } catch (error) {
+              failure ||= error;
+              throw failure;
+            }
           },
         };
       },
@@ -203,13 +243,65 @@ async function prepareCalibrationInputs(request, control = {}) {
       activeAccountId: request.activeAccountId,
     });
     store.database = database;
+    store._authenticateChunk = (file) =>
+      guarded(() => {
+        let fd, ciphertext, plaintext;
+        try {
+          fd = fs.openSync(file, "r");
+          const size = fs.fstatSync(fd).size;
+          if (size > BLOB_LIMIT) memoryLimit();
+          ciphertext = Buffer.alloc(size);
+          preparation.transientHighWaterBytes = Math.max(preparation.transientHighWaterBytes, size);
+          let offset = 0;
+          while (offset < size) {
+            check();
+            const count = fs.readSync(
+              fd,
+              ciphertext,
+              offset,
+              Math.min(65536, size - offset),
+              offset
+            );
+            preparation.filesystemBytesRead += count;
+            preparation.recordingCiphertextBytesFetched += count;
+            if (!count)
+              throw Object.assign(Error("Truncated audio chunk"), { code: "audio_corrupt" });
+            offset += count;
+          }
+          try {
+            plaintext = store.encryption.decryptBytes(ciphertext);
+          } catch (error) {
+            preparation.transientHighWaterBytes = Math.max(
+              preparation.transientHighWaterBytes,
+              size + (error.decryptedBytes || 0)
+            );
+            // Authentication failure is an evidence verdict, not a preparation
+            // refusal. Return it only after the owned allocations are wiped.
+            return error;
+          }
+          preparation.transientHighWaterBytes = Math.max(
+            preparation.transientHighWaterBytes,
+            size + plaintext.length
+          );
+          preparation.plaintextBytesAuthenticated += plaintext.length;
+          preparation.recordingPlaintextBytesAuthenticated += plaintext.length;
+          check();
+        } finally {
+          plaintext?.fill(0);
+          ciphertext?.fill(0);
+          if (fd !== undefined) fs.closeSync(fd);
+        }
+      });
     store._readJson = (file, strictIO = false) => {
       try {
         const bytes = fs.readFileSync(file);
         preparation.filesystemBytesRead += bytes.length;
         return JSON.parse(bytes.toString("utf8"));
       } catch (error) {
-        if (strictIO && error.code && error.code !== "ENOENT") throw error;
+        if (strictIO && error.code && error.code !== "ENOENT") {
+          failure ||= error;
+          throw failure;
+        }
         return null;
       }
     };
@@ -228,14 +320,35 @@ async function prepareCalibrationInputs(request, control = {}) {
         );
       return identities.get(noteId);
     };
-    store._manifest = (noteId) => {
-      if (!manifests.has(noteId)) {
-        const value = request.store._manifest.call(store, noteId, true);
-        manifests.set(noteId, value);
-        retain(value);
+    const revisions = new Map();
+    const manifestIdentity = (noteId) => {
+      try {
+        const stat = fs.statSync(store._manifestPath(noteId), { bigint: true });
+        return [stat.dev, stat.ino, stat.size, stat.mtimeNs, stat.ctimeNs].map(String).join(":");
+      } catch (error) {
+        if (error.code === "ENOENT") return null;
+        throw error;
       }
-      return manifests.get(noteId);
     };
+    const revision = (receiver, noteId) =>
+      JSON.stringify([
+        manifestIdentity(noteId),
+        MeetingAudioStore.prototype.audioRevision.call(receiver, noteId),
+      ]);
+    store._manifest = (noteId) =>
+      guarded(() => {
+        if (!manifests.has(noteId)) {
+          const before = manifestIdentity(noteId);
+          const value = request.store._manifest.call(store, noteId, true);
+          if (manifestIdentity(noteId) !== before) throw refusal("calibration_evidence_changed");
+          manifests.set(noteId, value);
+          retain(value);
+          const captured = revision(store, noteId);
+          revisions.set(noteId, captured);
+          retain([noteId, captured]);
+        }
+        return manifests.get(noteId);
+      });
     store.legacyRecovery = {
       protects(noteId) {
         if (!protections.has(noteId))
@@ -513,6 +626,23 @@ async function prepareCalibrationInputs(request, control = {}) {
     store._noteIdentity = (id) => lookup(identities, id);
     store.legacyRecovery = { protects: (id) => lookup(protections, id) };
     store.database = undefined;
+    // Later status reads belong to measurement/validation, after reader close.
+    // Keep their cleanup, but never call the preparation guard on a closed DB.
+    store._authenticateChunk = MeetingAudioStore.prototype._authenticateChunk;
+    const liveStore = Object.create(store);
+    liveStore._manifest = (id) => MeetingAudioStore.prototype._manifest.call(liveStore, id, true);
+    const verifyFilesystem = async () => {
+      const before = preparation.filesystemBytesRead;
+      try {
+        for (const [id, captured] of revisions) {
+          if (revision(liveStore, id) !== captured)
+            throw Object.assign(refusal("calibration_evidence_changed"), { phase: "finishing" });
+          await yieldTurn();
+        }
+      } finally {
+        preparation.filesystemRecheckBytesRead = preparation.filesystemBytesRead - before;
+      }
+    };
     await freezeFacts(collected, boundary);
     await freezeFacts(scoringProfiles, boundary);
     await freezeFacts(fingerprints, boundary);
@@ -521,6 +651,7 @@ async function prepareCalibrationInputs(request, control = {}) {
       collected,
       fingerprints,
       preparation,
+      verifyFilesystem,
       store,
       verifications: Object.freeze({ get: (id) => verifications.get(id) }),
       provenance: Object.freeze({ get: (id) => provenance.get(id) }),

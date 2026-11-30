@@ -161,6 +161,16 @@ async function fixture(
   const model = {
     isAvailable: () => true,
     getModelPath: () => modelPath,
+    async bindCalibrationModel(expected) {
+      require("../../src/helpers/calibrationModelIdentity").assertFile(expected);
+      return expected;
+    },
+    assertCalibrationModel(binding) {
+      require("../../src/helpers/calibrationModelIdentity").assertFile(binding);
+    },
+    async validateCalibrationModel(binding) {
+      this.assertCalibrationModel(binding);
+    },
     extractEmbeddingFromSamples: async () => {
       await new Promise((resolve) => setImmediate(resolve));
       return profiles[0].vector;

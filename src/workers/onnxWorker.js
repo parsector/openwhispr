@@ -30,6 +30,8 @@ let port = null;
 let ort = null;
 let speakerSession = null;
 let speakerInputName = null;
+let speakerFingerprint = null;
+let speakerGeneration = 0;
 let textSession = null;
 let textTokenizer = null;
 // One queue per session, keyed by method prefix ("text.", "speaker.").
@@ -59,16 +61,36 @@ function loadOrt() {
 
 const SESSION_OPTIONS = { intraOpNumThreads, executionMode: "sequential" };
 
-async function speakerLoad({ modelPath }) {
-  if (speakerSession) return { ok: true };
+async function speakerLoad({ modelPath, expectedFingerprint }) {
+  if (speakerSession) {
+    if (expectedFingerprint && speakerFingerprint !== expectedFingerprint)
+      throw new Error("Calibration model generation changed");
+    return { ok: true, fingerprint: speakerFingerprint, generation: speakerGeneration };
+  }
   loadOrt();
-  speakerSession = await ort.InferenceSession.create(modelPath, SESSION_OPTIONS);
+  // For a bound job hash the same allocation ONNX loads, eliminating a path
+  // replacement between fingerprinting and session creation.
+  let source = modelPath;
+  if (expectedFingerprint) {
+    source = await fs.promises.readFile(modelPath);
+    const fingerprint = require("node:crypto").createHash("sha256").update(source).digest("hex");
+    if (fingerprint !== expectedFingerprint)
+      throw new Error("Calibration model generation changed");
+  }
+  speakerSession = await ort.InferenceSession.create(source, SESSION_OPTIONS);
+  speakerFingerprint = expectedFingerprint || null;
+  speakerGeneration++;
   speakerInputName = speakerSession.inputNames[0];
   log("info", "speaker session loaded");
-  return { ok: true };
+  return {
+    ok: true,
+    fingerprint: speakerFingerprint,
+    generation: speakerGeneration,
+    bytesRead: expectedFingerprint ? source.length : 0,
+  };
 }
 
-async function speakerExtract({ samplesBuffer }) {
+async function speakerExtract({ samplesBuffer, expectedModel }) {
   if (!speakerSession) throw new Error("speaker session not loaded");
 
   const allSamples = new Float32Array(samplesBuffer);
@@ -79,6 +101,12 @@ async function speakerExtract({ samplesBuffer }) {
 
   let fbank;
   try {
+    if (
+      expectedModel &&
+      (expectedModel.fingerprint !== speakerFingerprint ||
+        expectedModel.generation !== speakerGeneration)
+    )
+      throw new Error("Calibration model generation changed");
     fbank = computeFbank(samples);
     if (!fbank) return { embeddingBuffer: null };
     const feeds = {
@@ -104,6 +132,8 @@ async function speakerUnload() {
   const session = speakerSession;
   speakerSession = null;
   speakerInputName = null;
+  speakerFingerprint = null;
+  speakerGeneration++;
   if (session) await session.release();
   log("info", "speaker session unloaded");
   return { ok: true };
@@ -240,6 +270,7 @@ const handlers = {
   ping: () => ({ ok: true, sessions: { speaker: !!speakerSession, text: !!textSession } }),
   "speaker.load": speakerLoad,
   "speaker.extract": speakerExtract,
+  "speaker.verify": () => ({ fingerprint: speakerFingerprint, generation: speakerGeneration }),
   "speaker.unload": speakerUnload,
   "text.load": textLoad,
   "text.embed": textEmbed,
