@@ -101,14 +101,27 @@ async function encryption() {
     },
     decryptBytes(bytes) {
       requireKey();
+      let plaintext, tail;
       try {
         const decipher = crypto.createDecipheriv("aes-256-gcm", key, bytes.subarray(0, 12));
         decipher.setAuthTag(bytes.subarray(-16));
-        return Buffer.concat([decipher.update(bytes.subarray(12, -16)), decipher.final()]);
+        plaintext = decipher.update(bytes.subarray(12, -16));
+        tail = decipher.final();
+        // GCM emits the bytes from update. Transfer that owned allocation to
+        // preparation/session instead of leaving an unwiped concat input.
+        if (!tail.length) {
+          const result = plaintext;
+          plaintext = null;
+          return result;
+        }
+        return Buffer.concat([plaintext, tail]);
       } catch (cause) {
         throw Object.assign(new Error("Audio authentication failed", { cause }), {
           code: "audio_corrupt",
         });
+      } finally {
+        plaintext?.fill(0);
+        tail?.fill(0);
       }
     },
     clear() {
