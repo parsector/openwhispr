@@ -1,0 +1,41 @@
+name: D8 packaged native reader
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [feat/d8-live-db]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: d8-packaged-reader-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  native-reader:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - name: Install the target Electron runtime
+        run: node node_modules/electron/install.js
+      - name: Prove the packaged worker native guard
+        shell: bash
+        run: |
+          set -o pipefail
+          node --test test/d8/packagedCompatibility.test.cjs 2>&1 | tee d8-packaged.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: d8-packaged-${{ matrix.os }}
+          path: d8-packaged.log

@@ -1,0 +1,136 @@
+// Stage the guarded adapter; never patch a shared node_modules tree.
+// The upstream version is pinned, and each insertion must match exactly once.
+const fs = require("node:fs");
+const path = require("node:path");
+const { execFileSync } = require("node:child_process");
+const { createHash } = require("node:crypto");
+const root = path.resolve(__dirname, "..");
+
+function build({ runtime = "electron", arch = process.arch } = {}) {
+  if (!["node", "electron"].includes(runtime)) throw new Error("Unsupported SQLite runtime");
+  const upstream = path.dirname(require.resolve("better-sqlite3/package.json"));
+  if (require(path.join(upstream, "package.json")).version !== "12.11.1")
+    throw new Error("Review the calibration adapter before upgrading better-sqlite3");
+  const version =
+    runtime === "node" ? process.versions.node : require("electron/package.json").version;
+  const directory = path.join(root, "build", "calibration-sqlite", `${runtime}-${version}-${arch}`);
+  const target = path.join(
+    root,
+    "resources",
+    "bin",
+    "calibration-sqlite",
+    runtime,
+    arch,
+    "better_sqlite3.node"
+  );
+  const hash = createHash("sha256").update(
+    JSON.stringify({
+      runtime,
+      version,
+      arch,
+      platform: process.platform,
+      CC: process.env.CC,
+      CXX: process.env.CXX,
+      CFLAGS: process.env.CFLAGS,
+      CXXFLAGS: process.env.CXXFLAGS,
+      LDFLAGS: process.env.LDFLAGS,
+    })
+  );
+  for (const file of [
+    __filename,
+    path.join(root, "native/calibration-sqlite/read_guard.hpp"),
+    path.join(root, "native/calibration-sqlite/methods.cpp"),
+    ...["src", "deps"].flatMap((dir) =>
+      fs
+        .readdirSync(path.join(upstream, dir), { recursive: true })
+        .map((file) => path.join(upstream, dir, file))
+    ),
+    path.join(upstream, "binding.gyp"),
+  ])
+    if (fs.statSync(file).isFile()) hash.update(fs.readFileSync(file));
+  const signature = hash.digest("hex");
+  const marker = `${target}.sha256`;
+  if (
+    fs.existsSync(target) &&
+    fs.existsSync(marker) &&
+    fs.readFileSync(marker, "utf8") === signature
+  )
+    return target;
+  fs.mkdirSync(directory, { recursive: true });
+  for (const item of ["src", "deps", "binding.gyp"])
+    fs.cpSync(path.join(upstream, item), path.join(directory, item), {
+      recursive: true,
+      preserveTimestamps: true,
+    });
+  const replace = (file, before, after) => {
+    const name = path.join(directory, file);
+    const text = fs.readFileSync(name, "utf8");
+    if (text.split(before).length !== 2) throw new Error(`Unexpected SQLite source: ${file}`);
+    fs.writeFileSync(name, text.replace(before, after));
+  };
+  // Upstream compiles out the progress hook; adding a method alone is not
+  // sufficient. Keep the override confined to this private build.
+  replace("deps/defines.gypi", "'SQLITE_OMIT_PROGRESS_CALLBACK',", "");
+  // GYP reruns this action even for an unchanged amalgamation. Preserve the
+  // generated file timestamps so edits to the guard rebuild only the adapter.
+  replace(
+    "deps/copy.js",
+    "\tfs.copyFileSync(sourceFilepath, destFilepath);",
+    "\tif (!fs.existsSync(destFilepath) || !fs.readFileSync(sourceFilepath).equals(fs.readFileSync(destFilepath))) fs.copyFileSync(sourceFilepath, destFilepath);"
+  );
+  fs.copyFileSync(
+    path.join(root, "native/calibration-sqlite/read_guard.hpp"),
+    path.join(directory, "src/read_guard.hpp")
+  );
+  fs.copyFileSync(
+    path.join(root, "native/calibration-sqlite/methods.cpp"),
+    path.join(directory, "src/calibration_methods.cpp")
+  );
+  replace(
+    "src/better_sqlite3.cpp",
+    '#include "objects/database.hpp"',
+    '#include "read_guard.hpp"\n#include "objects/database.hpp"'
+  );
+  replace(
+    "src/better_sqlite3.cpp",
+    '#include "objects/database.cpp"',
+    '#include "objects/database.cpp"\n#include "calibration_methods.cpp"'
+  );
+  replace(
+    "src/objects/database.hpp",
+    "\tstatic NODE_METHOD(JS_prepare);",
+    "\tstatic NODE_METHOD(JS_calibrationGuard);\n\tstatic NODE_METHOD(JS_calibrationPin);\n\tstatic NODE_METHOD(JS_calibrationCheck);\n\tstd::unique_ptr<CalibrationReadGuard> calibration_guard;\n\tstatic NODE_METHOD(JS_prepare);"
+  );
+  replace(
+    "src/objects/database.cpp",
+    '\tSetPrototypeMethod(isolate, data, t, "prepare", JS_prepare);',
+    '\tSetPrototypeMethod(isolate, data, t, "calibrationGuard", JS_calibrationGuard);\n\tSetPrototypeMethod(isolate, data, t, "calibrationPin", JS_calibrationPin);\n\tSetPrototypeMethod(isolate, data, t, "calibrationCheck", JS_calibrationCheck);\n\tSetPrototypeMethod(isolate, data, t, "prepare", JS_prepare);'
+  );
+  replace(
+    "src/objects/database.cpp",
+    "\tif (sqlite3_open_v2(*utf8, &db_handle, mask, NULL)",
+    "\tif (readonly) mask |= SQLITE_OPEN_URI;\n\tif (sqlite3_open_v2(*utf8, &db_handle, mask, NULL)"
+  );
+  replace(
+    "src/objects/database.cpp",
+    "\t\topen = false;",
+    '\t\topen = false;\n\t\tsqlite3_progress_handler(db_handle, 0, nullptr, nullptr);\n\t\tif (!sqlite3_get_autocommit(db_handle)) sqlite3_exec(db_handle, "ROLLBACK", nullptr, nullptr, nullptr);'
+  );
+  const args = [require.resolve("node-gyp/bin/node-gyp.js"), "configure", `--arch=${arch}`];
+  if (runtime === "electron")
+    args.push(`--target=${version}`, "--dist-url=https://electronjs.org/headers");
+  execFileSync(process.execPath, args, { cwd: directory, stdio: "inherit" });
+  execFileSync(process.execPath, [args[0], "build", "--jobs=2"], {
+    cwd: directory,
+    stdio: "inherit",
+  });
+  fs.mkdirSync(path.dirname(target), { recursive: true });
+  fs.copyFileSync(path.join(directory, "build/Release/better_sqlite3.node"), target);
+  fs.writeFileSync(marker, signature);
+  console.log(`Calibration SQLite (${runtime} ${version} ${arch}): ${target}`);
+  return target;
+}
+
+if (require.main === module)
+  build({ runtime: process.argv[2] || "electron", arch: process.argv[3] || process.arch });
+module.exports = { build };
