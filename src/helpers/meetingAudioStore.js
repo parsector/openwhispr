@@ -30,7 +30,8 @@ function audioFailure(error) {
   return { state: "temporary_failure", reason: error.code || "audio_io_error" };
 }
 
-function writeJsonAtomic(file, value) {
+function writeJsonAtomic(file, value, root) {
+  if (root) require("./calibrationValidationMarker").invalidate(root);
   const temp = `${file}.${randomUUID()}.pending`;
   try {
     fs.writeFileSync(temp, JSON.stringify(value), { flag: "wx", mode: 0o600 });
@@ -335,6 +336,7 @@ class MeetingAudioStore {
     // Probe the key before creating a directory or accepting audio. A keychain
     // outage leaves the transcript path operational and marks audio incomplete.
     this.encryption.encryptBytes(Buffer.from("probe"));
+    require("./calibrationValidationMarker").invalidate(this.root);
     const dir = this._dir(noteId);
     fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
     let manifest = this._manifest(noteId);
@@ -383,11 +385,11 @@ class MeetingAudioStore {
           ])
         ),
       };
-      writeJsonAtomic(this._manifestPath(noteId), manifest);
+      writeJsonAtomic(this._manifestPath(noteId), manifest, this.root);
     } else {
       manifest.status = "recording";
       manifest.reason = null;
-      writeJsonAtomic(this._manifestPath(noteId), manifest);
+      writeJsonAtomic(this._manifestPath(noteId), manifest, this.root);
     }
     this.active.set(noteId, {
       manifest,
@@ -415,7 +417,7 @@ class MeetingAudioStore {
       }
       if (!state.chunks.length) state.startedAt = capturedAt;
       session.firstChunk[track] = false;
-      writeJsonAtomic(this._manifestPath(noteId), session.manifest);
+      writeJsonAtomic(this._manifestPath(noteId), session.manifest, this.root);
     }
     return Buffer.concat([session.pending[track], input]);
   }
@@ -507,11 +509,12 @@ class MeetingAudioStore {
     // The authenticated chunk is durable before its index entry. Repair can
     // recover a chunk if the process dies before the manifest rename.
     const chunkFile = this._chunkFile(noteId, filename);
+    require("./calibrationValidationMarker").invalidate(this.root);
     fs.writeFileSync(chunkFile, payload, { flag: "wx", mode: 0o600 });
     state.chunks.push(entry);
     state.sampleCount += sampleCount;
     state.byteLength += payload.length;
-    writeJsonAtomic(this._manifestPath(noteId), session.manifest);
+    writeJsonAtomic(this._manifestPath(noteId), session.manifest, this.root);
   }
 
   finish(noteId) {
@@ -522,7 +525,7 @@ class MeetingAudioStore {
       session.manifest.status = "complete";
       session.manifest.cleanIndexHash = indexHash(session.manifest);
       session.manifest.endedAt = this.now();
-      writeJsonAtomic(this._manifestPath(noteId), session.manifest);
+      writeJsonAtomic(this._manifestPath(noteId), session.manifest, this.root);
     } finally {
       this.active.delete(noteId);
       this.enforce();
@@ -558,7 +561,7 @@ class MeetingAudioStore {
     }
     manifest.status = "incomplete";
     manifest.reason = reason || "Audio capture failed";
-    writeJsonAtomic(this._manifestPath(noteId), manifest);
+    writeJsonAtomic(this._manifestPath(noteId), manifest, this.root);
   }
 
   repair() {
@@ -637,7 +640,7 @@ class MeetingAudioStore {
         manifest.cleanIndexHash = indexHash(manifest);
         changed = true;
       }
-      if (changed) writeJsonAtomic(this._manifestPath(noteId), manifest);
+      if (changed) writeJsonAtomic(this._manifestPath(noteId), manifest, this.root);
     }
   }
 
@@ -987,6 +990,7 @@ class MeetingAudioStore {
     const manifest = this._manifest(noteId);
     if (!manifest && !fs.existsSync(this._dir(noteId)))
       return { state: "unavailable", freedBytes: 0 };
+    require("./calibrationValidationMarker").invalidate(this.root);
     const active = this.active.get(noteId);
     this._discardPending(active);
     this.active.delete(noteId);
@@ -1011,13 +1015,13 @@ class MeetingAudioStore {
     }
     tombstone.status = reason;
     tombstone.reason = reason;
-    writeJsonAtomic(this._manifestPath(noteId), tombstone);
+    writeJsonAtomic(this._manifestPath(noteId), tombstone, this.root);
     this.onChanged?.({ noteId, state: reason });
     this._removeDerivedVoice(noteId);
     if (reason === "evicted") {
       const title = this.database?.getNote?.(noteId)?.title || `#${noteId}`;
       this.evictions = [{ noteId, title, at: this.now() }, ...this.evictions].slice(0, 20);
-      writeJsonAtomic(this.noticeFile, this.evictions);
+      writeJsonAtomic(this.noticeFile, this.evictions, this.root);
       this.onEvicted?.({ noteId, title });
     }
     return { state: reason, freedBytes };
@@ -1029,6 +1033,7 @@ class MeetingAudioStore {
   }
 
   purgeAll() {
+    require("./calibrationValidationMarker").invalidate(this.root);
     if (this.database?.db?.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='voice_analysis_sources'").get())
       require("./voiceEnrollmentAnalysis").erase(this.database.db);
     const noteIds = fs.existsSync(this.root)
@@ -1109,7 +1114,7 @@ class MeetingAudioStore {
       throw new Error("Invalid audio retention policy");
     }
     this.policy = { days, budgetBytes };
-    writeJsonAtomic(this.policyFile, this.policy);
+    writeJsonAtomic(this.policyFile, this.policy, this.root);
     for (const name of fs.readdirSync(this.root).filter((item) => /^\d+$/.test(item))) {
       const noteId = Number(name);
       const manifest = this._manifest(noteId);
@@ -1117,7 +1122,7 @@ class MeetingAudioStore {
         manifest.retentionDays = days;
         const active = this.active.get(noteId);
         if (active) active.manifest.retentionDays = days;
-        writeJsonAtomic(this._manifestPath(noteId), manifest);
+        writeJsonAtomic(this._manifestPath(noteId), manifest, this.root);
       }
     }
     return this.enforce();
@@ -1131,7 +1136,7 @@ class MeetingAudioStore {
     manifest.keep = keep === true;
     const active = this.active.get(noteId);
     if (active) active.manifest.keep = manifest.keep;
-    writeJsonAtomic(this._manifestPath(noteId), manifest);
+    writeJsonAtomic(this._manifestPath(noteId), manifest, this.root);
     return this.status(noteId);
   }
 

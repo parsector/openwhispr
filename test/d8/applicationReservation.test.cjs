@@ -92,3 +92,18 @@ test("D8 erasure invalidates a validation already handed back for application", 
     f.close();
   }
 });
+
+test("D8 filesystem-only audio mutation invalidates the final application handoff", async () => {
+  const f = await fixture(34,0);
+  try {
+    const {runJob,reportStillCurrent}=require("../../src/helpers/speakerInAppCalibration");
+    const options={codecModule:require.resolve("../lib/fakeAudioCodec")};
+    const job={state:"running",progress:{processedRows:0,reembeddedRows:0,bytesRead:0}};
+    await runJob(job,f.database,f.store,{kind:"all"},{notes:1,rows:1},f.model,options);
+    assert.equal(await reportStillCurrent(job.report,f.database,f.store,f.model,options),true);
+    const changes=f.database.db.prepare("SELECT total_changes() AS n").get().n;
+    f.store.setKeep(job.report.evidence.revisions[0].noteId,true);
+    assert.equal(f.database.db.prepare("SELECT total_changes() AS n").get().n,changes);
+    assert.throws(() => require("../../src/helpers/speakerCalibrationAction").apply(f.database,job.report),/evidence changed/);
+  } finally { f.close(); }
+});
