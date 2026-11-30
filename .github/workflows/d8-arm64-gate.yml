@@ -1,0 +1,43 @@
+name: D8 arm64 gate
+
+# macOS arm64 hosted capacity is scarce: the job is cancelled with "not acquired
+# by Runner of type hosted even after multiple attempts" after ~15 minutes of
+# queueing. Keeping it inside the main workflow turns a capacity flap into a red
+# run, so it lives here and is re-dispatched until it lands.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: d8-arm64-gate-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  native-reader-arm64:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-14, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - name: Install the target Electron runtime
+        run: node node_modules/electron/install.js
+      - name: Prove the packaged worker native guard
+        shell: bash
+        run: |
+          set -o pipefail
+          node --test test/d8/packagedCompatibility.test.cjs 2>&1 | tee d8-packaged-arm64.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: d8-packaged-${{ matrix.os }}
+          path: d8-packaged-arm64.log

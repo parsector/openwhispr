@@ -10,9 +10,9 @@ permissions:
 
 concurrency:
   group: d8-packaged-reader-${{ github.ref }}
-  # Arm64 macOS runners queue far longer than the Intel and Windows legs. With
-  # cancel-in-progress the next push killed the only job still waiting, which is
-  # what we kept seeing as "cancelled before any step ran". Let runs queue.
+  # macOS arm64 hosted capacity is scarce and cancels itself after repeated
+  # acquisition attempts, so the arm64 proof lives in d8-arm64-gate.yml and is
+  # re-dispatched there. This workflow no longer carries that leg.
   cancel-in-progress: false
 
 jobs:
@@ -20,7 +20,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, macos-15, macos-15-intel]
+        os: [windows-latest, macos-15-intel]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     steps:
