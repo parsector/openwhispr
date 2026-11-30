@@ -129,6 +129,11 @@ async function main() {
   assert.ok(Number.isInteger(measuredRuns) && measuredRuns >= 10);
   const f = await fixture(340, approved, root);
   try {
+    // Fixture creation crosses wall-clock seconds. Give every series the same
+    // deterministic newest note so logical payload comparisons use one row.
+    f.database.db.exec(
+      "UPDATE notes SET created_at=datetime(date('now'), '+' || id || ' seconds') WHERE note_type='meeting'"
+    );
     // Keep genuine, current-space global references outside the analysis scope,
     // so even the one-row series must authenticate them before row embedding.
     if (approved)
