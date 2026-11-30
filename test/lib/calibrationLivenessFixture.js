@@ -161,6 +161,16 @@ async function fixture(
   const model = {
     isAvailable: () => true,
     getModelPath: () => modelPath,
+    async bindCalibrationModel(expected) {
+      require("../../src/helpers/calibrationModelIdentity").assertFile(expected);
+      return expected;
+    },
+    assertCalibrationModel(binding) {
+      require("../../src/helpers/calibrationModelIdentity").assertFile(binding);
+    },
+    async validateCalibrationModel(binding) {
+      this.assertCalibrationModel(binding);
+    },
     extractEmbeddingFromSamples: async () => {
       await new Promise((resolve) => setImmediate(resolve));
       return profiles[0].vector;
@@ -252,6 +262,8 @@ async function measure(f, { count = 2216, cancel = false, cancelAfterRows = 0 } 
       processedRows: job.progress.processedRows,
       ...f.counters(),
       ...job.metrics,
+      provenanceReads:
+        (job.metrics?.provenanceReads || 0) + (job.progress.preparation?.provenanceReads || 0),
     };
   } finally {
     clearInterval(timer);

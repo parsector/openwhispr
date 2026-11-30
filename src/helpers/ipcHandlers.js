@@ -4242,6 +4242,7 @@ class IPCHandlers {
           progress: calibrationJob.progress,
           report: calibrationJob.report,
           error: calibrationJob.error,
+          errorDetails: calibrationJob.errorDetails,
         }
     );
     ipcMain.handle("speaker-calibration-cancel", () => {
@@ -4258,17 +4259,21 @@ class IPCHandlers {
         calibrationJob.report?.id !== report?.id
       )
         return { success: false, error: "Run an in-app calibration first" };
+      const validation = {};
       try {
         if (
           !(await require("./speakerInAppCalibration").reportStillCurrent(
             calibrationJob.report,
             this.databaseManager,
-            this.meetingAudioStore
+            this.meetingAudioStore,
+            undefined,
+            { diagnostics: validation }
           ))
         )
           return {
             success: false,
             error: "Reviewed rows or profiles changed; run calibration again",
+            preparation: validation.preparation,
           };
         const result = require("./speakerCalibrationAction").apply(
           this.databaseManager,
@@ -4277,7 +4282,18 @@ class IPCHandlers {
         calibrationJob = null;
         return result;
       } catch (error) {
-        return { success: false, error: error.message };
+        return {
+          success: false,
+          error: error.message,
+          preparation: error.preparation || validation.preparation,
+          errorDetails: {
+            code: error.code,
+            sqliteCode: error.sqliteCode,
+            phase: error.phase,
+            retryable: Boolean(error.retryable),
+            message: error.message,
+          },
+        };
       }
     });
     ipcMain.handle("speaker-calibration-undo", (_event, id) => {

@@ -6751,6 +6751,8 @@
     "calibrationNoteBudget": "Maximum notes",
     "calibrationRowBudget": "Maximum reviewed rows",
     "calibrationRun": "Run calibration",
+    "calibrationPreparing": "正在准备参考证据",
+    "calibrationMeasuring": "正在测量所选的 {{count}} 行",
     "calibrationCancel": "Cancel",
     "calibrationUndo": "Undo calibration",
     "calibrationRows": "rows",

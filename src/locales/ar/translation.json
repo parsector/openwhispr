@@ -7217,6 +7217,8 @@
     "calibrationNoteBudget": "Maximum notes",
     "calibrationRowBudget": "Maximum reviewed rows",
     "calibrationRun": "Run calibration",
+    "calibrationPreparing": "جارٍ تجهيز الأدلة المرجعية",
+    "calibrationMeasuring": "جارٍ قياس الصفوف المحددة: {{count}}",
     "calibrationCancel": "Cancel",
     "calibrationUndo": "Undo calibration",
     "calibrationRows": "rows",

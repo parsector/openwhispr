@@ -394,7 +394,7 @@ function buildReport({
     recommended,
   };
 }
-function collectRows(database, audioStore, scope, budget, onProgress = () => {}) {
+function* collectRowsSteps(database, audioStore, scope, budget, onProgress = () => {}) {
   require("./voiceExemplarAudio").registerStore(database.db, audioStore);
   const db = database.db;
   const selectedOrigins = new Set();
@@ -455,6 +455,7 @@ function collectRows(database, audioStore, scope, budget, onProgress = () => {})
     noteCentroidCompletions = [];
   let reviewedCount = 0;
   for (const sample of exemplars) {
+    yield;
     const audio = require("./voiceExemplarAudio").play(db, audioStore, sample.id);
     if (audio?.state !== "available") {
       exclusions.push({
@@ -479,6 +480,11 @@ function collectRows(database, audioStore, scope, budget, onProgress = () => {})
     const person = db
       .prepare("SELECT display_name FROM speaker_profiles WHERE id = ?")
       .get(sample.profile_id);
+    if (!person)
+      throw require("./calibrationNativeReader").refusal(
+        "calibration_db_unavailable",
+        new Error("Approval owner missing")
+      );
     rows.push({
       noteId: sample.note_id,
       rowId: JSON.parse(sample.row_ids)[0],
@@ -502,6 +508,7 @@ function collectRows(database, audioStore, scope, budget, onProgress = () => {})
     });
   }
   for (const note of chosen) {
+    yield;
     const status = audioStore.status(note.id);
     const provenance = classifyNote(note);
     if (status.state === "recording") continue;
@@ -532,6 +539,7 @@ function collectRows(database, audioStore, scope, budget, onProgress = () => {})
     );
     const rowsBeforeNote = rows.length;
     for (const label of labels) {
+      yield;
       const row = transcriptRows.get(label.rowId);
       if (suppresses(note, provenance, label)) continue;
       if (
@@ -601,6 +609,27 @@ function collectRows(database, audioStore, scope, budget, onProgress = () => {})
     noteCentroidCompletions,
   };
 }
+function collectRows(...args) {
+  const steps = collectRowsSteps(...args);
+  let result;
+  do {
+    result = steps.next();
+  } while (!result.done);
+  return result.value;
+}
+async function collectRowsAsync(args, boundary) {
+  const steps = collectRowsSteps(...args);
+  try {
+    let result;
+    do {
+      await boundary();
+      result = steps.next();
+    } while (!result.done);
+    return result.value;
+  } finally {
+    steps.return();
+  }
+}
 function pcm16FromWav(wav) {
   const data = wav.indexOf(Buffer.from("data"));
   if (data < 0) throw Error("Missing WAV data");
@@ -646,7 +675,8 @@ async function runJobLocal(
   audioStore,
   scope,
   budget,
-  model = require("./speakerEmbeddings")
+  model = require("./speakerEmbeddings"),
+  prepared = null
 ) {
   const started = Date.now();
   const {
@@ -659,13 +689,21 @@ async function runJobLocal(
     selectedNotes,
     missingVectorDiagnostics,
     noteCentroidCompletions,
-  } = collectRows(database, audioStore, scope, budget, (totalRows) => {
-    job.progress.totalRows = totalRows;
-    job.onProgress?.();
-  });
+  } =
+    (prepared
+      ? {
+          ...prepared.collected,
+          rows: prepared.collected.rows.map((row) => ({ ...row })),
+          exclusions: [...prepared.collected.exclusions],
+        }
+      : null) ||
+    collectRows(database, audioStore, scope, budget, (totalRows) => {
+      job.progress.totalRows = totalRows;
+      job.onProgress?.();
+    });
   job.progress.totalRows = rows.length;
-  let modelFingerprint = null;
-  if (model.isAvailable()) {
+  let modelFingerprint = model.fingerprint ?? null;
+  if (model.isAvailable() && !modelFingerprint) {
     const hash = createHash("sha256");
     for await (const chunk of require("node:fs").createReadStream(model.getModelPath()))
       hash.update(chunk);
@@ -683,16 +721,22 @@ async function runJobLocal(
       return;
     }
     if (row.exemplarId) {
-      const audio = require("./voiceExemplarAudio").play(database.db, audioStore, row.exemplarId);
+      const audio = prepared
+        ? prepared.verifications.get(row.exemplarId)
+        : require("./voiceExemplarAudio").play(database.db, audioStore, row.exemplarId);
       if (
         audio?.state !== "available" ||
-        classifyEvidence(database.db, { id: row.exemplarId }).state !== "resolved"
+        (prepared
+          ? prepared.provenance.get(row.exemplarId)
+          : classifyEvidence(database.db, { id: row.exemplarId })
+        ).state !== "resolved"
       ) {
         row.vector = null;
         exclusions.push(rowExclusion(row, audio?.error || "audio_unavailable"));
       } else {
-        row.verifiedAudioFingerprint = sha(audio.wav);
-        job.progress.bytesRead += audio.wav.length;
+        row.verifiedAudioFingerprint = prepared ? audio.verifiedHash : sha(audio.wav);
+        if (prepared) prepared.preparation.repeatedVerifications++;
+        else job.progress.bytesRead += audio.wav.length;
       }
     } else {
       const measured = await measureBoundedRow(
@@ -715,16 +759,18 @@ async function runJobLocal(
     job.state = "cancelled";
     return;
   }
-  const profiles = database
-    .getSpeakerProfiles(true, { includeProvisional: true })
-    .filter((p) => p.embedding?.length)
-    .map((p) => ({
-      id: p.id,
-      name: p.display_name,
-      vector: vectorOf(p.embedding),
-      embedding_version: p.embedding_version,
-    }))
-    .sort((a, b) => a.id - b.id);
+  const profiles =
+    prepared?.profiles ||
+    database
+      .getSpeakerProfiles(true, { includeProvisional: true })
+      .filter((p) => p.embedding?.length)
+      .map((p) => ({
+        id: p.id,
+        name: p.display_name,
+        vector: vectorOf(p.embedding),
+        embedding_version: p.embedding_version,
+      }))
+      .sort((a, b) => a.id - b.id);
   job.report = buildReport({
     rows,
     profiles,
@@ -748,6 +794,11 @@ async function runJobLocal(
     missingVectorDiagnostics,
     noteCentroidCompletions,
   });
+  if (prepared) {
+    job.report.preparationVersion = 1;
+    Object.assign(job.report.fingerprints, prepared.fingerprints);
+    job.report.preparation = prepared.preparation;
+  }
   job.progress.elapsedMs = Date.now() - started;
   job.state = "complete";
 }
@@ -755,21 +806,36 @@ async function reportStillCurrentLocal(
   report,
   database,
   audioStore,
-  model = require("./speakerEmbeddings")
+  model = require("./speakerEmbeddings"),
+  prepared = null
 ) {
-  require("./voiceExemplarAudio").registerStore(database.db, audioStore);
+  if (!prepared) require("./voiceExemplarAudio").registerStore(database.db, audioStore);
   if (report?.version !== 3 || !validRowEvidence(report.evidence, report.fingerprints))
     return false;
   if (!model.isAvailable()) return false;
-  const modelHash = createHash("sha256");
-  for await (const chunk of require("node:fs").createReadStream(model.getModelPath()))
-    modelHash.update(chunk);
-  if (modelHash.digest("hex") !== report.fingerprints.model) return false;
-  const profiles = database
-    .getSpeakerProfiles(true, { includeProvisional: true })
-    .filter((p) => p.embedding?.length)
-    .map((p) => ({ id: p.id, name: p.display_name, vector: vectorOf(p.embedding) }))
-    .sort((a, b) => a.id - b.id);
+  let currentModelFingerprint = prepared ? model.fingerprint : null;
+  if (!currentModelFingerprint) {
+    const modelHash = createHash("sha256");
+    for await (const chunk of require("node:fs").createReadStream(model.getModelPath()))
+      modelHash.update(chunk);
+    currentModelFingerprint = modelHash.digest("hex");
+  }
+  if (currentModelFingerprint !== report.fingerprints.model) return false;
+  if (
+    prepared &&
+    (report.preparationVersion !== 1 ||
+      ["referenceEvidence", "suppression"].some(
+        (key) => report.fingerprints[key] !== prepared.fingerprints[key]
+      ))
+  )
+    return false;
+  const profiles =
+    prepared?.profiles ||
+    database
+      .getSpeakerProfiles(true, { includeProvisional: true })
+      .filter((p) => p.embedding?.length)
+      .map((p) => ({ id: p.id, name: p.display_name, vector: vectorOf(p.embedding) }))
+      .sort((a, b) => a.id - b.id);
   if (
     sha(JSON.stringify(profiles.map((profile) => [profile.id, profile.name, profile.vector]))) !==
     report.fingerprints.profiles
@@ -790,15 +856,20 @@ async function reportStillCurrentLocal(
     if (exemplarId) {
       const sample = exemplars.get(exemplarId);
       const playback =
-        sample && require("./voiceExemplarAudio").play(database.db, audioStore, exemplarId);
+        sample &&
+        (prepared
+          ? prepared.verifications.get(exemplarId)
+          : require("./voiceExemplarAudio").play(database.db, audioStore, exemplarId));
       if (
         !sample ||
-        classifyEvidence(database.db, sample).state !== "resolved" ||
+        (prepared ? prepared.provenance.get(exemplarId) : classifyEvidence(database.db, sample))
+          .state !== "resolved" ||
         sample.revision !== revision ||
         sample.content_hash !== contentHash ||
         playback?.state !== "available" ||
-        !playback.wav ||
-        sha(playback.wav) !== evidence.audioFingerprint
+        (prepared
+          ? playback.verifiedHash !== evidence.audioFingerprint
+          : !playback.wav || sha(playback.wav) !== evidence.audioFingerprint)
       )
         return false;
       continue;
@@ -829,7 +900,7 @@ async function reportStillCurrentLocal(
     const { from, to } = measurementInterval(evidence);
     const args = [noteId, evidence.track, from, to];
     const span = audioStore.spanAsync
-      ? await audioStore.spanAsync(...args)
+      ? await audioStore.spanAsync(...args, { signal: prepared?.signal })
       : audioStore.span(...args);
     if (!span?.wav || span.partial || sha(span.wav) !== evidence.audioFingerprint) return false;
   }
@@ -856,10 +927,13 @@ async function reportStillCurrentLocal(
   if (savedMembership && Object.keys(savedMembership).length) {
     // Replay scope, budgets, review selection and exemplar suppression. Only
     // clusters that contributed evidence can make this report stale.
-    const selected = collectRows(database, audioStore, report.scope, {
-      rows: report.evidence.rowBudget,
-      notes: report.evidence.noteBudget,
-    }).rows;
+    const selected = (
+      prepared?.collected ||
+      collectRows(database, audioStore, report.scope, {
+        rows: report.evidence.rowBudget,
+        notes: report.evidence.noteBudget,
+      })
+    ).rows.map((row) => ({ ...row }));
     const members = [];
     const included = new Map(
       report.evidence.revisions
@@ -883,7 +957,13 @@ async function reportStillCurrentLocal(
         members.push(row);
         continue;
       }
-      const measured = await measureBoundedRow(row, audioStore, model, report.fingerprints.model);
+      const measured = await measureBoundedRow(
+        row,
+        audioStore,
+        model,
+        report.fingerprints.model,
+        prepared?.signal
+      );
       if (!measured.reason) members.push(row);
     }
     // A new conflicting label cannot equal the saved uniform membership; the
@@ -913,21 +993,39 @@ async function runJob(job, database, audioStore, scope, budget, model, options) 
 }
 async function reportStillCurrent(report, database, audioStore, model, options = {}) {
   if (database.db?.name && database.db.name !== ":memory:" && audioStore.root) {
-    const marker = () =>
-      `${database.db.prepare("SELECT total_changes() AS n").get().n}:${database.db.pragma("data_version", { simple: true })}`;
-    const before = marker();
+    const { marker, validations, modelGuards, bind } = require("./calibrationValidationMarker");
+    bind(database, audioStore.root);
+    validations.delete(report);
+    modelGuards.delete(report);
+    const before = marker(database);
     const job = { state: "running", progress: {} };
-    await require("./calibrationWorkerClient").run(job, database, audioStore, null, null, model, {
-      ...options,
-      validateReport: report,
-    });
-    return job.validationCurrent && before === marker();
+    try {
+      await require("./calibrationWorkerClient").run(job, database, audioStore, null, null, model, {
+        ...options,
+        validateReport: report,
+      });
+    } finally {
+      if (options.diagnostics)
+        Object.assign(options.diagnostics, {
+          state: job.state,
+          preparation: job.progress.preparation,
+          errorDetails: job.errorDetails,
+        });
+    }
+    const current = job.validationCurrent && before === marker(database);
+    if (current) {
+      job.checkModelGeneration();
+      validations.set(report, before);
+      modelGuards.set(report, job.checkModelGeneration);
+    }
+    return current;
   }
   return reportStillCurrentLocal(report, database, audioStore, model);
 }
 module.exports = {
   buildReport,
   collectRows,
+  collectRowsAsync,
   runJob,
   runJobLocal,
   reportStillCurrent,

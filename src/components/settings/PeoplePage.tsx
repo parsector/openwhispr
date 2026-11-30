@@ -148,6 +148,7 @@ export default function PeoplePage({
   const [calibrationJob, setCalibrationJob] = useState<{
     state: string;
     progress: {
+      phase?: string;
       totalRows: number;
       processedRows: number;
       reembeddedRows: number;
@@ -2238,12 +2239,21 @@ export default function PeoplePage({
             </div>
             {calibrationJob && (
               <p role="status" className="mt-2 text-xs text-muted-foreground">
-                {calibrationJob.state}: {calibrationJob.progress.processedRows}/
-                {calibrationJob.progress.totalRows} {t("people.calibrationRows")};{" "}
-                {calibrationJob.progress.reembeddedRows} {t("people.calibrationReembedded")};{" "}
-                {calibrationJob.progress.bytesRead} {t("people.calibrationBytes")};{" "}
-                {Math.round(calibrationJob.progress.elapsedMs / 1000)}{" "}
-                {t("people.calibrationSeconds")}
+                {calibrationJob.progress.phase === "preparing" ? (
+                  t("people.calibrationPreparing", { defaultValue: "Preparing reference evidence" })
+                ) : (
+                  <>
+                    {t("people.calibrationMeasuring", {
+                      defaultValue: "Measuring {{count}} selected rows",
+                      count: calibrationJob.progress.totalRows,
+                    })}: {calibrationJob.progress.processedRows}/
+                    {calibrationJob.progress.totalRows} {t("people.calibrationRows")};{" "}
+                    {calibrationJob.progress.reembeddedRows} {t("people.calibrationReembedded")};{" "}
+                    {calibrationJob.progress.bytesRead} {t("people.calibrationBytes")};{" "}
+                    {Math.round(calibrationJob.progress.elapsedMs / 1000)}{" "}
+                    {t("people.calibrationSeconds")}
+                  </>
+                )}
               </p>
             )}
             {calibration && (

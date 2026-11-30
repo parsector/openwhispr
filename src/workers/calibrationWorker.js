@@ -1,14 +1,11 @@
 // No app/database/store constructors here: they migrate, repair and enforce
 // retention. This worker only reads a consistent online SQLite snapshot.
 const { parentPort, workerData: data, threadId } = require("node:worker_threads");
-const path = require("node:path");
-const fs = require("node:fs");
 const crypto = require("node:crypto");
-const SQLite = require("better-sqlite3");
-const Database = require("../helpers/database");
 const { MeetingAudioStore, defaultCodec } = require("../helpers/meetingAudioStore");
 const { runJobLocal, reportStillCurrentLocal } = require("../helpers/speakerInAppCalibration");
 const { createSession } = require("../helpers/calibrationAudioSession");
+const { refusal } = require("../helpers/calibrationNativeReader");
 
 const job = {
   state: "running",
@@ -19,14 +16,19 @@ const job = {
 const started = Date.now();
 let pendingEmbedding;
 let pendingKey;
+let pendingModel;
 parentPort.on("message", (message) => {
   if (message.type === "cancel") {
+    if (data.flag) Atomics.store(new Int32Array(data.flag), 0, 1);
     job.cancelled = true;
     job.abortController.abort();
     pendingEmbedding?.reject(new Error("Calibration cancelled"));
     clearTimeout(pendingKey?.timer);
     pendingKey?.reject(new Error("Calibration cancelled"));
     pendingKey = null;
+    clearTimeout(pendingModel?.timer);
+    pendingModel?.reject(refusal("calibration_cancelled"));
+    pendingModel = null;
   } else if (message.type === "key") {
     const pending = pendingKey;
     pendingKey = null;
@@ -35,6 +37,11 @@ parentPort.on("message", (message) => {
     message.key?.fill(0);
     if (pending) pending.resolve(key);
     else key?.fill(0);
+  } else if (["modelBound", "modelVerified"].includes(message.type) && pendingModel) {
+    const pending = pendingModel;
+    pendingModel = null;
+    clearTimeout(pending.timer);
+    pending.resolve(message.binding);
   } else if (message.type === "embedding" && pendingEmbedding) {
     const pending = pendingEmbedding;
     pendingEmbedding = null;
@@ -70,10 +77,19 @@ async function encryption() {
   }
   if (!key) {
     key = await new Promise((resolve, reject) => {
-      const timer = setTimeout(() => {
-        pendingKey = null;
-        reject(new Error("Calibration key recovery timed out; restart calibration"));
-      }, 60000);
+      const timer = setTimeout(
+        () => {
+          pendingKey = null;
+          reject(
+            data.deadlineNs
+              ? refusal("calibration_preparation_timeout")
+              : new Error("Calibration key recovery timed out; restart calibration")
+          );
+        },
+        data.deadlineNs
+          ? Math.max(1, Number(data.deadlineNs - process.hrtime.bigint()) / 1e6)
+          : 60000
+      );
       pendingKey = { resolve, reject, timer };
       parentPort.postMessage({ type: "key" });
     });
@@ -93,14 +109,28 @@ async function encryption() {
     },
     decryptBytes(bytes) {
       requireKey();
+      let plaintext, tail;
       try {
         const decipher = crypto.createDecipheriv("aes-256-gcm", key, bytes.subarray(0, 12));
         decipher.setAuthTag(bytes.subarray(-16));
-        return Buffer.concat([decipher.update(bytes.subarray(12, -16)), decipher.final()]);
+        plaintext = decipher.update(bytes.subarray(12, -16));
+        tail = decipher.final();
+        // GCM emits the bytes from update. Transfer that owned allocation to
+        // preparation/session instead of leaving an unwiped concat input.
+        if (!tail.length) {
+          const result = plaintext;
+          plaintext = null;
+          return result;
+        }
+        return Buffer.concat([plaintext, tail]);
       } catch (cause) {
         throw Object.assign(new Error("Audio authentication failed", { cause }), {
           code: "audio_corrupt",
+          decryptedBytes: plaintext?.length || 0,
         });
+      } finally {
+        plaintext?.fill(0);
+        tail?.fill(0);
       }
     },
     clear() {
@@ -110,98 +140,201 @@ async function encryption() {
 }
 
 async function main() {
-  let source, snapshot, session, cipher;
+  let cipher,
+    session,
+    terminal,
+    modelBytesRead = 0,
+    modelInferenceLoadBytesRead = 0,
+    modelBytesAccounted = false,
+    preparationStarted = false;
+  const check = () => {
+    if (job.cancelled || Atomics.load(new Int32Array(data.flag), 0) === 1)
+      throw refusal("calibration_cancelled");
+    if (process.hrtime.bigint() >= data.deadlineNs)
+      throw refusal("calibration_preparation_timeout");
+  };
   try {
-    source = new SQLite(data.databasePath, { readonly: true, fileMustExist: true, timeout: 1000 });
-    const snapshotPath = path.join(data.directory, "snapshot.db");
-    await source.backup(snapshotPath, {
-      progress: () => {
-        publish();
-        return job.cancelled ? 0 : 100;
-      },
-    });
-    source.close();
-    source = null;
-    fs.chmodSync(snapshotPath, 0o600);
-    if (job.cancelled) return;
-    snapshot = new SQLite(snapshotPath, { readonly: true, fileMustExist: true, timeout: 1000 });
-    const database = Object.assign(Object.create(Database.prototype), {
-      db: snapshot,
-      activeAccountId: data.activeAccountId,
-    });
+    job.progress.phase = "preparing";
+    publish();
+    check();
     cipher = await encryption();
-    if (job.cancelled) return;
+    check();
+    // Identify the model before pinning the read mark.
+    const identity = require("../helpers/calibrationModelIdentity");
+    const expectedModel = data.modelPath
+      ? await identity.identify(data.modelPath, (bytes) => {
+          modelBytesRead += bytes;
+          check();
+        })
+      : null;
+    const modelFingerprint = expectedModel?.fingerprint ?? null;
+    const binding = expectedModel
+      ? await new Promise((resolve, reject) => {
+          const timer = setTimeout(
+            () => reject(refusal("calibration_preparation_timeout")),
+            Math.max(1, Number(data.deadlineNs - process.hrtime.bigint()) / 1e6)
+          );
+          pendingModel = { resolve, reject, timer };
+          parentPort.postMessage({ type: "bindModel", expected: expectedModel });
+        })
+      : null;
+    modelInferenceLoadBytesRead = binding?.modelLoadBytesRead || 0;
+    check();
     const store = Object.assign(Object.create(MeetingAudioStore.prototype), {
       root: data.root,
-      database,
       now: () => data.now,
       encryption: cipher,
       codec: data.codecModule ? require(data.codecModule) : defaultCodec,
-      legacyRecovery: {
-        protects: (noteId) =>
-          Boolean(
-            snapshot
-              .prepare(
-                `
-        SELECT 1 FROM voice_evidence_provenance p
-        LEFT JOIN voice_exemplars e ON e.id=p.sample_id
-        LEFT JOIN voice_exemplar_audio a ON a.id=p.sample_id
-        WHERE COALESCE(a.note_id, e.note_id)=? AND p.recovery_expires_at>?
-        AND ((p.recovery_state='recovered' AND p.recovery_reason='source_repaired') OR
-          (a.id IS NULL AND (p.state IN ('pending_recovery','recovery_failed') OR
-            (p.state='resolved' AND COALESCE(p.recovery_state,'pending_recovery') IN ('pending_recovery','recovery_failed')))))
-        LIMIT 1`
-              )
-              .get(noteId, data.now)
-          ),
-      },
     });
-    session = createSession(store, data.directory);
+    preparationStarted = true;
+    const prepared = await require("../helpers/calibrationPreparation").prepareCalibrationInputs(
+      {
+        databasePath: data.databasePath,
+        activeAccountId: data.activeAccountId,
+        scope: data.scope,
+        budget: data.budget,
+        validateReport: data.validateReport,
+        store,
+      },
+      {
+        flag: data.flag,
+        deadlineNs: data.deadlineNs,
+        onRows(totalRows) {
+          job.progress.totalRows = totalRows;
+          publish();
+        },
+        onProgress(preparation) {
+          job.progress.preparation = preparation;
+          publish();
+        },
+        onClosed(preparation) {
+          job.progress.preparation = preparation;
+          parentPort.postMessage({ type: "readerClosed", preparation });
+        },
+      }
+    );
+    check();
+    prepared.preparation.materializationMs = prepared.preparation.preparationMs;
+    prepared.preparation.preparationMs = Number(process.hrtime.bigint() - data.launchedNs) / 1e6;
+    prepared.preparation.modelIdentificationBytesRead = modelBytesRead;
+    prepared.preparation.modelInferenceLoadBytesRead = modelInferenceLoadBytesRead;
+    prepared.preparation.filesystemBytesRead +=
+      modelBytesRead + prepared.preparation.modelInferenceLoadBytesRead;
+    modelBytesAccounted = true;
+    parentPort.postMessage({ type: "prepared", preparation: prepared.preparation });
+    prepared.signal = job.abortController.signal;
+    job.progress.phase = "measuring";
+    publish();
+    session = createSession(prepared.store, data.directory);
     session.metrics.executionThreadId = threadId;
     const model = {
       isAvailable: () => Boolean(data.modelPath),
       getModelPath: () => data.modelPath,
-      extractEmbeddingFromSamples: (samples) =>
-        new Promise((resolve, reject) => {
+      fingerprint: modelFingerprint,
+      extractEmbeddingFromSamples(samples) {
+        if (job.cancelled || Atomics.load(new Int32Array(data.flag), 0) === 1)
+          return Promise.reject(refusal("calibration_cancelled"));
+        prepared.preparation.timeToFirstEmbeddingMs ??=
+          Number(process.hrtime.bigint() - data.launchedNs) / 1e6;
+        return new Promise((resolve, reject) => {
           const timer = setTimeout(() => {
             pendingEmbedding = null;
-            reject(new Error("Calibration embedding timed out"));
+            reject(Error("Calibration embedding timed out"));
           }, 35000);
           pendingEmbedding = { resolve, reject, timer };
-          parentPort.postMessage({ type: "embedding", samples }, [samples.buffer]);
-        }),
+          parentPort.postMessage(
+            { type: "embedding", samples, modelGeneration: binding?.brokerToken },
+            [samples.buffer]
+          );
+        });
+      },
     };
     if (data.validateReport) {
       const validationCurrent = await reportStillCurrentLocal(
         data.validateReport,
-        database,
+        prepared.database,
         session,
-        model
+        model,
+        prepared
       );
-      parentPort.postMessage({ type: "complete", validationCurrent, progress: job.progress });
+      terminal = {
+        type: "complete",
+        validationCurrent,
+        progress: job.progress,
+        metrics: session.metrics,
+      };
     } else {
-      await runJobLocal(job, database, session, data.scope, data.budget, model);
-      if (!job.cancelled)
-        parentPort.postMessage({
-          type: "complete",
-          // Cloning the full evidence graph blocks main while V8 reconstructs
-          // thousands of revision records. Reports already use JSON for
-          // persistence/export; its parser avoids that expensive clone path.
-          reportJson: JSON.stringify(job.report),
-          progress: job.progress,
-          metrics: session.metrics,
-        });
+      await runJobLocal(job, prepared.database, session, data.scope, data.budget, model, prepared);
+      terminal = {
+        type: "complete",
+        progress: job.progress,
+        metrics: session.metrics,
+      };
     }
+    if (binding) {
+      await new Promise((resolve, reject) => {
+        const timer = setTimeout(() => reject(refusal("calibration_model_changed")), 35000);
+        pendingModel = { resolve, reject, timer };
+        parentPort.postMessage({ type: "verifyModel", modelGeneration: binding.brokerToken });
+      });
+    }
+    if (expectedModel) {
+      const finalModel = await identity.identify(data.modelPath, (bytes) => {
+        job.progress.preparation.filesystemBytesRead += bytes;
+        job.progress.preparation.modelRecheckBytesRead =
+          (job.progress.preparation.modelRecheckBytesRead || 0) + bytes;
+      });
+      if (
+        finalModel.fingerprint !== expectedModel.fingerprint ||
+        finalModel.identity !== expectedModel.identity
+      )
+        throw refusal("calibration_model_changed");
+    }
+    await prepared.verifyFilesystem();
+    terminal.filesystemEvidence = prepared.filesystemEvidence;
+    if (!data.validateReport) terminal.reportJson = JSON.stringify(job.report);
+    job.progress.phase = "finishing";
+    if (job.cancelled || Atomics.load(new Int32Array(data.flag), 0) === 1)
+      terminal = { type: "cancelled", progress: job.progress };
   } catch (error) {
-    if (!job.cancelled) parentPort.postMessage({ type: "failed", error: error.message });
+    job.progress.preparation = error.preparation ||
+      job.progress.preparation || { databaseCopyBytes: 0 };
+    if (!modelBytesAccounted) {
+      job.progress.preparation.modelIdentificationBytesRead = modelBytesRead;
+      job.progress.preparation.modelInferenceLoadBytesRead = modelInferenceLoadBytesRead;
+      job.progress.preparation.filesystemBytesRead =
+        (job.progress.preparation.filesystemBytesRead || 0) +
+        modelBytesRead +
+        modelInferenceLoadBytesRead;
+    }
+    if (job.progress.phase === "preparing") {
+      job.progress.preparation.materializationMs = job.progress.preparation.preparationMs ?? null;
+      job.progress.preparation.preparationMs =
+        Number(process.hrtime.bigint() - data.launchedNs) / 1e6;
+    }
+    terminal = {
+      type: error.code === "calibration_cancelled" ? "cancelled" : "failed",
+      error: {
+        code: error.code,
+        sqliteCode: error.sqliteCode,
+        phase: error.phase || job.progress.phase,
+        retryable: Boolean(error.retryable),
+        message: error.message,
+        preparation: error.preparation || job.progress.preparation,
+      },
+      progress: job.progress,
+    };
   } finally {
     clearInterval(timer);
     clearTimeout(pendingEmbedding?.timer);
     clearTimeout(pendingKey?.timer);
-    source?.close();
-    snapshot?.close();
+    clearTimeout(pendingModel?.timer);
     session?.close();
     cipher?.clear();
+    data.key?.fill(0);
+    if (!preparationStarted)
+      parentPort.postMessage({ type: "readerClosed", preparation: { connectionOpened: false } });
+    parentPort.postMessage(terminal || { type: "cancelled", progress: job.progress });
     parentPort.close();
   }
 }

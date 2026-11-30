@@ -18,6 +18,7 @@ const path = require("path");
 const { execFileSync } = require("child_process");
 const { Arch } = require("app-builder-lib");
 const { buildLinuxWrapperScript } = require("./lib/linux-launcher");
+const { verifyCalibrationSqlite } = require("./verify-calibration-sqlite");
 const {
   shouldVerifyLinuxSqliteBaseline,
   verifyLinuxSqliteBaseline,
@@ -323,6 +324,7 @@ exports.default = async function (context) {
   wrapLinuxBinary(context);
   verifyMeetingAecHelper(context);
   verifyUnpackedBinaries(context);
+  verifyCalibrationSqlite(context);
   if (shouldVerifyLinuxSqliteBaseline(context.electronPlatformName, Arch[context.arch])) {
     verifyLinuxSqliteBaseline(context.appOutDir, `${context.packager.executableName}-app`);
   }
