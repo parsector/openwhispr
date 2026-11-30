@@ -79,8 +79,12 @@ function fixture(t, options = {}) {
   const pcm = Buffer.alloc(RATE * 2 * 5);
   for (let i = 0; i < pcm.length / 2; i++)
     pcm.writeInt16LE(Math.round(10000 * Math.sin(i / 24)), i * 2);
+  const comparison = Buffer.alloc(pcm.length);
+  for (let i = 0; i < comparison.length / 2; i++)
+    comparison.writeInt16LE(Math.round(9000 * Math.sin(i / 37)), i * 2);
   store.begin(noteId);
   store.append(noteId, "mic", pcm);
+  store.append(noteId, "system", comparison);
   store.finish(noteId);
   const document = JSON.parse(database.getNote(noteId).transcript);
   document.rows[0].audioSpan.recordingId = store.status(noteId).recordingId;
@@ -111,6 +115,7 @@ function fixture(t, options = {}) {
       const id = (saved.note || saved).id;
       store.begin(id);
       store.append(id, "mic", pcm);
+      store.append(id, "system", comparison);
       store.finish(id);
       const row = {
         ...document.rows[0],
@@ -1097,7 +1102,13 @@ for (const code of ["EACCES", "EBUSY", "ENOENT"]) {
     let failed = false;
     // Real loss exercises native ENOENT. For temporary failures, model the
     // existsSync contract: native stat errors become false.
-    if (code === "ENOENT") fs.unlinkSync(file);
+    if (code === "ENOENT") {
+      // Model the same complete source loss now that suitable admission also
+      // records a comparison track. A surviving track changes retention state.
+      for (const track of Object.values(f.store._manifest(f.noteId).tracks))
+        for (const chunk of track.chunks)
+          fs.unlinkSync(path.join(directory, "recordings", String(f.noteId), chunk.file));
+    }
     fs.existsSync = function (target) {
       if (target === file && !failed && code !== "ENOENT") return false;
       return exists.call(this, target);
@@ -1676,6 +1687,10 @@ test("exemplar survives re-diarisation, hard note deletion and note-id reuse", a
   for (let i = 0; i < pcm.length / 2; i++)
     pcm.writeInt16LE(Math.round(10000 * Math.sin(i / 24)), i * 2);
   f.store.append(f.noteId, "mic", pcm);
+  const comparison = Buffer.alloc(pcm.length);
+  for (let i = 0; i < comparison.length / 2; i++)
+    comparison.writeInt16LE(Math.round(9000 * Math.sin(i / 37)), i * 2);
+  f.store.append(f.noteId, "system", comparison);
   f.store.finish(f.noteId);
   const replacementRow = {
     id: "approved-row",
@@ -1910,6 +1925,10 @@ test("mixed legacy and durable spans from one recording cannot graduate or split
   for (let i = 0; i < pcm.length / 2; i++)
     pcm.writeInt16LE(Math.round(10000 * Math.sin(i / 24)) + 1, i * 2);
   f.store.append(f.noteId, "mic", pcm);
+  const comparison = Buffer.alloc(pcm.length);
+  for (let i = 0; i < comparison.length / 2; i++)
+    comparison.writeInt16LE(Math.round(9000 * Math.sin(i / 37)), i * 2);
+  f.store.append(f.noteId, "system", comparison);
   f.store.finish(f.noteId);
   // Prepared analysis belongs to immutable PCM. Set both synthetic voices
   // before opening the list rather than changing extraction during save.
