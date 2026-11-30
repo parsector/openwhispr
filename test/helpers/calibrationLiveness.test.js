@@ -1,3 +1,4 @@
+const { ready: readyEnrollment, configure: configureAnalysis } = require('../lib/preparedEnrollment');
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { fixture, measure } = require("../lib/calibrationLivenessFixture");
@@ -571,7 +572,8 @@ test('R4 approval undo waits for snapshot cleanup and brokered PCM release', asy
     f.database.updateNote(noteId, { transcript: JSON.stringify({ version: 2, rows: [{ id: 'undo-row', text: 'voice',
       speaker: 'undo-speaker', speakerName: 'Undo owner', speakerLockSource: 'user', suggestedProfileId: person.id,
       source: 'mic', audioSpan: { recordingId, trackId: 'mic', startSample: 0, endSample: 96000 } }] }) });
-    const [candidate] = enrollment.listCandidates(f.database, f.store, person.id);
+    configureAnalysis(f.database, f.store, { extractEmbeddingFromSamples: async () => vector });
+    const [candidate] = (await readyEnrollment(enrollment.listCandidates, [f.database, f.store, person.id]));
     assert.ok(candidate);
     const playback = enrollment.play(f.database, f.store, candidate.id);
     const clock = f.store.now(); f.store.now = () => clock + 5000;

@@ -6667,7 +6667,17 @@
       "ipc_failed": "無法確認核准是否已儲存。重試前請重新整理清單。",
       "unavailable": "目前無法使用聲音註冊。請重新開啟面板。"
     },
+    "enrollmentAnalysing": "正在分析音訊 — {{ready}} 段已就緒，剩餘 {{count}} 段",
     "enrollmentReasons": {
+      "analysing": "待分析音訊：{{count}} 段",
+      "quiet": "音量過低：{{count}} 段",
+      "clipped": "音訊削波：{{count}} 段",
+      "inconsistent": "片段內的聲音不一致：{{count}} 段",
+      "echo_unknown": "對比音訊無法使用，無法檢查回音：{{count}} 段",
+      "embedding_unavailable": "聲紋分析無法使用，請重新開啟面板重試：{{count}} 段",
+      "analysis_unavailable": "音訊分析無法使用，請重新開啟面板重試：{{count}} 段",
+      "model_unavailable": "說話者模型無法使用，請還原模型後重新開啟面板：{{count}} 段",
+      "key_unavailable": "音訊加密金鑰無法使用，請解鎖後重新開啟面板：{{count}} 段",
       "short": "短於 3 秒：{{count}}",
       "long": "長於 8 秒：{{count}}",
       "audio": "音訊已過期、遺失或被清除：{{count}}",

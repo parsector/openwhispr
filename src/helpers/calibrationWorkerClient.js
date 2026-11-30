@@ -221,7 +221,7 @@ async function withVoiceErasure(store, erase) {
         if (!tracked?.size) active.delete(store.root);
       } else await entry.done;
     }));
-    return await erase();
+    return await require("./voiceEnrollmentAnalysis").withVoiceErasure(store, erase);
   } finally {
     if (erasures.get(store.root) === barrier) erasures.delete(store.root);
     release();

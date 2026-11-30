@@ -1,3 +1,4 @@
+const { ready: readyEnrollment, configure: configureAnalysis } = require('../lib/preparedEnrollment');
 const { EMBEDDING_DIM } = require("../../src/constants/speakerDetection.json");
 const createTempDir = require("../lib/tempDir");
 const test = require("node:test");
@@ -23,6 +24,7 @@ const { MeetingAudioStore, RATE } = require("../../src/helpers/meetingAudioStore
 const codec = require("../lib/fakeAudioCodec");
 
 function fixture(t, options = {}) {
+  let storeOptions = options;
   directory = createTempDir(path.join(os.tmpdir(), "exemplar-"));
   const root = directory;
   let database = new DatabaseManager();
@@ -50,7 +52,7 @@ function fixture(t, options = {}) {
       database,
       encryption,
       codec,
-      ...options,
+      ...storeOptions,
       now: () => clock,
     });
   let store = makeStore();
@@ -87,6 +89,7 @@ function fixture(t, options = {}) {
     extractEmbeddingFromSamples: async () =>
       Float32Array.from({ length: EMBEDDING_DIM }, (_, i) => (i === 0 ? 1 : 0)),
   };
+  configureAnalysis(database, store, extractor);
   t.after(() => {
     store.cancelRecovery?.();
     database.db.close();
@@ -116,6 +119,7 @@ function fixture(t, options = {}) {
       };
       database.updateNote(id, { transcript: JSON.stringify({ version: 2, rows: [row] }) });
     },
+    setStoreOptions(next) { storeOptions = next; },
     advance(days) {
       clock += days * 86400000;
     },
@@ -124,9 +128,10 @@ function fixture(t, options = {}) {
       database.db.close();
       database = new DatabaseManager();
       store = makeStore();
+      configureAnalysis(database, store, extractor);
     },
     async approve() {
-      const [candidate] = enrollment.listCandidates(database, store, person.id);
+      const [candidate] = (await readyEnrollment(enrollment.listCandidates, [database, store, person.id]));
       const playback = enrollment.play(database, store, candidate.id);
       clock += 5000;
       assert.equal(
@@ -148,8 +153,14 @@ function fixture(t, options = {}) {
 }
 
 async function legacyFixture(t, options = {}) {
-  const f = fixture(t, options);
+  // Recovery failure injection begins after a real, suitable approval. New
+  // admission analysis correctly uses the async decoder before offering.
+  const initialCodec = options.codec || codec;
+  const f = fixture(t, { ...options, codec: { ...initialCodec,
+    decodeAsync: async bytes => initialCodec.decode(bytes),
+  } });
   const approved = await f.approve();
+  f.setStoreOptions(options);
   f.database.db.exec("DELETE FROM voice_exemplar_audio; DELETE FROM voice_evidence_provenance");
   return { f, ...approved };
 }
@@ -1403,7 +1414,7 @@ test("third run: unresolved evidence stays pending through three scans, deletion
   };
   const stages = [summary()];
   for (let i = 0; i < 3; i++) {
-    enrollment.candidateReport(f.database, f.store, f.person.id);
+    (await readyEnrollment(enrollment.candidateReport, [f.database, f.store, f.person.id]));
     stages.push(summary());
   }
   f.store.delete(f.noteId);
@@ -1411,7 +1422,7 @@ test("third run: unresolved evidence stays pending through three scans, deletion
   const tombstone = JSON.parse(fs.readFileSync(tombstonePath, "utf8"));
   tombstone.recordingId = crypto.randomUUID(); // historical deletion-generated UUID
   fs.writeFileSync(tombstonePath, JSON.stringify(tombstone));
-  enrollment.candidateReport(f.database, f.store, f.person.id);
+  (await readyEnrollment(enrollment.candidateReport, [f.database, f.store, f.person.id]));
   stages.push(summary());
   f.restart();
   await f.store.legacyRecovery.done;
@@ -1570,7 +1581,7 @@ test("third run: pending clip resolves once from its genuine manifest, never fro
   assert.equal(enrollment.progress(f.database, f.person.id).meetings, 0);
   manifest.recordingId = actualId;
   fs.writeFileSync(manifestPath, JSON.stringify(manifest));
-  enrollment.candidateReport(f.database, f.store, f.person.id);
+  (await readyEnrollment(enrollment.candidateReport, [f.database, f.store, f.person.id]));
   assert.equal(enrollment.progress(f.database, f.person.id).meetings, 0);
   f.restart();
   await f.store.legacyRecovery.done;
@@ -1684,7 +1695,7 @@ test("exemplar survives re-diarisation, hard note deletion and note-id reuse", a
   f.database.updateNote(f.noteId, {
     transcript: JSON.stringify({ version: 2, rows: [replacementRow] }),
   });
-  assert.equal(enrollment.listCandidates(f.database, f.store, f.person.id).length, 1);
+  assert.equal((await readyEnrollment(enrollment.listCandidates, [f.database, f.store, f.person.id])).length, 1);
   const other = f.database.createNamedSpeakerProfile("Other");
   const { applySpeakerCorrection } = require("../../src/helpers/speakerCorrectionTransaction");
   assert.equal(
@@ -1727,9 +1738,9 @@ test("playback, candidate resolution and calibration prefer approved exemplars t
     throw Error("Meeting audio must not be read");
   };
   assert.deepEqual(enrollment.play(f.database, f.store, candidate.id).wav, playback.wav);
-  assert.equal(enrollment.candidateReport(f.database, f.store, f.person.id).reasons.audio, 0);
+  assert.equal((await readyEnrollment(enrollment.candidateReport, [f.database, f.store, f.person.id])).reasons.audio, 0);
   assert.equal(
-    require("../../src/helpers/peopleActions").listReviewRows(f.database, f.person.id, f.store)[0]
+    (await readyEnrollment(require("../../src/helpers/peopleActions").listReviewRows, [f.database, f.person.id, f.store]))[0]
       .eligibilityReason,
     "reviewed"
   );
@@ -1791,7 +1802,7 @@ test("a graduated person remains matchable after every source meeting expires an
 
 test("approval copies the proven playback bytes without reading or re-encoding the span again", async (t) => {
   const f = fixture(t);
-  const [candidate] = enrollment.listCandidates(f.database, f.store, f.person.id);
+  const [candidate] = (await readyEnrollment(enrollment.listCandidates, [f.database, f.store, f.person.id]));
   const playback = enrollment.play(f.database, f.store, candidate.id);
   f.advance(1 / 8640);
   assert.equal(
@@ -1897,9 +1908,20 @@ test("mixed legacy and durable spans from one recording cannot graduate or split
   f.store.begin(f.noteId);
   const pcm = Buffer.alloc(RATE * 2 * 15);
   for (let i = 0; i < pcm.length / 2; i++)
-    pcm.writeInt16LE(Math.round(10000 * Math.sin(i / 24)), i * 2);
+    pcm.writeInt16LE(Math.round(10000 * Math.sin(i / 24)) + 1, i * 2);
   f.store.append(f.noteId, "mic", pcm);
   f.store.finish(f.noteId);
+  // Prepared analysis belongs to immutable PCM. Set both synthetic voices
+  // before opening the list rather than changing extraction during save.
+  const { pcmIdentity } = require("../../src/helpers/voiceRecordingIdentity");
+  const firstHash = pcmIdentity(f.store.span(f.noteId, "mic", .25, 3.75).wav);
+  require("../../src/helpers/voiceEnrollmentAnalysis").get(f.database, f.store).options.run = (wav, options) => {
+    const firstVoice = pcmIdentity(wav) === firstHash;
+    return require("../../src/helpers/voiceEnrollmentSuitability").analyzeWav(wav, {
+      extractEmbeddingFromSamples: async () => Float32Array.from({ length: EMBEDDING_DIM }, (_, i) =>
+        i === 0 ? (firstVoice ? 1 : .8) : i === 1 ? (firstVoice ? 0 : .6) : 0),
+    }, options);
+  };
   const first = await f.approve();
   f.database.db.prepare("DELETE FROM voice_exemplar_audio WHERE id = ?").run(first.candidate.id);
   f.database.db
@@ -1907,8 +1929,6 @@ test("mixed legacy and durable spans from one recording cannot graduate or split
     .run(first.candidate.id);
   // Startup recovery restores an existing approval without another owner review.
   assert.equal((await enrollment.recoverLegacy(f.database, f.store).done).recovered, 1);
-  f.extractor.extractEmbeddingFromSamples = async () =>
-    Float32Array.from({ length: EMBEDDING_DIM }, (_, i) => (i === 0 ? 0.8 : i === 1 ? 0.6 : 0));
   await f.approve();
   await f.approve();
   assert.deepEqual(
@@ -1923,8 +1943,6 @@ test("mixed legacy and durable spans from one recording cannot graduate or split
     `mixed legacy+durable: ${JSON.stringify(enrollment.progress(f.database, f.person.id))}`
   );
   f.addMeeting();
-  f.extractor.extractEmbeddingFromSamples = async () =>
-    Float32Array.from({ length: EMBEDDING_DIM }, (_, i) => (i === 0 ? 1 : 0));
   await f.approve();
   assert.equal(enrollment.progress(f.database, f.person.id).usable, true);
   const embedding = enrollment.resolveProfile(f.database.db, f.person.id).embedding;
@@ -2142,7 +2160,7 @@ test("durable-only intervals block resegmented eligibility, scanning, focused ap
   const doc = JSON.parse(f.database.getNote(f.noteId).transcript);
   doc.rows.push({ ...doc.rows[0], id: "new-segment-id" });
   f.database.updateNote(f.noteId, { transcript: JSON.stringify(doc) });
-  const candidates = enrollment.listCandidates(f.database, f.store, f.person.id);
+  const candidates = (await readyEnrollment(enrollment.listCandidates, [f.database, f.store, f.person.id]));
   const pending = candidates.find((item) => item.rowIds[0] === "new-segment-id");
   const playback = enrollment.play(f.database, f.store, pending.id);
   f.advance(1 / 8640);
@@ -2154,7 +2172,7 @@ test("durable-only intervals block resegmented eligibility, scanning, focused ap
     .createEligibilityContext(f.database, f.store)
     .check(note, doc.rows, doc.rows[1], f.person.id);
   assert.equal(check.reason, "reviewed");
-  assert.equal(enrollment.candidateReport(f.database, f.store, f.person.id).candidates.length, 0);
+  assert.equal((await readyEnrollment(enrollment.candidateReport, [f.database, f.store, f.person.id])).candidates.length, 0);
   assert.equal(
     (
       await enrollment.decide(
@@ -2471,7 +2489,7 @@ test("orphan sweep on open removes an unowned encrypted exemplar blob", async (t
 
 test("missing encryption key fails approval closed with exemplar_key_unavailable and no plaintext write", async (t) => {
   const f = fixture(t);
-  const [candidate] = enrollment.listCandidates(f.database, f.store, f.person.id);
+  const [candidate] = (await readyEnrollment(enrollment.listCandidates, [f.database, f.store, f.person.id]));
   const playback = enrollment.play(f.database, f.store, candidate.id);
   f.advance(1 / 8640);
   assert.equal(
@@ -2553,7 +2571,7 @@ test("unverifiable approved audio remains visible but cannot count or rebuild a 
   assert.equal(enrollment.progress(f.database, f.person.id).legacyRecovered, 1);
 });
 
-for (const expiredHold of [false, true]) test(`startup re-embeds retained legacy-space approval after a previous failed recovery (expired hold: ${expiredHold})`, async t => {
+for (const expiredHold of [false, true]) test(`opening enrolment re-embeds retained legacy-space approval after a previous failed recovery (expired hold: ${expiredHold})`, async t => {
   const extractor = { extractEmbeddingFromSamples: async () => Float32Array.from({ length: EMBEDDING_DIM }, (_, i) => i === 0 ? 1 : 0) };
   const { f, candidate } = await legacyFixture(t, { recovery: { extractor, yieldMs: 1 } });
   f.database.db.prepare("UPDATE voice_exemplars SET embedding=? WHERE id=?").run(Buffer.alloc(2048, 1), candidate.id);
@@ -2562,6 +2580,10 @@ for (const expiredHold of [false, true]) test(`startup re-embeds retained legacy
   f.database.db.prepare("UPDATE voice_evidence_provenance SET recovery_expires_at=? WHERE sample_id=?").run(deadline, candidate.id);
   f.restart();
   await f.store.legacyRecovery.done;
+  assert.equal(f.database.db.prepare("SELECT length(embedding) bytes FROM voice_exemplar_audio WHERE id=?").get(candidate.id).bytes, 2048,
+    "startup recovers old approved bytes without library-wide analysis");
+  enrollment.candidateReport(f.database, f.store, f.person.id);
+  await require("../../src/helpers/voiceEnrollmentAnalysis").whenPersonIdle(f.database, f.person.id);
   const clip = f.database.db.prepare("SELECT * FROM voice_exemplar_audio WHERE id=?").get(candidate.id);
   assert.equal(clip.embedding.length, EMBEDDING_DIM * 4);
   assert.equal(enrollment.play(f.database, f.store, candidate.id).state, "available");

@@ -6667,7 +6667,17 @@
       "ipc_failed": "Could not confirm whether the approval was saved. Refresh the list before trying again.",
       "unavailable": "Voice enrolment is unavailable right now. Reopen the panel."
     },
+    "enrollmentAnalysing": "Analysing audio — {{ready}} ready, {{count}} remaining",
     "enrollmentReasons": {
+      "analysing": "Audio analysis remaining: {{count}}",
+      "quiet": "Audio level too low: {{count}}",
+      "clipped": "Audio is clipped: {{count}}",
+      "inconsistent": "Voice differs across the clip: {{count}}",
+      "echo_unknown": "Comparison audio unavailable; echo could not be checked: {{count}}",
+      "embedding_unavailable": "Voice analysis unavailable; reopen the panel to retry: {{count}}",
+      "analysis_unavailable": "Audio analysis unavailable; reopen the panel to retry: {{count}}",
+      "model_unavailable": "Speaker model unavailable; restore the model and reopen the panel: {{count}}",
+      "key_unavailable": "Audio encryption key unavailable; unlock it and reopen the panel: {{count}}",
       "short": "No span long enough (under 3 s): {{count}}",
       "long": "Longer than 8 s: {{count}}",
       "audio": "Audio gone or unavailable: {{count}}",

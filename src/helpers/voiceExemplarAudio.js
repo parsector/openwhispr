@@ -86,6 +86,7 @@ function open(db) {
   )
     db.exec("ALTER TABLE voice_exemplar_audio ADD COLUMN recording_id TEXT");
   require("./voiceEmbeddingMigration").open(db);
+  require("./voiceEnrollmentAnalysis").open(db);
 }
 
 function repair(db) {

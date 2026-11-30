@@ -532,6 +532,29 @@ export default function PeoplePage({
     [working, renameWorking]
   );
   useEffect(() => {
+    if (enrollingId == null || working || enrollmentLoading || !(enrollmentReasons.analysing || 0))
+      return;
+    const request = enrollmentRequest.current;
+    let cancelled = false;
+    let timer: ReturnType<typeof setTimeout>;
+    const refreshAnalysis = async () => {
+      try {
+        const offers = await window.electronAPI.listVoiceEnrollmentCandidates?.(enrollingId);
+        if (cancelled || request !== enrollmentRequest.current || !offers) return;
+        setCandidates(offers.candidates);
+        setEnrollmentReasons(offers.reasons);
+        if (offers.reasons.analysing) timer = setTimeout(() => void refreshAnalysis(), 1000);
+      } catch {
+        if (!cancelled && request === enrollmentRequest.current) setEnrollmentError("unavailable");
+      }
+    };
+    timer = setTimeout(() => void refreshAnalysis(), 1000);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [enrollingId, working, enrollmentLoading, enrollmentReasons.analysing]);
+  useEffect(() => {
     const id = Number(window.sessionStorage.getItem("peopleEnrollmentReturn"));
     if (id > 0) {
       window.sessionStorage.removeItem("peopleEnrollmentReturn");
@@ -1485,7 +1508,12 @@ export default function PeoplePage({
                               {t("people.loading")}
                             </p>
                           )}
-                          {!enrollmentLoading && candidates.length === 0 && (
+                          {!!enrollmentReasons.analysing && !enrollmentLoading && (
+                            <p role="status" className="mt-3 text-sm text-muted-foreground">
+                              {t("people.enrollmentAnalysing", { ready: candidates.length, count: enrollmentReasons.analysing })}
+                            </p>
+                          )}
+                          {!enrollmentLoading && !enrollmentReasons.analysing && candidates.length === 0 && (
                             <Alert className="mt-3">
                               <AlertTitle>{t("people.noEnrollmentCandidates")}</AlertTitle>
                               <AlertDescription>
@@ -1497,7 +1525,7 @@ export default function PeoplePage({
                                       .filter(([, count]) => count > 0)
                                       .map(([reason, count]) => (
                                         <li key={reason}>
-                                          {t(`people.enrollmentReasons.${reason}`, { count })}
+                                          {t(`people.enrollmentReasons.${reason}`, { count, defaultValue: t("people.enrollmentReasons.analysis_unavailable", { count }) })}
                                         </li>
                                       ))}
                                   </ul>

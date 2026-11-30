@@ -27,7 +27,6 @@ function start(
     yieldMs = 10,
     maxAttempts = 3,
     retryBaseMs = 1000,
-    extractor: argumentsExtractor,
   } = {}
 ) {
   // Clamp injected settings as well as defaults: no unbounded pass or retry loop.
@@ -200,7 +199,7 @@ function start(
   async function complete() {
     if (!cancelled)
       report.migration = await require("./voiceEmbeddingMigration").migrate(database, store, {
-        extractor: argumentsExtractor,
+        prepare: false,
         cancelled: () => cancelled,
       });
     if (cancelled) return;
