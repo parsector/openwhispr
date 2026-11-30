@@ -121,6 +121,8 @@ async function main() {
   let cipher,
     session,
     terminal,
+    modelBytesRead = 0,
+    modelBytesAccounted = false,
     preparationStarted = false;
   const check = () => {
     if (job.cancelled || Atomics.load(new Int32Array(data.flag), 0) === 1)
@@ -138,6 +140,7 @@ async function main() {
     const hash = crypto.createHash("sha256");
     if (data.modelPath)
       for await (const chunk of fs.createReadStream(data.modelPath)) {
+        modelBytesRead += chunk.length;
         hash.update(chunk);
         check();
       }
@@ -178,6 +181,9 @@ async function main() {
     check();
     prepared.preparation.materializationMs = prepared.preparation.preparationMs;
     prepared.preparation.preparationMs = Number(process.hrtime.bigint() - data.launchedNs) / 1e6;
+    prepared.preparation.modelIdentificationBytesRead = modelBytesRead;
+    prepared.preparation.filesystemBytesRead += modelBytesRead;
+    modelBytesAccounted = true;
     parentPort.postMessage({ type: "prepared", preparation: prepared.preparation });
     prepared.signal = job.abortController.signal;
     job.progress.phase = "measuring";
@@ -232,9 +238,16 @@ async function main() {
   } catch (error) {
     job.progress.preparation = error.preparation ||
       job.progress.preparation || { databaseCopyBytes: 0 };
-    job.progress.preparation.materializationMs = job.progress.preparation.preparationMs ?? null;
-    job.progress.preparation.preparationMs =
-      Number(process.hrtime.bigint() - data.launchedNs) / 1e6;
+    if (!modelBytesAccounted) {
+      job.progress.preparation.modelIdentificationBytesRead = modelBytesRead;
+      job.progress.preparation.filesystemBytesRead =
+        (job.progress.preparation.filesystemBytesRead || 0) + modelBytesRead;
+    }
+    if (job.progress.phase === "preparing") {
+      job.progress.preparation.materializationMs = job.progress.preparation.preparationMs ?? null;
+      job.progress.preparation.preparationMs =
+        Number(process.hrtime.bigint() - data.launchedNs) / 1e6;
+    }
     terminal = {
       type: error.code === "calibration_cancelled" ? "cancelled" : "failed",
       error: {
