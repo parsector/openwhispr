@@ -14,6 +14,21 @@ function build({ runtime = "electron", arch = process.arch } = {}) {
   const version =
     runtime === "node" ? process.versions.node : require("electron/package.json").version;
   const directory = path.join(root, "build", "calibration-sqlite", `${runtime}-${version}-${arch}`);
+  const toolchainDirectory = path.join(
+    root,
+    "build",
+    "calibration-toolchain",
+    `electron-${version}`
+  );
+  let toolchain;
+  if (runtime === "electron" && process.platform === "win32") {
+    execFileSync(
+      process.execPath,
+      [path.join(__dirname, "prepare-calibration-toolchain.js"), version, toolchainDirectory],
+      { stdio: "inherit" }
+    );
+    toolchain = JSON.parse(fs.readFileSync(path.join(toolchainDirectory, "toolchain.json")));
+  }
   const target = path.join(
     root,
     "resources",
@@ -34,10 +49,12 @@ function build({ runtime = "electron", arch = process.arch } = {}) {
       CFLAGS: process.env.CFLAGS,
       CXXFLAGS: process.env.CXXFLAGS,
       LDFLAGS: process.env.LDFLAGS,
+      toolchain,
     })
   );
   for (const file of [
     __filename,
+    path.join(__dirname, "prepare-calibration-toolchain.js"),
     path.join(root, "native/calibration-sqlite/read_guard.hpp"),
     path.join(root, "native/calibration-sqlite/methods.cpp"),
     ...["src", "deps"].flatMap((dir) =>
@@ -117,10 +134,30 @@ function build({ runtime = "electron", arch = process.arch } = {}) {
     '\t\topen = false;\n\t\tsqlite3_progress_handler(db_handle, 0, nullptr, nullptr);\n\t\tif (!sqlite3_get_autocommit(db_handle)) sqlite3_exec(db_handle, "ROLLBACK", nullptr, nullptr, nullptr);'
   );
   const args = [require.resolve("node-gyp/bin/node-gyp.js"), "configure", `--arch=${arch}`];
+  const buildArgs = [args[0], "build", "--jobs=2"];
   if (runtime === "electron")
     args.push(`--target=${version}`, "--dist-url=https://electronjs.org/headers");
+  if (toolchain) {
+    replace(
+      "binding.gyp",
+      "'includes': ['deps/common.gypi'],",
+      `'includes': ['deps/common.gypi', ${JSON.stringify(path.join(toolchainDirectory, "libcxx.gypi").replaceAll("\\", "/"))}],`
+    );
+    replace(
+      "binding.gyp",
+      "'target_name': 'better_sqlite3',\n      'dependencies': ['deps/sqlite3.gyp:sqlite3'],",
+      "'target_name': 'better_sqlite3',\n      'dependencies': ['deps/sqlite3.gyp:sqlite3', 'calibration_libcxx'],"
+    );
+    // Clang emits native COFF objects, not MSVC's /GL intermediate format.
+    args.push("--", "-Dnode_with_ltcg=false");
+    buildArgs.push(
+      "--",
+      "/p:CLToolExe=clang-cl.exe",
+      `/p:CLToolPath=${path.join(toolchain.compilerDirectory, "bin")}`
+    );
+  }
   execFileSync(process.execPath, args, { cwd: directory, stdio: "inherit" });
-  execFileSync(process.execPath, [args[0], "build", "--jobs=2"], {
+  execFileSync(process.execPath, buildArgs, {
     cwd: directory,
     stdio: "inherit",
   });

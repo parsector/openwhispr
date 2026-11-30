@@ -46,6 +46,16 @@ synchronous SQL deadline and shared cancellation, close acknowledgement,
 checkpoint reuse, and reopening. A failed probe fails packaging. Cross-OS
 packaging is refused because it cannot run this target-runtime proof.
 
+On Windows, Electron's `SharedArrayBuffer::GetBackingStore()` returns a
+Chromium libc++ `std::__Cr::shared_ptr`; MSVC's STL has a different ABI.
+`prepare-calibration-toolchain.js` stages the Clang revision selected by the
+target Electron's Chromium release, the release's checksum-verified libc++
+headers and ABI configuration, and its pinned libc++ sources. The addon links
+that static runtime using Chromium's Windows source list. MSVC link-time code
+generation is disabled for these Clang COFF objects. This keeps the real V8
+backing-store ownership API and the guard unchanged. macOS uses its compatible
+system libc++; Node builds retain their own runtime toolchain.
+
 The smaller ASAR fixture uses these same build/install/probe hooks on the
 current operating system:
 

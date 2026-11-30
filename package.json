@@ -107,6 +107,7 @@
   },
   "license": "MIT",
   "devDependencies": {
+    "@electron/get": "^5.0.0",
     "@electron/notarize": "^3.0.1",
     "@eslint/js": "^9.39.4",
     "@tailwindcss/vite": "^4.2.2",
