@@ -6,6 +6,8 @@ name: D8 arm64 gate
 # run, so it lives here and is re-dispatched until it lands.
 on:
   workflow_dispatch:
+  push:
+    branches: [feat/d8-live-db]
 
 permissions:
   contents: read
