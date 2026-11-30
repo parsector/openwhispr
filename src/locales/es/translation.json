@@ -6772,6 +6772,8 @@
     "calibrationNoteBudget": "Maximum notes",
     "calibrationRowBudget": "Maximum reviewed rows",
     "calibrationRun": "Run calibration",
+    "calibrationPreparing": "Preparando las pruebas de referencia",
+    "calibrationMeasuring": "Midiendo las filas seleccionadas: {{count}}",
     "calibrationCancel": "Cancel",
     "calibrationUndo": "Undo calibration",
     "calibrationRows": "rows",
