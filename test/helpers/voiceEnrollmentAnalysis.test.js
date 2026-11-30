@@ -144,6 +144,50 @@ function fixture(t, { amplitude = 10000, extract = async () => vector() } = {}) 
   };
 }
 
+for (const change of ["edited", "replaced", "expired"])
+  test(`stale ${change} offer actions never prepare an unopened person`, async (t) => {
+    const f = fixture(t);
+    const other = f.db.createNamedSpeakerProfile("Unopened");
+    const noteId = f.db.saveNote("Unopened", "", "meeting").note.id;
+    f.store.begin(noteId);
+    f.store.append(noteId, "mic", f.pcm);
+    f.store.finish(noteId);
+    const doc = JSON.parse(f.db.getNote(f.noteId).transcript);
+    doc.rows[0].speakerName = "Unopened";
+    doc.rows[0].suggestedProfileId = other.id;
+    doc.rows[0].audioSpan.recordingId = f.store.status(noteId).recordingId;
+    f.db.updateNote(noteId, { transcript: JSON.stringify(doc) });
+    const audio = f.store.span(noteId, "mic", 0.25, 3.75);
+    clips.save(f.db.db, {
+      id: "unopened-historical", profileId: other.id, noteId,
+      recordingId: f.store.status(noteId).recordingId, rowIds: ["old-row"],
+      revision: "old-policy", track: "mic", startSample: 6000, endSample: 90000,
+      durationSeconds: 3.5,
+    }, audio.wav, clips.seal(f.store, audio.wav), Buffer.from(vector().buffer));
+    const [candidate] = (await f.ready()).candidates;
+    const played = enrollment.play(f.db, f.store, candidate.id);
+    assert.equal(played.state, "available");
+    f.advance();
+    if (change === "edited") {
+      const original = JSON.parse(f.db.getNote(f.noteId).transcript);
+      original.rows[0].text = "Edited after offering";
+      f.db.updateNote(f.noteId, { transcript: JSON.stringify(original) });
+    } else if (change === "replaced") {
+      f.record();
+    } else {
+      f.db.db.prepare("UPDATE voice_enrollment_analysis SET expires_at=0").run();
+    }
+    const count = () => f.db.db.prepare("SELECT COUNT(*) n FROM voice_analysis_sources").get().n;
+    const before = count();
+    assert.equal(enrollment.complete(f.db, f.store, candidate.id, played.token).success, false);
+    assert.equal((await enrollment.decide(f.db, f.store, null, candidate.id, "approve", played.token)).success, false);
+    assert.equal(enrollment.play(f.db, f.store, candidate.id).state, "unavailable");
+    assert.equal(enrollment.play(f.db, f.store, "unknown-offer").state, "unavailable");
+    assert.equal(f.db.db.prepare("SELECT COUNT(*) n FROM voice_analysis_sources WHERE note_id=? AND sample_id IS NULL").get(noteId).n, 0);
+    assert.equal(f.db.db.prepare("SELECT COUNT(*) n FROM voice_analysis_sources WHERE sample_id='unopened-historical'").get().n, 0);
+    assert.equal(count(), before, "stale actions must not discover any new sources");
+  });
+
 test("cold listing decodes nothing, has no pending rows, and every ready span saves the prepared played PCM", async (t) => {
   const f = fixture(t);
   const coldStarted = performance.now();

@@ -890,19 +890,8 @@ function locate(database, store, id) {
     enrollmentTiming.candidateCount(1);
     return found;
   }
-  const db = database.db;
-  if (
-    db.prepare("SELECT 1 FROM voice_enrollment_candidates WHERE id = ?").get(id) ||
-    db.prepare("SELECT 1 FROM voice_exemplars WHERE id=? AND approved_at IS NOT NULL").get(id)
-  )
-    return null;
-  // A fresh scan rechecks attribution, correction and retention at action time.
-  for (const { id: profileId } of db.prepare("SELECT id FROM speaker_profiles").all()) {
-    const found = listCandidates(database, store, profileId).find(
-      (candidate) => candidate.id === id
-    );
-    if (found) return found;
-  }
+  // Only opening a person's enrolment may discover/prepare candidates. Actions
+  // on withdrawn or unknown offers must not start preparation for other people.
   return null;
 }
 function play(database, store, id, sender = null) {
