@@ -82,7 +82,7 @@ async function prepareCalibrationInputs(request, control = {}) {
   let reader,
     db,
     pinStarted,
-    failed = false,
+    result,
     lastProgress = 0,
     lastProgressStage,
     lastYield = now(),
@@ -479,7 +479,7 @@ async function prepareCalibrationInputs(request, control = {}) {
     await freezeFacts(scoringProfiles, boundary);
     await freezeFacts(fingerprints, boundary);
     check();
-    return {
+    result = {
       collected,
       fingerprints,
       preparation,
@@ -495,7 +495,6 @@ async function prepareCalibrationInputs(request, control = {}) {
       }),
     };
   } catch (error) {
-    failed = true;
     error.preparation = preparation;
     throw error;
   } finally {
@@ -511,9 +510,9 @@ async function prepareCalibrationInputs(request, control = {}) {
     preparation.cleanupMs = now() - cleanupStarted;
     preparation.preparationMs = now() - started;
     control.onClosed?.(preparation);
-    if (!failed && preparation.reason)
-      throw refusal(abortCodes[preparation.reason], null, preparation);
   }
+  if (preparation.reason) throw refusal(abortCodes[preparation.reason], null, preparation);
+  return result;
 }
 
 module.exports = { prepareCalibrationInputs };
