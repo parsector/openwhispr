@@ -6694,7 +6694,17 @@
       "ipc_failed": "Não foi possível confirmar se a aprovação foi guardada. Atualize a lista antes de tentar novamente.",
       "unavailable": "O registo de voz está indisponível de momento. Abra o painel novamente."
     },
+    "enrollmentAnalysing": "A analisar áudio — {{ready}} prontos, {{count}} restantes",
     "enrollmentReasons": {
+      "analysing": "Áudios por analisar: {{count}}",
+      "quiet": "Nível de áudio demasiado baixo: {{count}}",
+      "clipped": "Áudio saturado: {{count}}",
+      "inconsistent": "A voz varia no clipe: {{count}}",
+      "echo_unknown": "Áudio de comparação indisponível; não foi possível verificar o eco: {{count}}",
+      "embedding_unavailable": "Análise de voz indisponível; reabra o painel para tentar novamente: {{count}}",
+      "analysis_unavailable": "Análise de áudio indisponível; reabra o painel para tentar novamente: {{count}}",
+      "model_unavailable": "Modelo de voz indisponível; restaure o modelo e reabra o painel: {{count}}",
+      "key_unavailable": "Chave de áudio indisponível; desbloqueie e reabra o painel: {{count}}",
       "short": "Menos de 3 s: {{count}}",
       "long": "Mais de 8 s: {{count}}",
       "audio": "Áudio expirado, ausente ou removido: {{count}}",

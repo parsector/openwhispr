@@ -1,3 +1,4 @@
+const { ready: readyEnrollment, configure: configureAnalysis } = require('../lib/preparedEnrollment');
 const { EMBEDDING_DIM } = require("../../src/constants/speakerDetection.json");
 const createTempDir = require("../lib/tempDir");
 const test = require("node:test");
@@ -40,6 +41,7 @@ function fixture(t) {
   let reviewClock = Date.now();
   const { audio, record } = retainedSpeakerAudio(db, ownDir, () => reviewClock);
   const extractor = { extractEmbeddingFromSamples: async () => vector(1) };
+  configureAnalysis(db, audio, extractor);
   const note = (title, count) => {
     const id = db.saveNote(title, "", "meeting").note.id;
     const recordingId = record(id, count);
@@ -105,7 +107,7 @@ function fixture(t) {
 async function graduate(f) {
   f.note("Earlier one", 2);
   f.note("Earlier two", 1);
-  for (const candidate of enrollment.listCandidates(f.db, f.audio, f.person.id)) {
+  for (const candidate of (await readyEnrollment(enrollment.listCandidates, [f.db, f.audio, f.person.id]))) {
     const { token } = enrollment.play(f.db, f.audio, candidate.id);
     f.completeReview(candidate.id, token);
     assert.equal(

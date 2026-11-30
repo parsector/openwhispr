@@ -6667,7 +6667,17 @@
       "ipc_failed": "Es konnte nicht bestätigt werden, ob die Genehmigung gespeichert wurde. Aktualisieren Sie vor einem erneuten Versuch die Liste.",
       "unavailable": "Die Stimmregistrierung ist derzeit nicht verfügbar. Öffnen Sie das Fenster erneut."
     },
+    "enrollmentAnalysing": "Audio wird analysiert — {{ready}} bereit, {{count}} verbleibend",
     "enrollmentReasons": {
+      "analysing": "Noch zu analysierende Aufnahmen: {{count}}",
+      "quiet": "Audiopegel zu niedrig: {{count}}",
+      "clipped": "Audio übersteuert: {{count}}",
+      "inconsistent": "Stimme unterscheidet sich innerhalb des Clips: {{count}}",
+      "echo_unknown": "Vergleichsaudio fehlt; Echo konnte nicht geprüft werden: {{count}}",
+      "embedding_unavailable": "Stimmanalyse nicht verfügbar; zum Wiederholen das Panel erneut öffnen: {{count}}",
+      "analysis_unavailable": "Audioanalyse nicht verfügbar; zum Wiederholen das Panel erneut öffnen: {{count}}",
+      "model_unavailable": "Sprechermodell fehlt; Modell wiederherstellen und Panel erneut öffnen: {{count}}",
+      "key_unavailable": "Audioschlüssel nicht verfügbar; entsperren und Panel erneut öffnen: {{count}}",
       "short": "Kürzer als 3 s: {{count}}",
       "long": "Länger als 8 s: {{count}}",
       "audio": "Audio abgelaufen, fehlt oder wurde entfernt: {{count}}",

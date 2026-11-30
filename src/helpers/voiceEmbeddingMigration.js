@@ -31,7 +31,11 @@ const hash = (bytes) =>
     .update(bytes || Buffer.alloc(0))
     .digest("hex");
 
-async function migrate(database, store, { extractor, cancelled = () => false } = {}) {
+async function migrate(
+  database,
+  store,
+  { cancelled = () => false, profileId = null, prepare = true } = {}
+) {
   const db = database.db;
   const enrollment = require("./voiceEnrollment");
   const audio = require("./voiceExemplarAudio");
@@ -55,7 +59,18 @@ async function migrate(database, store, { extractor, cancelled = () => false } =
     const sample = db
       .prepare("SELECT *, 1 AS durable_audio FROM voice_exemplar_audio WHERE id=?")
       .get(id);
-    if (!sample) continue;
+    if (!sample || (profileId != null && sample.profile_id !== profileId)) continue;
+    const prepared = require("./voiceEnrollmentAnalysis").get(database, store);
+    const span = {
+      sampleId: sample.id,
+      contentHash: sample.content_hash,
+      track: sample.track,
+      startSample: sample.start_sample,
+      endSample: sample.end_sample,
+    };
+    // Startup recovery restores consented bytes; new analysis waits for the
+    // person's enrolment to open. Explicit migrations can request preparation.
+    if (!prepare && !prepared.request(span, false).analysis) continue;
     people.add(sample.profile_id);
     const attempt = db.transaction(() => {
       const attemptId = db
@@ -94,8 +109,17 @@ async function migrate(database, store, { extractor, cancelled = () => false } =
         throw new Error("source_integrity_failed");
       if (classifyEvidence(db, sample).state !== "resolved")
         throw new Error("unresolved_provenance");
-      embedding = await enrollment.embed(played.wav, extractor || require("./speakerEmbeddings"));
-      if (!embedding) throw new Error("unusable_embedding");
+      if (prepare) {
+        prepared.request(span);
+        await require("./voiceEnrollmentAnalysis").whenIdle();
+      }
+      const analysis = prepared.request(span, false).analysis;
+      if (
+        enrollment.evaluateEnrollmentSuitability({ analysis, purpose: "historical" }).state !==
+        "ready"
+      )
+        throw new Error("unusable_embedding");
+      embedding = Float32Array.from(analysis.embedding);
     } catch (error) {
       reason = error.code || error.message;
     }

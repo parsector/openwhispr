@@ -37,6 +37,7 @@ function fixture(t) {
     assert.equal(pcm.length, 48000); calls++;
     return Float32Array.from({ length: 192 }, (_, i) => i === 0 ? 1 : 0);
   } };
+  require("../lib/preparedEnrollment").configure(database, store, extractor);
   const recordings = [randomUUID(), randomUUID()];
   function clip(id, index = 0, bytes = wav) {
     const noteId = database.saveNote(id, "", "meeting").note.id;
@@ -52,7 +53,7 @@ test("approved legacy clips migrate independently with consent, provenance and a
   const f = fixture(t);
   const before = [f.clip("a"), f.clip("b", 1), f.clip("c")];
   await migration.migrate(f.database, f.store, { extractor: f.extractor });
-  assert.equal(f.calls(), 9);
+  assert.equal(f.calls(), 3);
   assert.equal(enrollment.progress(f.database, f.person.id).usable, true);
   assert.equal(f.database.getSpeakerProfiles(true)[0].embedding_version, 3);
   for (const old of before) {
@@ -62,7 +63,7 @@ test("approved legacy clips migrate independently with consent, provenance and a
     assert.deepEqual(current.ciphertext, old.ciphertext);
   }
   await migration.migrate(f.database, f.store, { extractor: f.extractor });
-  assert.equal(f.calls(), 9);
+  assert.equal(f.calls(), 3);
   assert.equal(f.database.db.prepare("SELECT count(*) n FROM voice_embedding_migrations").get().n, 3);
 });
 
@@ -95,17 +96,24 @@ for (const problem of ["corrupt", "wrong-rate", "partial", "undecodable", "missi
 
 test("interrupted midway resumes and retries previous failed attempts without duplicating successful work", async t => {
   const f = fixture(t);
-  f.clip("a"); f.clip("b", 1); f.clip("c");
+  f.clip("a");
+  const different = Buffer.from(f.wav);
+  for (let i = 44; i < different.length; i += 2) different.writeInt16LE(different.readInt16LE(i) + 1, i);
+  f.clip("b", 1, different); f.clip("c");
   let cancelled = false;
   const original = f.extractor.extractEmbeddingFromSamples;
   f.extractor.extractEmbeddingFromSamples = async pcm => { const result = await original(pcm); if (f.calls() === 4) cancelled = true; return result; };
   await migration.migrate(f.database, f.store, { extractor: f.extractor, cancelled: () => cancelled });
   assert.equal(f.database.getSpeakerProfiles(true).length, 0);
   assert.equal(f.database.db.prepare("SELECT state FROM voice_embedding_migrations WHERE sample_id='b'").get().state, "started");
+  // Simulate losing the interrupted prepared result, as expiry or an
+  // interrupted result publication would do, before retrying the worker.
+  f.database.db.prepare("DELETE FROM voice_enrollment_analysis WHERE key IN (SELECT analysis_key FROM voice_analysis_sources WHERE sample_id='b')").run();
   f.extractor.extractEmbeddingFromSamples = async () => { throw new Error("worker_unavailable"); };
   await migration.migrate(f.database, f.store, { extractor: f.extractor });
   assert.equal(f.database.getSpeakerProfiles(true).length, 0);
   f.extractor.extractEmbeddingFromSamples = original;
+  f.database.db.prepare("UPDATE voice_analysis_sources SET next_at=0 WHERE state='error'").run();
   await migration.migrate(f.database, f.store, { extractor: f.extractor });
   assert.equal(enrollment.progress(f.database, f.person.id).usable, true);
   assert.equal(f.database.db.prepare("SELECT count(*) n FROM voice_embedding_migrations WHERE sample_id='a'").get().n, 1);

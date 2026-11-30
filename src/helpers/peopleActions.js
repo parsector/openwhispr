@@ -16,7 +16,7 @@ const history = require("./speakerGlobalHistory");
 const debugLogger = require("./debugLogger");
 
 // Bump this when the span, duration, overlap, echo, or availability rules change.
-const REVIEW_RULES_VERSION = 1;
+const REVIEW_RULES_VERSION = 2;
 
 const normalized = (value) =>
   String(value || "")
@@ -1489,7 +1489,7 @@ function reviewFingerprint(note, store, rulesVersion = REVIEW_RULES_VERSION) {
     .update(JSON.stringify([rulesVersion, note.note_type, note.transcript, audio]))
     .digest("hex");
 }
-function cachedReviewFacts(database, store, rulesVersion) {
+function cachedReviewFacts(database, store, rulesVersion, recheck = true) {
   const cached = new Map(
     database.db
       .prepare("SELECT note_id, transcript_hash, facts_json FROM review_row_cache")
@@ -1506,7 +1506,7 @@ function cachedReviewFacts(database, store, rulesVersion) {
       continue;
     }
     try {
-      computeReviewNote(database, store, note.id, rulesVersion);
+      if (recheck) computeReviewNote(database, store, note.id, rulesVersion);
       facts.set(
         note.id,
         JSON.parse(
@@ -1662,7 +1662,7 @@ function assembleReviewRows(database, selectedProfileId, includeAll, facts, stor
           : store
             ? reviewPersonReason(database.db, profileId, note, row, fact, counts, store) ||
               fact?.reason ||
-              null
+              (fact?.eligible ? null : "analysing")
             : null;
       result.push({
         noteId: note.id,
@@ -1709,7 +1709,7 @@ function reviewRowsPage(
   if (noteId != null && pending.includes(noteId)) {
     computeReviewNote(database, store, noteId, rulesVersion);
     recomputed = 1;
-    ({ facts, pending } = cachedReviewFacts(database, store, rulesVersion));
+    ({ facts, pending } = cachedReviewFacts(database, store, rulesVersion, false));
   }
   const rows = assembleReviewRows(database, selectedProfileId, includeAll, facts, store);
   debugLogger.debug(
@@ -1729,7 +1729,7 @@ function listReviewRows(database, selectedProfileId = null, store = null, includ
   // Refresh a pending batch together. Calling the paged API for every note
   // would recheck all previous notes each time, making a cold scan quadratic.
   for (const noteId of pending) computeReviewNote(database, store, noteId, REVIEW_RULES_VERSION);
-  if (pending.length) ({ facts } = cachedReviewFacts(database, store, REVIEW_RULES_VERSION));
+  if (pending.length) ({ facts } = cachedReviewFacts(database, store, REVIEW_RULES_VERSION, false));
   return assembleReviewRows(database, selectedProfileId, includeAll, facts, store);
 }
 

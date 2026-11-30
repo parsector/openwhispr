@@ -4626,6 +4626,7 @@ declare global {
           everCorrected: boolean;
         }>;
         reasons: {
+          [reason: string]: number;
           short: number;
           long: number;
           audio: number;

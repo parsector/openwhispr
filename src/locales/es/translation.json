@@ -6688,7 +6688,17 @@
       "ipc_failed": "No se pudo confirmar si se guardó la aprobación. Actualiza la lista antes de volver a intentarlo.",
       "unavailable": "El registro de voz no está disponible ahora. Vuelve a abrir el panel."
     },
+    "enrollmentAnalysing": "Analizando audio — {{ready}} listos, {{count}} pendientes",
     "enrollmentReasons": {
+      "analysing": "Audios pendientes de análisis: {{count}}",
+      "quiet": "Nivel de audio demasiado bajo: {{count}}",
+      "clipped": "Audio saturado: {{count}}",
+      "inconsistent": "La voz varía dentro del clip: {{count}}",
+      "echo_unknown": "Audio de comparación no disponible; no se pudo comprobar el eco: {{count}}",
+      "embedding_unavailable": "Análisis de voz no disponible; vuelve a abrir el panel para reintentar: {{count}}",
+      "analysis_unavailable": "Análisis de audio no disponible; vuelve a abrir el panel para reintentar: {{count}}",
+      "model_unavailable": "Modelo de hablante no disponible; restaura el modelo y vuelve a abrir el panel: {{count}}",
+      "key_unavailable": "Clave de audio no disponible; desbloquéala y vuelve a abrir el panel: {{count}}",
       "short": "Menos de 3 s: {{count}}",
       "long": "Más de 8 s: {{count}}",
       "audio": "Audio caducado, ausente o eliminado: {{count}}",

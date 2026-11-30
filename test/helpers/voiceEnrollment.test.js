@@ -1,3 +1,4 @@
+const { ready: readyEnrollment, configure: configureAnalysis } = require('../lib/preparedEnrollment');
 const { EMBEDDING_DIM } = require("../../src/constants/speakerDetection.json");
 const createTempDir = require("../lib/tempDir");
 const test = require('node:test');
@@ -24,6 +25,27 @@ test('all voice guard thresholds carry the same uncalibrated label', () => {
     ['uncalibrated', 'uncalibrated', 'uncalibrated', 'uncalibrated']);
 });
 
+test('B45 every offered span can be approved without a late acoustic refusal', async t => {
+  const f = fixture(t);
+  f.note('quiet');
+  const span = f.audio.span;
+  f.audio.span = (...args) => {
+    const audio = span(...args);
+    if (args[1] === 'mic')
+      for (let i = 44; i < audio.wav.length; i += 2) audio.wav.writeInt16LE(160, i);
+    return audio;
+  };
+  const candidates = (await readyEnrollment(enrollment.listCandidates, [f.db, f.audio, f.person.id]));
+  for (const candidate of candidates) {
+    const playback = enrollment.play(f.db, f.audio, candidate.id);
+    f.completeReview(candidate.id, playback.token);
+    const saved = await enrollment.decide(f.db, f.audio, f.extractor, candidate.id, 'approve', playback.token);
+    assert.equal(saved.success, true, `offered span refused at save: ${saved.error}`);
+  }
+  assert.equal(candidates.length, 0, 'quiet canonical PCM must be excluded before offering');
+  assert.equal(enrollment.candidateReport(f.db, f.audio, f.person.id).reasons.quiet, 1);
+});
+
 test('decision timing emits one structured debug line after renderer refresh', async t => {
   const logger = require('../../src/helpers/debugLogger');
   const original = logger.debug;
@@ -48,6 +70,30 @@ test('decision timing emits one structured debug line after renderer refresh', a
   assert.equal(lines[0].decode_count, 1);
 });
 
+test('review alone queues no candidate or historical analysis; opening enrolment prepares paged and bulk review', async t => {
+  const f = fixture(t);
+  const { noteId } = f.note('read-only-review');
+  const clips = require('../../src/helpers/voiceExemplarAudio');
+  const audio = f.audio.span(noteId, 'mic', 0.25, 3.75);
+  clips.save(f.db.db, { id: 'historical-review', profileId: f.person.id, noteId,
+    recordingId: f.recordingId(noteId), rowIds: ['old-row'], revision: 'old-policy',
+    track: 'mic', startSample: 6000, endSample: 90000, durationSeconds: 3.5 },
+    audio.wav, clips.seal(f.audio, audio.wav), Buffer.from(new Float32Array(192).fill(1).buffer));
+  const analysis = require('../../src/helpers/voiceEnrollmentAnalysis');
+  reviewRowsPage(f.db, f.person.id, f.audio, false, noteId);
+  const bulk = listReviewRows(f.db, f.person.id, f.audio);
+  assert.equal(bulk.length, 1);
+  assert.equal(bulk[0].eligibilityReason, 'analysing');
+  assert.equal(f.db.db.prepare('SELECT COUNT(*) n FROM voice_analysis_sources').get().n, 0);
+  await analysis.whenIdle();
+  assert.equal(f.db.db.prepare('SELECT COUNT(*) n FROM voice_analysis_sources').get().n, 0);
+  const candidates = await readyEnrollment(enrollment.listCandidates, [f.db, f.audio, f.person.id]);
+  assert.equal(candidates.length, 1);
+  assert.equal(listReviewRows(f.db, f.person.id, f.audio)[0].eligibilityReason, null);
+  assert.equal(reviewRowsPage(f.db, f.person.id, f.audio, false, noteId).rows[0].eligibilityReason, null);
+  assert.equal(f.db.db.prepare("SELECT COUNT(*) n FROM voice_analysis_sources WHERE sample_id='historical-review'").get().n, 1);
+});
+
 test('review eligibility matches enrolment after owner labels, and changes when audio expires', async t => {
   const f = fixture(t);
   // Begin with unlabelled rows: an ordinary transcript save cannot erase a
@@ -65,14 +111,9 @@ test('review eligibility matches enrolment after owner labels, and changes when 
   doc.rows[3].audioSpan.trackId = 'system';
   f.db.updateNote(noteId, { transcript: JSON.stringify(doc) });
   f.audio.spanAvailable = (_note, _track, start) => start !== 5 * 24000 + 6000;
-  const before = listReviewRows(f.db, null, f.audio);
-  const byId = new Map(before.map(row => [row.rowId, row.eligibilityReason]));
-  assert.deepEqual([...before.map(row => row.rowId)], ['review-4', 'review-3', 'review-2', 'review-1', 'review-0']);
-  assert.equal(byId.get('review-0'), null);
-  assert.equal(byId.get('review-1'), 'short');
-  assert.equal(byId.get('review-2'), 'overlap');
-  assert.equal(byId.get('review-3'), 'resolution');
-  assert.equal(byId.get('review-4'), null);
+  assert.deepEqual(listReviewRows(f.db, null, f.audio).map(row => row.eligibilityReason),
+    ['analysing', 'resolution', 'overlap', 'short', 'analysing']);
+  assert.equal(f.db.db.prepare('SELECT COUNT(*) n FROM voice_analysis_sources').get().n, 0);
   const { applySpeakerCorrection } = require('../../src/helpers/speakerCorrectionTransaction');
   for (const row of doc.rows) {
     assert.equal(applySpeakerCorrection(f.db, null, {
@@ -80,9 +121,17 @@ test('review eligibility matches enrolment after owner labels, and changes when 
       name: 'Alex', profileId: f.person.id,
     }).success, true);
   }
-  const offered = new Set(enrollment.listCandidates(f.db, f.audio, f.person.id).map(c => c.rowIds[0]));
+  const offered = new Set((await readyEnrollment(enrollment.listCandidates, [f.db, f.audio, f.person.id])).map(c => c.rowIds[0]));
+  const before = listReviewRows(f.db, f.person.id, f.audio);
+  const byId = new Map(before.map(row => [row.rowId, row.eligibilityReason]));
+  assert.deepEqual([...before.map(row => row.rowId)], ['review-4', 'review-3', 'review-2', 'review-1', 'review-0']);
+  assert.equal(byId.get('review-0'), null);
+  assert.equal(byId.get('review-1'), 'short');
+  assert.equal(byId.get('review-2'), 'overlap');
+  assert.equal(byId.get('review-3'), 'resolution');
+  assert.equal(byId.get('review-4'), null);
   for (const [rowId, reason] of byId) assert.equal(offered.has(rowId), reason === null, rowId);
-  for (const candidate of enrollment.listCandidates(f.db, f.audio, f.person.id)) {
+  for (const candidate of (await readyEnrollment(enrollment.listCandidates, [f.db, f.audio, f.person.id]))) {
     const playback = enrollment.play(f.db, f.audio, candidate.id);
     assert.equal(playback.state, 'available');
     f.completeReview(candidate.id, playback.token);
@@ -93,22 +142,23 @@ test('review eligibility matches enrolment after owner labels, and changes when 
   assert.equal(afterExpiry.get('review-0'), 'reviewed');
   assert.equal(afterExpiry.get('review-4'), 'reviewed');
   assert.equal(afterExpiry.get('review-3'), 'audio');
-  assert.equal(enrollment.listCandidates(f.db, f.audio, f.person.id).length, 0);
+  assert.equal((await readyEnrollment(enrollment.listCandidates, [f.db, f.audio, f.person.id])).length, 0);
 });
 
-test('review and enrolment use the whole shared span, echo guard, and sample cap', t => {
+test('review and enrolment use the whole shared span, echo guard, and sample cap', async t => {
   const f = fixture(t);
   const { noteId } = f.note('shared', 2);
   const doc = JSON.parse(f.db.getNote(noteId).transcript);
   doc.rows[1].audioSpan = { ...doc.rows[0].audioSpan };
   f.db.updateNote(noteId, { transcript: JSON.stringify(doc) });
+  await readyEnrollment(enrollment.listCandidates, [f.db, f.audio, f.person.id]);
   assert.deepEqual(listReviewRows(f.db, f.person.id, f.audio).map(row => row.eligibilityReason), [null, null]);
-  assert.deepEqual(enrollment.listCandidates(f.db, f.audio, f.person.id).map(c => c.rowIds[0]), ['shared-0', 'shared-1']);
+  assert.deepEqual((await readyEnrollment(enrollment.listCandidates, [f.db, f.audio, f.person.id])).map(c => c.rowIds[0]), ['shared-0', 'shared-1']);
 
   doc.rows[0].recordingId = 'different-recording';
   f.db.updateNote(noteId, { transcript: JSON.stringify(doc) });
   assert.deepEqual(listReviewRows(f.db, f.person.id, f.audio).map(row => row.eligibilityReason), [null, 'resolution']);
-  assert.deepEqual(enrollment.listCandidates(f.db, f.audio, f.person.id).map(c => c.rowIds[0]), ['shared-1']);
+  assert.deepEqual((await readyEnrollment(enrollment.listCandidates, [f.db, f.audio, f.person.id])).map(c => c.rowIds[0]), ['shared-1']);
   delete doc.rows[0].recordingId;
   f.db.updateNote(noteId, { transcript: JSON.stringify(doc) });
 
@@ -116,13 +166,16 @@ test('review and enrolment use the whole shared span, echo guard, and sample cap
     mic: { chunks: [{ startSample: 0, sampleCount: 5 * 24000 }] },
     system: { chunks: [{ startSample: 0, sampleCount: 5 * 24000 }] },
   } });
+  const sharedSpan = f.audio.span;
+  f.audio.span = (id, _track, ...args) => sharedSpan(id, 'mic', ...args);
+  await readyEnrollment(enrollment.listCandidates, [f.db, f.audio, f.person.id]);
   assert.deepEqual(listReviewRows(f.db, f.person.id, f.audio).map(row => row.eligibilityReason), ['overlap', 'overlap']);
-  assert.equal(enrollment.listCandidates(f.db, f.audio, f.person.id).length, 0);
+  assert.equal((await readyEnrollment(enrollment.listCandidates, [f.db, f.audio, f.person.id])).length, 0);
 
   f.audio.status = () => ({ state: 'complete', recordingId: f.recordingId(noteId) });
   f.seedCap(noteId);
   assert.deepEqual(listReviewRows(f.db, f.person.id, f.audio).map(row => row.eligibilityReason), ['limit', 'limit']);
-  assert.equal(enrollment.listCandidates(f.db, f.audio, f.person.id).length, 0);
+  assert.equal((await readyEnrollment(enrollment.listCandidates, [f.db, f.audio, f.person.id])).length, 0);
 });
 
 test('a retained legacy row without a persisted span is offered for review', async (t) => {
@@ -137,7 +190,7 @@ test('a retained legacy row without a persisted span is offered for review', asy
   f.db.updateNote(noteId, { transcript: JSON.stringify(doc) });
   f.audio.status = () => ({ state: 'complete', bytes: 100, startedAt, recordingId: noteId,
     tracks: { mic: { chunks: [{ startSample: 0, sampleCount: 24000 * 6 }] } } });
-  const report = enrollment.candidateReport(f.db, f.audio, f.person.id);
+  const report = (await readyEnrollment(enrollment.candidateReport, [f.db, f.audio, f.person.id]));
   assert.deepEqual(report.candidates.map(candidate => candidate.rowIds[0]), ['legacy-0']);
   assert.equal(report.reasons.audio, 0);
   const { playbackRange } = await import('../../src/utils/meetingAudioPlayback.ts');
@@ -153,16 +206,16 @@ test('a retained legacy row without a persisted span is offered for review', asy
   doc.rows[0].audioSpan = { recordingId: 'old-recording', trackId: 'mic',
     startSample: 24000, endSample: 24000 * 5 };
   f.db.updateNote(noteId, { transcript: JSON.stringify(doc) });
-  assert.equal(enrollment.listCandidates(f.db, f.audio, f.person.id).length, 1);
+  assert.equal((await readyEnrollment(enrollment.listCandidates, [f.db, f.audio, f.person.id])).length, 1);
 
   f.audio.status = () => ({ state: 'expired', bytes: 0 });
-  const expired = enrollment.candidateReport(f.db, f.audio, f.person.id);
+  const expired = (await readyEnrollment(enrollment.candidateReport, [f.db, f.audio, f.person.id]));
   assert.equal(expired.candidates.length, 0);
   assert.equal(expired.reasons.audio, 1);
 
   f.audio.status = () => ({ state: 'complete', bytes: 100, startedAt, recordingId: noteId,
     tracks: { mic: { chunks: [{ startSample: 24000 * 20, sampleCount: 24000 * 6 }] } } });
-  assert.equal(enrollment.candidateReport(f.db, f.audio, f.person.id).reasons.audio, 1);
+  assert.equal((await readyEnrollment(enrollment.candidateReport, [f.db, f.audio, f.person.id])).reasons.audio, 1);
 
   delete doc.rows[0].audioSpan;
   doc.rows[0].timestamp = 5;
@@ -170,19 +223,19 @@ test('a retained legacy row without a persisted span is offered for review', asy
   f.db.updateNote(noteId, { transcript: JSON.stringify(doc) });
   f.audio.status = () => ({ state: 'complete', bytes: 100, startedAt, recordingId: noteId,
     tracks: { mic: { chunks: [{ startSample: 0, sampleCount: 24000 * 6 }] } } });
-  assert.equal(enrollment.candidateReport(f.db, f.audio, f.person.id).reasons.resolution, 1);
+  assert.equal((await readyEnrollment(enrollment.candidateReport, [f.db, f.audio, f.person.id])).reasons.resolution, 1);
 
   doc.rows[0].timestamp = startedAt + 5_000;
   doc.rows[0].timebase = 'epoch';
   doc.rows[0].speechEnd = startedAt + 3_000;
   f.db.updateNote(noteId, { transcript: JSON.stringify(doc) });
-  const short = enrollment.candidateReport(f.db, f.audio, f.person.id);
+  const short = (await readyEnrollment(enrollment.candidateReport, [f.db, f.audio, f.person.id]));
   assert.equal(short.candidates.length, 0);
   assert.equal(short.reasons.short, 1);
 
   doc.rows[0].overlap = true;
   f.db.updateNote(noteId, { transcript: JSON.stringify(doc) });
-  const overlap = enrollment.candidateReport(f.db, f.audio, f.person.id);
+  const overlap = (await readyEnrollment(enrollment.candidateReport, [f.db, f.audio, f.person.id]));
   assert.equal(overlap.candidates.length, 0);
   assert.equal(overlap.reasons.overlap, 1);
 });
@@ -216,6 +269,10 @@ function fixture(t) {
     wav.copy(spanWav, 0, 0, 44);
     for (let offset = 44; offset < spanWav.length; offset += wav.length - 44)
       wav.copy(spanWav, offset, 44);
+    // Distinct fixture recordings contain distinct PCM; a changed fake voice
+    // must not masquerade as the very same cached audio.
+    for (let i = 44; i < spanWav.length; i += 2)
+      spanWav.writeInt16LE((_track === 'system' ? Math.round(9000 * Math.sin((i - 44) / 2 / 37)) : spanWav.readInt16LE(i)) + Number(_id), i);
     spanWav.writeUInt32LE(spanWav.length - 8, 4);
     spanWav.writeUInt32LE(spanWav.length - 44, 40);
     return { state: 'available', wav: spanWav, partial: false };
@@ -225,6 +282,13 @@ function fixture(t) {
     status: 'complete', recordingId: recordingIds.get(id), tracks: { mic: { chunks: [{ file: 'retained.opus' }] } } });
   const vector = (x, y = 0) => Float32Array.from({ length: EMBEDDING_DIM }, (_, i) => i === 0 ? x : i === 1 ? y : 0);
   const extractor = { extractEmbeddingFromSamples: async () => vector(1) };
+  configureAnalysis(db, audio, extractor);
+  // Mock stores have no files to stat. Bind their exact returned PCM so tests
+  // can replace audio without changing transcript metadata.
+  audio.audioRevision = id => require('node:crypto').createHash('sha256')
+    .update(JSON.stringify(audio.status(id)))
+    .update(audio.span(id, 'mic', .25, 3.75).wav || Buffer.alloc(0))
+    .update(audio.span(id, 'system', .25, 3.75).wav || Buffer.alloc(0)).digest('hex');
   const note = (suffix, count = 1, { labelled = true } = {}) => {
     const saved = db.saveNote(`Meeting ${suffix}`, '', 'meeting');
     const noteId = (saved.note || saved).id;
@@ -257,13 +321,13 @@ function fixture(t) {
   return { db, person, audio, extractor, vector, note, completeReview, seedCap, recordingId: id => recordingIds.get(id) };
 }
 
-test('focused candidate rechecks current evidence and falls back after a revision change', t => {
+test('focused candidate rechecks current evidence and falls back after a revision change', async t => {
   const f = fixture(t);
   const { noteId } = f.note('focused');
   const original = require('../../src/helpers/meetingAudioSpan.mjs').resolveMeetingAudioSpan;
   let resolved = 0;
   f.audio.resolveMeetingAudioSpan = (...args) => { resolved++; return original(...args); };
-  const [candidate] = enrollment.listCandidates(f.db, f.audio, f.person.id);
+  const [candidate] = (await readyEnrollment(enrollment.listCandidates, [f.db, f.audio, f.person.id]));
   assert.ok(resolved > 0);
   resolved = 0;
   assert.deepEqual(enrollment.play(f.db, f.audio, candidate.id).candidate, candidate);
@@ -275,39 +339,38 @@ test('focused candidate rechecks current evidence and falls back after a revisio
   assert.ok(resolved > 0, 'revision mismatch must use the authoritative scan');
 });
 
-test('enrolment facts are recomputed for every listing, edits, audio loss, expiry and rules changes', t => {
+test('enrolment facts are recomputed for every listing, edits, audio loss, expiry and rules changes', async t => {
   const f = fixture(t);
   const { noteId } = f.note('cached');
   const original = require('../../src/helpers/meetingAudioSpan.mjs').resolveMeetingAudioSpan;
   let resolved = 0;
   f.audio.resolveMeetingAudioSpan = (...args) => { resolved++; return original(...args); };
-  const cold = enrollment.candidateReport(f.db, f.audio, f.person.id);
+  const cold = (await readyEnrollment(enrollment.candidateReport, [f.db, f.audio, f.person.id]));
   assert.ok(resolved > 0);
   resolved = 0;
-  assert.deepEqual(enrollment.candidateReport(f.db, f.audio, f.person.id), cold);
+  assert.deepEqual((await readyEnrollment(enrollment.candidateReport, [f.db, f.audio, f.person.id])), cold);
   assert.ok(resolved > 0, 'eligibility must be recomputed from current evidence');
   const doc = JSON.parse(f.db.getNote(noteId).transcript);
   doc.rows[0].text = 'edited';
   f.db.updateNote(noteId, { transcript: JSON.stringify(doc) });
-  enrollment.candidateReport(f.db, f.audio, f.person.id);
+  (await readyEnrollment(enrollment.candidateReport, [f.db, f.audio, f.person.id]));
   assert.ok(resolved > 0);
   resolved = 0;
   f.audio.status = () => ({ state: 'deleted', bytes: 0 });
-  assert.equal(enrollment.candidateReport(f.db, f.audio, f.person.id).reasons.audio, 1);
+  assert.equal((await readyEnrollment(enrollment.candidateReport, [f.db, f.audio, f.person.id])).reasons.audio, 1);
   f.audio.status = () => ({ state: 'expired', bytes: 0 });
-  assert.equal(enrollment.candidateReport(f.db, f.audio, f.person.id).reasons.audio, 1);
+  assert.equal((await readyEnrollment(enrollment.candidateReport, [f.db, f.audio, f.person.id])).reasons.audio, 1);
   f.audio.status = () => ({ state: 'complete', recordingId: f.recordingId(noteId) });
-  enrollment.candidateReport(f.db, f.audio, f.person.id);
+  (await readyEnrollment(enrollment.candidateReport, [f.db, f.audio, f.person.id]));
   f.audio.spanAvailable = () => false;
-  assert.equal(enrollment.candidateReport(f.db, f.audio, f.person.id).reasons.audio, 1);
+  assert.equal((await readyEnrollment(enrollment.candidateReport, [f.db, f.audio, f.person.id])).reasons.audio, 1);
   f.audio.spanAvailable = () => true;
   resolved = 0;
-  enrollment.candidateReport(f.db, f.audio, f.person.id,
-    enrollment.ENROLLMENT_RULES_VERSION + 1);
+  (await readyEnrollment(enrollment.candidateReport, [f.db, f.audio, f.person.id, enrollment.ENROLLMENT_RULES_VERSION + 1]));
   assert.ok(resolved > 0);
 });
 
-test('changed echo evidence with unchanged recording status invalidates an earlier eligible answer', t => {
+test('changed echo evidence with unchanged recording status invalidates an earlier eligible answer', async t => {
   const f = fixture(t);
   const { noteId } = f.note('echo-change');
   const span = f.audio.span;
@@ -317,25 +380,25 @@ test('changed echo evidence with unchanged recording status invalidates an earli
     system: { chunks: [{ startSample: 0, sampleCount: 24000 * 5 }] },
   } });
   f.audio.span = (id, track, from, to) => {
-    const result = span(id, track, from, to);
+    const result = span(id, track === 'system' && echo ? 'mic' : track, from, to);
     if (track === 'system' && !echo) result.wav.fill(0, 44);
     return result;
   };
-  assert.equal(enrollment.listCandidates(f.db, f.audio, f.person.id).length, 1);
+  assert.equal((await readyEnrollment(enrollment.listCandidates, [f.db, f.audio, f.person.id])).length, 1);
   echo = true;
-  const report = enrollment.candidateReport(f.db, f.audio, f.person.id);
+  const report = (await readyEnrollment(enrollment.candidateReport, [f.db, f.audio, f.person.id]));
   assert.equal(report.candidates.length, 0);
   assert.equal(report.reasons.overlap, 1);
 });
 
-test('unusable legacy approvals do not consume the current enrollment cap or hide fresh review offers', t => {
+test('unusable legacy approvals do not consume the current enrollment cap or hide fresh review offers', async t => {
   const f = fixture(t);
   const { noteId } = f.note('reenroll');
   const insert = f.db.db.prepare(`INSERT INTO voice_exemplars
     (id, profile_id, note_id, track, start_sample, end_sample, embedding, approved_at)
     VALUES (?, ?, ?, 'mic', 0, 96000, ?, CURRENT_TIMESTAMP)`);
   for (let i = 0; i < 20; i++) insert.run(`legacy-${i}`, f.person.id, noteId, Buffer.alloc(2048, 1));
-  assert.equal(enrollment.listCandidates(f.db, f.audio, f.person.id).length, 1);
+  assert.equal((await readyEnrollment(enrollment.listCandidates, [f.db, f.audio, f.person.id])).length, 1);
   assert.equal(enrollment.progress(f.db, f.person.id).cleanSpans, 0);
   assert.equal(f.db.getSpeakerProfiles(true).length, 0);
 });
@@ -346,7 +409,7 @@ test('listing, repeated play, complete and approve recheck current spans', async
   const original = require('../../src/helpers/meetingAudioSpan.mjs').resolveMeetingAudioSpan;
   let resolved = 0;
   f.audio.resolveMeetingAudioSpan = (...args) => { resolved++; return original(...args); };
-  const [candidate] = enrollment.listCandidates(f.db, f.audio, f.person.id);
+  const [candidate] = (await readyEnrollment(enrollment.listCandidates, [f.db, f.audio, f.person.id]));
   const listingResolutions = resolved;
   assert.ok(listingResolutions > 0);
   const first = enrollment.play(f.db, f.audio, candidate.id);
@@ -391,13 +454,14 @@ test('voice query indexes exist on a fresh database and return after a version 3
       .get(name));
 });
 
-test('review cache recomputes only edited notes and keeps the person cap live', t => {
+test('review cache recomputes only edited notes and keeps the person cap live', async t => {
   const f = fixture(t);
   const one = f.note('one', 2).noteId;
   const two = f.note('two', 2).noteId;
   const original = require('../../src/helpers/meetingAudioSpan.mjs').resolveMeetingAudioSpan;
   let resolved = 0;
   f.audio.resolveMeetingAudioSpan = (...args) => { resolved++; return original(...args); };
+  await readyEnrollment(enrollment.listCandidates, [f.db, f.audio, f.person.id]);
   const cold = listReviewRows(f.db, f.person.id, f.audio);
   assert.ok(resolved >= 4);
   resolved = 0;
@@ -419,10 +483,11 @@ test('review cache recomputes only edited notes and keeps the person cap live', 
   assert.equal(f.db.db.prepare('SELECT COUNT(*) n FROM review_row_cache WHERE note_id = ?').get(one).n, 0);
 });
 
-test('review cache invalidates for removed and expired audio and a rules-version bump', t => {
+test('review cache invalidates for removed and expired audio and a rules-version bump', async t => {
   const f = fixture(t);
   const one = f.note('one').noteId;
   const two = f.note('two').noteId;
+  await readyEnrollment(enrollment.listCandidates, [f.db, f.audio, f.person.id]);
   listReviewRows(f.db, f.person.id, f.audio);
   f.audio.status = noteId => ({ state: noteId === one ? 'deleted' : 'complete', recordingId: f.recordingId(noteId) });
   assert.deepEqual(reviewRowsPage(f.db, f.person.id, f.audio).pending, [one]);
@@ -435,7 +500,7 @@ test('review cache invalidates for removed and expired audio and a rules-version
     [one, two]);
 });
 
-test('twenty-recording review benchmark preserves ordering and grouped reasons on a warm open', t => {
+test('twenty-recording review benchmark preserves ordering and grouped reasons on a warm open', async t => {
   const f = fixture(t);
   for (let index = 0; index < 20; index++) {
     const { noteId } = f.note(`note-${String(index).padStart(2, '0')}`);
@@ -443,6 +508,7 @@ test('twenty-recording review benchmark preserves ordering and grouped reasons o
     doc.rows[0].uncertainty = { reason: index % 2 ? 'close_match' : 'overlapping_speech' };
     f.db.updateNote(noteId, { transcript: JSON.stringify(doc) });
   }
+  await readyEnrollment(enrollment.listCandidates, [f.db, f.audio, f.person.id]);
   const original = require('../../src/helpers/meetingAudioSpan.mjs').resolveMeetingAudioSpan;
   let resolved = 0;
   f.audio.resolveMeetingAudioSpan = (...args) => { resolved++; return original(...args); };
@@ -470,7 +536,7 @@ test('fresh identity stays unenrolled; approval needs playback; rejection is dur
   const { noteId } = f.note('one');
   assert.equal(f.db.getSpeakerProfiles(true).length, 0);
   assert.equal(f.db.db.prepare('SELECT COUNT(*) n FROM voice_exemplars').get().n, 0);
-  const [candidate] = enrollment.listCandidates(f.db, f.audio, f.person.id);
+  const [candidate] = (await readyEnrollment(enrollment.listCandidates, [f.db, f.audio, f.person.id]));
   assert.equal(candidate.noteId, noteId);
   assert.equal(candidate.track, 'mic');
   assert.deepEqual(candidate.rowIds, ['one-0']);
@@ -479,22 +545,22 @@ test('fresh identity stays unenrolled; approval needs playback; rejection is dur
   assert.equal(played.state, 'available');
   f.completeReview(candidate.id, played.token);
   assert.equal((await enrollment.decide(f.db, f.audio, f.extractor, candidate.id, 'reject', played.token)).success, true);
-  assert.equal(enrollment.listCandidates(f.db, f.audio, f.person.id).length, 0);
+  assert.equal((await readyEnrollment(enrollment.listCandidates, [f.db, f.audio, f.person.id])).length, 0);
 });
 
-test('a rejected exact span from before shared resolution is not offered again', (t) => {
+test('a rejected exact span from before shared resolution is not offered again', async (t) => {
   const f = fixture(t);
   const { noteId } = f.note('previously-rejected');
   f.db.db.prepare(`INSERT INTO voice_enrollment_candidates
     (id, profile_id, note_id, track, start_sample, end_sample)
     VALUES (?, ?, ?, ?, ?, ?)`)
     .run('old-rejection', f.person.id, noteId, 'mic', 6000, 90000);
-  const report = enrollment.candidateReport(f.db, f.audio, f.person.id);
+  const report = (await readyEnrollment(enrollment.candidateReport, [f.db, f.audio, f.person.id]));
   assert.equal(report.candidates.length, 0);
   assert.equal(report.reasons.reviewed, 1);
 });
 
-test("a row corrected to this person is offered, while Unknown and another person are not", (t) => {
+test("a row corrected to this person is offered, while Unknown and another person are not", async (t) => {
   const f = fixture(t);
   const { noteId } = f.note("first-name", 3);
   const doc = JSON.parse(f.db.getNote(noteId).transcript);
@@ -543,7 +609,7 @@ test("a row corrected to this person is offered, while Unknown and another perso
   );
   assert.equal(f.db.setSpeakerMapping(noteId, "speaker_0", f.person.id, "Alex").success, true);
   assert.deepEqual(
-    enrollment.listCandidates(f.db, f.audio, f.person.id).map((c) => c.rowIds[0]),
+    (await readyEnrollment(enrollment.listCandidates, [f.db, f.audio, f.person.id])).map((c) => c.rowIds[0]),
     ["first-name-0"]
   );
   assert.equal(
@@ -559,13 +625,13 @@ test("a row corrected to this person is offered, while Unknown and another perso
     true
   );
   assert.deepEqual(
-    enrollment.listCandidates(f.db, f.audio, f.person.id).map((c) => c.rowIds[0]),
+    (await readyEnrollment(enrollment.listCandidates, [f.db, f.audio, f.person.id])).map((c) => c.rowIds[0]),
     ["first-name-0"]
   );
   assert.equal(f.db.db.prepare("SELECT COUNT(*) n FROM voice_exemplars").get().n, 0);
 });
 
-test("empty enrolment reports short, expired, and two-person rows separately", (t) => {
+test("empty enrolment reports short, expired, and two-person rows separately", async (t) => {
   const f = fixture(t);
   const short = f.note("short", 3);
   const expired = f.note("expired", 2);
@@ -590,7 +656,7 @@ test("empty enrolment reports short, expired, and two-person rows separately", (
   }
   f.audio.status = (id) =>
     id === expired.noteId ? { state: "expired", bytes: 0 } : { state: "complete", recordingId: f.recordingId(id) };
-  const report = enrollment.candidateReport(f.db, f.audio, f.person.id);
+  const report = (await readyEnrollment(enrollment.candidateReport, [f.db, f.audio, f.person.id]));
   assert.deepEqual(report.candidates, []);
   assert.deepEqual(report.reasons, {
     short: 3,
@@ -601,6 +667,8 @@ test("empty enrolment reports short, expired, and two-person rows separately", (
     reviewed: 0,
     limit: 0,
     resolution: 0,
+    analysing: 0, quiet: 0, clipped: 0, inconsistent: 0, echo_unknown: 0,
+    embedding_unavailable: 0, analysis_unavailable: 0, key_unavailable: 0, model_unavailable: 0,
   });
 });
 
@@ -609,7 +677,7 @@ test('approval requires server-observed playback completion for the same candida
   const { noteId } = f.note('playback');
   let clock = 1_700_000_000_000;
   f.audio.now = () => clock;
-  const [candidate] = enrollment.listCandidates(f.db, f.audio, f.person.id);
+  const [candidate] = (await readyEnrollment(enrollment.listCandidates, [f.db, f.audio, f.person.id]));
   const { token } = enrollment.play(f.db, f.audio, candidate.id);
   assert.deepEqual(await enrollment.decide(f.db, f.audio, f.extractor, candidate.id, 'approve', token),
     { success: false, error: 'playback_required' });
@@ -626,7 +694,7 @@ test('approval requires server-observed playback completion for the same candida
 test("a rolled-back approval reports its statement and permits retry with the completed listen", async (t) => {
   const f = fixture(t);
   f.note("retry");
-  const [candidate] = enrollment.listCandidates(f.db, f.audio, f.person.id);
+  const [candidate] = (await readyEnrollment(enrollment.listCandidates, [f.db, f.audio, f.person.id]));
   const { token } = enrollment.play(f.db, f.audio, candidate.id);
   f.completeReview(candidate.id, token);
   f.db.db.exec(`CREATE TRIGGER deny_enrollment BEFORE INSERT ON voice_exemplars
@@ -670,7 +738,7 @@ test("a rolled-back approval reports its statement and permits retry with the co
 test("a second Play replaces the completed listening proof", async (t) => {
   const f = fixture(t);
   f.note("replacement");
-  const [candidate] = enrollment.listCandidates(f.db, f.audio, f.person.id);
+  const [candidate] = (await readyEnrollment(enrollment.listCandidates, [f.db, f.audio, f.person.id]));
   const first = enrollment.play(f.db, f.audio, candidate.id);
   f.completeReview(candidate.id, first.token);
   const second = enrollment.play(f.db, f.audio, candidate.id);
@@ -692,7 +760,7 @@ test("an expired proof refuses approval and exposes its deadline to the listener
   f.note("expiry");
   let now = 1000;
   f.audio.now = () => now;
-  const [candidate] = enrollment.listCandidates(f.db, f.audio, f.person.id);
+  const [candidate] = (await readyEnrollment(enrollment.listCandidates, [f.db, f.audio, f.person.id]));
   const playback = enrollment.play(f.db, f.audio, candidate.id);
   assert.equal(playback.expiresAt, 601000);
   now += 5000;
@@ -710,7 +778,7 @@ test("an expired proof refuses approval and exposes its deadline to the listener
 test("a candidate already saved is reported as approved", async (t) => {
   const f = fixture(t);
   f.note("prior");
-  const [candidate] = enrollment.listCandidates(f.db, f.audio, f.person.id);
+  const [candidate] = (await readyEnrollment(enrollment.listCandidates, [f.db, f.audio, f.person.id]));
   const { token } = enrollment.play(f.db, f.audio, candidate.id);
   f.completeReview(candidate.id, token);
   f.db.db
@@ -739,7 +807,7 @@ test("a candidate already saved is reported as approved", async (t) => {
 test("a changed meeting is distinguished from an ordinary changed candidate", async (t) => {
   const f = fixture(t);
   f.note("deleted");
-  const [candidate] = enrollment.listCandidates(f.db, f.audio, f.person.id);
+  const [candidate] = (await readyEnrollment(enrollment.listCandidates, [f.db, f.audio, f.person.id]));
   const { token } = enrollment.play(f.db, f.audio, candidate.id);
   f.completeReview(candidate.id, token);
   f.db.db
@@ -754,7 +822,7 @@ test("a changed meeting is distinguished from an ordinary changed candidate", as
 test("a busy database refuses save without consuming completed playback", async (t) => {
   const f = fixture(t);
   f.note("busy");
-  const [candidate] = enrollment.listCandidates(f.db, f.audio, f.person.id);
+  const [candidate] = (await readyEnrollment(enrollment.listCandidates, [f.db, f.audio, f.person.id]));
   const { token } = enrollment.play(f.db, f.audio, candidate.id);
   f.completeReview(candidate.id, token);
   const Sqlite = require("better-sqlite3");
@@ -784,7 +852,7 @@ test("a busy database refuses save without consuming completed playback", async 
 test("a schema constraint refuses save without consuming completed playback", async (t) => {
   const f = fixture(t);
   f.note("constraint", 2);
-  const [first, second] = enrollment.listCandidates(f.db, f.audio, f.person.id);
+  const [first, second] = (await readyEnrollment(enrollment.listCandidates, [f.db, f.audio, f.person.id]));
   const firstPlay = enrollment.play(f.db, f.audio, first.id);
   f.completeReview(first.id, firstPlay.token);
   assert.equal(
@@ -810,7 +878,7 @@ test("a schema constraint refuses save without consuming completed playback", as
 test("a span whose recording changed reports the mismatch", async (t) => {
   const f = fixture(t);
   const { noteId } = f.note("mismatch");
-  const [candidate] = enrollment.listCandidates(f.db, f.audio, f.person.id);
+  const [candidate] = (await readyEnrollment(enrollment.listCandidates, [f.db, f.audio, f.person.id]));
   const { token } = enrollment.play(f.db, f.audio, candidate.id);
   f.completeReview(candidate.id, token);
   const doc = JSON.parse(f.db.getNote(noteId).transcript);
@@ -825,7 +893,7 @@ test("a span whose recording changed reports the mismatch", async (t) => {
 test("echo from the other track refuses approval", async (t) => {
   const f = fixture(t);
   const { noteId } = f.note("echo");
-  const [candidate] = enrollment.listCandidates(f.db, f.audio, f.person.id);
+  const [candidate] = (await readyEnrollment(enrollment.listCandidates, [f.db, f.audio, f.person.id]));
   const { token, wav } = enrollment.play(f.db, f.audio, candidate.id);
   f.completeReview(candidate.id, token);
   // The other track's span only becomes readable after the eligibility recheck,
@@ -849,7 +917,7 @@ test("echo from the other track refuses approval", async (t) => {
   };
   assert.deepEqual(
     await enrollment.decide(f.db, f.audio, f.extractor, candidate.id, "approve", token),
-    { success: false, error: "echo_audio" }
+    { success: false, error: "candidate_unavailable" }
   );
 });
 
@@ -858,7 +926,7 @@ test('elapsed time and a forged completion cannot replace audible playback in th
   f.note('audible');
   let clock = 1000;
   const store = { ...f.audio, now: () => clock };
-  const [candidate] = enrollment.listCandidates(f.db, store, f.person.id);
+  const [candidate] = (await readyEnrollment(enrollment.listCandidates, [f.db, store, f.person.id]));
   const sender = new EventEmitter();
   let audible = false;
   sender.isCurrentlyAudible = () => audible;
@@ -893,7 +961,7 @@ test('three approved corrected spans across two recordings graduate without nami
       scope: 'row', rowIds, name: 'Alex', profileId: f.person.id }).success, true);
   }
   const transcriptsBeforeApproval = f.db.db.prepare("SELECT id, transcript FROM notes WHERE title IN ('Meeting one', 'Meeting two') ORDER BY id").all();
-  const candidates = enrollment.listCandidates(f.db, f.audio, f.person.id);
+  const candidates = (await readyEnrollment(enrollment.listCandidates, [f.db, f.audio, f.person.id]));
   assert.equal(candidates.length, 3);
   assert.ok(candidates.every(candidate => candidate.everCorrected));
   for (const candidate of candidates) {
@@ -929,7 +997,7 @@ test('three legacy spans across two labelled meetings graduate only after each f
   }
   f.audio.status = (noteId) => ({ state: 'complete', bytes: 100, recordingId: noteId,
     startedAt, tracks: { mic: { chunks: [{ startSample: 0, sampleCount: 24000 * 15 }] } } });
-  const candidates = enrollment.listCandidates(f.db, f.audio, f.person.id);
+  const candidates = (await readyEnrollment(enrollment.listCandidates, [f.db, f.audio, f.person.id]));
   assert.equal(candidates.length, 3, 'synthetic two-meeting fixture offers three rows');
   assert.equal(enrollment.progress(f.db, f.person.id).usable, false);
   for (const candidate of candidates) {
@@ -942,13 +1010,13 @@ test('three legacy spans across two labelled meetings graduate only after each f
       'approve', playback.token)).success, true);
   }
   assert.equal(enrollment.progress(f.db, f.person.id).usable, true);
-  assert.equal(enrollment.candidateReport(f.db, f.audio, f.person.id).reasons.reviewed, 3);
+  assert.equal((await readyEnrollment(enrollment.candidateReport, [f.db, f.audio, f.person.id])).reasons.reviewed, 3);
 });
 
 test('cloud label adoption demotes a profile backed by changed rows', async t => {
   const f = fixture(t);
   f.note('adopt-one', 2); f.note('adopt-two');
-  for (const candidate of enrollment.listCandidates(f.db, f.audio, f.person.id)) {
+  for (const candidate of (await readyEnrollment(enrollment.listCandidates, [f.db, f.audio, f.person.id]))) {
     const { token } = enrollment.play(f.db, f.audio, candidate.id);
     f.completeReview(candidate.id, token);
     assert.equal((await enrollment.decide(f.db, f.audio, f.extractor, candidate.id, 'approve', token)).success, true);
@@ -966,7 +1034,7 @@ test('cloud label adoption demotes a profile backed by changed rows', async t =>
 test('a direct transcript attribution change invalidates contributing evidence', async t => {
   const f = fixture(t);
   f.note('direct-one', 2); f.note('direct-two');
-  for (const candidate of enrollment.listCandidates(f.db, f.audio, f.person.id)) {
+  for (const candidate of (await readyEnrollment(enrollment.listCandidates, [f.db, f.audio, f.person.id]))) {
     const { token } = enrollment.play(f.db, f.audio, candidate.id);
     f.completeReview(candidate.id, token);
     assert.equal((await enrollment.decide(f.db, f.audio, f.extractor, candidate.id, 'approve', token)).success, true);
@@ -987,7 +1055,7 @@ test('changing a contributing speaker mapping demotes the old identity', async t
     f.db.updateNote(noteId, { transcript: JSON.stringify(doc) });
     assert.equal(f.db.setSpeakerMapping(noteId, 'speaker_0', f.person.id, 'Alex').success, true);
   }
-  for (const candidate of enrollment.listCandidates(f.db, f.audio, f.person.id)) {
+  for (const candidate of (await readyEnrollment(enrollment.listCandidates, [f.db, f.audio, f.person.id]))) {
     const { token } = enrollment.play(f.db, f.audio, candidate.id);
     f.completeReview(candidate.id, token);
     assert.equal((await enrollment.decide(f.db, f.audio, f.extractor, candidate.id, 'approve', token)).success, true);
@@ -1001,7 +1069,7 @@ test('changing a contributing speaker mapping demotes the old identity', async t
 test('two spans in one meeting stay provisional; an odd approved vector is surfaced', async t => {
   const f = fixture(t);
   f.note('one', 2);
-  for (const candidate of enrollment.listCandidates(f.db, f.audio, f.person.id)) {
+  for (const candidate of (await readyEnrollment(enrollment.listCandidates, [f.db, f.audio, f.person.id]))) {
     const { token } = enrollment.play(f.db, f.audio, candidate.id);
     f.completeReview(candidate.id, token);
     await enrollment.decide(f.db, f.audio, f.extractor, candidate.id, 'approve', token);
@@ -1010,7 +1078,7 @@ test('two spans in one meeting stay provisional; an odd approved vector is surfa
   assert.equal(enrollment.progress(f.db, f.person.id).meetings, 1);
   f.note('two');
   f.extractor.extractEmbeddingFromSamples = async () => f.vector(0, 1);
-  const [candidate] = enrollment.listCandidates(f.db, f.audio, f.person.id);
+  const [candidate] = (await readyEnrollment(enrollment.listCandidates, [f.db, f.audio, f.person.id]));
   const { token } = enrollment.play(f.db, f.audio, candidate.id);
   f.completeReview(candidate.id, token);
   await enrollment.decide(f.db, f.audio, f.extractor, candidate.id, 'approve', token);
@@ -1030,23 +1098,23 @@ test('overlapping rows cannot count the same audio twice', async t => {
   doc.rows[1].audioSpan.startSample = 24000;
   doc.rows[1].audioSpan.endSample = 24000 * 5;
   f.db.updateNote(noteId, { transcript: JSON.stringify(doc) });
-  const [candidate] = enrollment.listCandidates(f.db, f.audio, f.person.id);
+  const [candidate] = (await readyEnrollment(enrollment.listCandidates, [f.db, f.audio, f.person.id]));
   assert.ok(candidate);
-  assert.equal(enrollment.candidateReport(f.db, f.audio, f.person.id).reasons.short, 1);
+  assert.equal((await readyEnrollment(enrollment.candidateReport, [f.db, f.audio, f.person.id])).reasons.short, 1);
   const { token } = enrollment.play(f.db, f.audio, candidate.id);
   f.completeReview(candidate.id, token);
   const decision = await enrollment.decide(f.db, f.audio, f.extractor,
     candidate.id, 'approve', token);
   assert.equal(decision.success, true);
   assert.equal(decision.offers.candidates.length, 0);
-  assert.equal(enrollment.listCandidates(f.db, f.audio, f.person.id).length, 0);
+  assert.equal((await readyEnrollment(enrollment.listCandidates, [f.db, f.audio, f.person.id])).length, 0);
   assert.equal(enrollment.play(f.db, f.audio, candidate.id).state, 'available');
 });
 
 test('reset and clear voice data remove approved samples; deleted audio cannot leave an offer', async t => {
   const f = fixture(t);
   f.note('one');
-  const [candidate] = enrollment.listCandidates(f.db, f.audio, f.person.id);
+  const [candidate] = (await readyEnrollment(enrollment.listCandidates, [f.db, f.audio, f.person.id]));
   assert.equal(f.db.db.prepare('SELECT COUNT(*) n FROM voice_enrollment_fact_cache').get().n, 1);
   const { token } = enrollment.play(f.db, f.audio, candidate.id);
   f.completeReview(candidate.id, token);
@@ -1056,7 +1124,7 @@ test('reset and clear voice data remove approved samples; deleted audio cannot l
   assert.equal(f.db.db.prepare('SELECT COUNT(*) n FROM voice_enrollment_fact_cache').get().n, 0);
   assert.equal(f.db.db.prepare('SELECT COUNT(*) n FROM voice_exemplars').get().n, 0);
   f.audio.status = () => ({ state: 'deleted', bytes: 0 });
-  assert.equal(enrollment.listCandidates(f.db, f.audio, f.person.id).length, 0);
+  assert.equal((await readyEnrollment(enrollment.listCandidates, [f.db, f.audio, f.person.id])).length, 0);
   assert.equal(people.clearVoiceData(f.db, people.previewClearVoiceData(f.db)).success, true);
   assert.equal(f.db.db.prepare('SELECT COUNT(*) n FROM voice_enrollment_fact_cache').get().n, 0);
   assert.equal(f.db.db.prepare('SELECT COUNT(*) n FROM voice_exemplars').get().n, 0);
@@ -1065,13 +1133,13 @@ test('reset and clear voice data remove approved samples; deleted audio cannot l
 test('enrolment decisions undo in the same ordered action history', async t => {
   const f = fixture(t);
   f.note('one');
-  const [candidate] = enrollment.listCandidates(f.db, f.audio, f.person.id);
+  const [candidate] = (await readyEnrollment(enrollment.listCandidates, [f.db, f.audio, f.person.id]));
   const { token } = enrollment.play(f.db, f.audio, candidate.id);
   f.completeReview(candidate.id, token);
   const action = await enrollment.decide(f.db, f.audio, f.extractor, candidate.id, 'reject', token);
   assert.equal(require('../../src/helpers/peopleActions').listPeopleActions(f.db)[0].id, action.id);
   assert.equal(enrollment.undo(f.db, action.id).success, true);
-  assert.equal(enrollment.listCandidates(f.db, f.audio, f.person.id).length, 1);
+  assert.equal((await readyEnrollment(enrollment.listCandidates, [f.db, f.audio, f.person.id])).length, 1);
 });
 
 test('deleting recording audio preserves approved audio and vectors and blocks recording-owned undo', async t => {
@@ -1086,11 +1154,14 @@ test('deleting recording audio preserves approved audio and vectors and blocks r
   const startedAt = Date.now();
   store.begin(noteId, startedAt);
   store.append(noteId, 'mic', pcm, startedAt);
+  const comparison = Buffer.alloc(pcm.length);
+  for (let i = 0; i < RATE * 4; i++) comparison.writeInt16LE(Math.round(9000 * Math.sin(i / 37)), i * 2);
+  store.append(noteId, 'system', comparison, startedAt);
   store.finish(noteId);
   const transcript = JSON.parse(f.db.getNote(noteId).transcript);
   transcript.rows[0].audioSpan.recordingId = store.status(noteId).recordingId;
   f.db.updateNote(noteId, { transcript: JSON.stringify(transcript) });
-  const [candidate] = enrollment.listCandidates(f.db, store, f.person.id);
+  const [candidate] = (await readyEnrollment(enrollment.listCandidates, [f.db, store, f.person.id]));
   assert.ok(candidate);
   const playback = enrollment.play(f.db, store, candidate.id);
   assert.equal(playback.state, 'available', JSON.stringify({ state: playback.state, status: store.status(noteId) }));
@@ -1107,11 +1178,11 @@ test('deleting recording audio preserves approved audio and vectors and blocks r
   assert.equal(f.db.db.prepare('SELECT COUNT(*) n FROM voice_exemplars').get().n, 0);
   assert.equal(f.db.db.prepare('SELECT length(embedding) n FROM speaker_profiles WHERE id = ?').get(f.person.id).n, (EMBEDDING_DIM * 4));
   assert.deepEqual(enrollment.play(f.db, store, candidate.id).wav, wav);
-  assert.equal(enrollment.listCandidates(f.db, store, f.person.id).length, 0);
+  assert.equal((await readyEnrollment(enrollment.listCandidates, [f.db, store, f.person.id])).length, 0);
   assert.equal(enrollment.undo(f.db, decision.id).success, false);
 });
 
-test('retention expiry makes a persisted review fact stale before the audio sweep', t => {
+test('retention expiry makes a persisted review fact stale before the audio sweep', async t => {
   const f = fixture(t);
   const { noteId } = f.note('retention');
   const { MeetingAudioStore, RATE } = require('../../src/helpers/meetingAudioStore');
@@ -1126,6 +1197,7 @@ test('retention expiry makes a persisted review fact stale before the audio swee
   const doc = JSON.parse(f.db.getNote(noteId).transcript);
   doc.rows[0].audioSpan.recordingId = store.status(noteId).recordingId;
   f.db.updateNote(noteId, { transcript: JSON.stringify(doc) });
+  await readyEnrollment(enrollment.listCandidates, [f.db, store, f.person.id]);
   listReviewRows(f.db, f.person.id, store);
   assert.deepEqual(reviewRowsPage(f.db, f.person.id, store).pending, []);
   now += 3 * 86400000;
@@ -1184,7 +1256,7 @@ function assertRecordingDiversityRequired(f) {
 test('note FK deletion preserves a profile and its person-owned approved meetings', async t => {
   const f = fixture(t);
   const first = f.note('one', 2), second = f.note('two');
-  for (const candidate of enrollment.listCandidates(f.db, f.audio, f.person.id)) {
+  for (const candidate of (await readyEnrollment(enrollment.listCandidates, [f.db, f.audio, f.person.id]))) {
     const { token } = enrollment.play(f.db, f.audio, candidate.id);
     f.completeReview(candidate.id, token);
     assert.equal((await enrollment.decide(f.db, f.audio, f.extractor, candidate.id, 'approve', token)).success, true);
@@ -1206,7 +1278,7 @@ test('note FK deletion preserves a profile and its person-owned approved meeting
 test('audio deletion preserves all four durable samples and profile eligibility', async t => {
   const f = fixture(t);
   const first = f.note('remove-one'); f.note('keep-two', 2); f.note('keep-three');
-  for (const candidate of enrollment.listCandidates(f.db, f.audio, f.person.id)) {
+  for (const candidate of (await readyEnrollment(enrollment.listCandidates, [f.db, f.audio, f.person.id]))) {
     const { token } = enrollment.play(f.db, f.audio, candidate.id);
     f.completeReview(candidate.id, token);
     assert.equal((await enrollment.decide(f.db, f.audio, f.extractor, candidate.id, 'approve', token)).success, true);
@@ -1226,7 +1298,7 @@ test('audio deletion preserves all four durable samples and profile eligibility'
 test('hard note deletion scrubs note-owned actions and preserves durable audio and vectors', async t => {
   const f = fixture(t);
   const { noteId } = f.note('gone');
-  const [candidate] = enrollment.listCandidates(f.db, f.audio, f.person.id);
+  const [candidate] = (await readyEnrollment(enrollment.listCandidates, [f.db, f.audio, f.person.id]));
   const { token } = enrollment.play(f.db, f.audio, candidate.id);
   f.completeReview(candidate.id, token);
   await enrollment.decide(f.db, f.audio, f.extractor, candidate.id, 'approve', token);
@@ -1240,7 +1312,7 @@ test('hard note deletion scrubs note-owned actions and preserves durable audio a
 test('merging two approved voices preserves samples and flags the mixed profile', async t => {
   const f = fixture(t);
   f.note('one', 2); f.note('two');
-  for (const candidate of enrollment.listCandidates(f.db, f.audio, f.person.id)) {
+  for (const candidate of (await readyEnrollment(enrollment.listCandidates, [f.db, f.audio, f.person.id]))) {
     const { token } = enrollment.play(f.db, f.audio, candidate.id);
     f.completeReview(candidate.id, token);
     await enrollment.decide(f.db, f.audio, f.extractor, candidate.id, 'approve', token);
@@ -1252,7 +1324,7 @@ test('merging two approved voices preserves samples and flags the mixed profile'
   doc.rows[0].speakerName = 'Bob';
   f.db.updateNote(noteId, { transcript: JSON.stringify(doc) });
   f.extractor.extractEmbeddingFromSamples = async () => f.vector(0, 1);
-  const [candidate] = enrollment.listCandidates(f.db, f.audio, bob.id);
+  const [candidate] = (await readyEnrollment(enrollment.listCandidates, [f.db, f.audio, bob.id]));
   const { token } = enrollment.play(f.db, f.audio, candidate.id);
   f.completeReview(candidate.id, token);
   await enrollment.decide(f.db, f.audio, f.extractor, candidate.id, 'approve', token);
@@ -1270,7 +1342,7 @@ test('merging two approved voices preserves samples and flags the mixed profile'
 test('merge and reset retain rejected candidate tombstones', async t => {
   const f = fixture(t);
   f.note('rejected');
-  const [candidate] = enrollment.listCandidates(f.db, f.audio, f.person.id);
+  const [candidate] = (await readyEnrollment(enrollment.listCandidates, [f.db, f.audio, f.person.id]));
   const { token } = enrollment.play(f.db, f.audio, candidate.id);
   f.completeReview(candidate.id, token);
   assert.equal((await enrollment.decide(f.db, f.audio, f.extractor, candidate.id, 'reject', token)).success, true);
@@ -1292,7 +1364,7 @@ test('merge does not reoffer transferred spans and restores source ownership aft
   doc.rows[0].suggestedProfileId = survivor.id;
   f.db.updateNote(target.noteId, { transcript: JSON.stringify(doc) });
   for (const profileId of [f.person.id, survivor.id]) {
-    const [candidate] = enrollment.listCandidates(f.db, f.audio, profileId);
+    const [candidate] = (await readyEnrollment(enrollment.listCandidates, [f.db, f.audio, profileId]));
     const { token } = enrollment.play(f.db, f.audio, candidate.id);
     f.completeReview(candidate.id, token);
     assert.equal((await enrollment.decide(f.db, f.audio, f.extractor, candidate.id, 'approve', token)).success, true);
@@ -1300,7 +1372,7 @@ test('merge does not reoffer transferred spans and restores source ownership aft
   const people = require('../../src/helpers/peopleActions');
   const merged = people.applyPersonAction(f.db, { type: 'merge', profileId: f.person.id, survivorId: survivor.id });
   assert.equal(merged.success, true);
-  assert.equal(enrollment.listCandidates(f.db, f.audio, survivor.id).length, 0);
+  assert.equal((await readyEnrollment(enrollment.listCandidates, [f.db, f.audio, survivor.id])).length, 0);
   const clips = f.db.db.prepare('SELECT id, note_id, ciphertext FROM voice_exemplar_audio ORDER BY id').all();
   assert.equal(clips.length, 2);
   enrollment.removeNoteEvidence(f.db.db, target.noteId);
@@ -1323,7 +1395,7 @@ test('merge does not reoffer transferred spans and restores source ownership aft
 test('renaming a person keeps approved acoustic provenance clean', async t => {
   const f = fixture(t);
   f.note('one', 2); f.note('two');
-  for (const candidate of enrollment.listCandidates(f.db, f.audio, f.person.id)) {
+  for (const candidate of (await readyEnrollment(enrollment.listCandidates, [f.db, f.audio, f.person.id]))) {
     const { token } = enrollment.play(f.db, f.audio, candidate.id);
     f.completeReview(candidate.id, token);
     await enrollment.decide(f.db, f.audio, f.extractor, candidate.id, 'approve', token);
@@ -1334,29 +1406,30 @@ test('renaming a person keeps approved acoustic provenance clean', async t => {
   assert.equal(f.db.getSpeakerProfiles(true).length, 1);
 });
 
-test('overlapping speech is not offered and clipped audio cannot be approved', async t => {
+test('overlapping speech and canonical clipped audio are excluded before offering', async t => {
   const f = fixture(t);
   const { noteId } = f.note('quality');
   const doc = JSON.parse(f.db.getNote(noteId).transcript);
   doc.rows[0].uncertainty = { reason: 'overlapping_speech' };
   f.db.updateNote(noteId, { transcript: JSON.stringify(doc) });
-  assert.equal(enrollment.listCandidates(f.db, f.audio, f.person.id).length, 0);
+  assert.equal((await readyEnrollment(enrollment.listCandidates, [f.db, f.audio, f.person.id])).length, 0);
   assert.equal(enrollment.candidateReport(f.db, f.audio, f.person.id).reasons.overlap, 1);
   delete doc.rows[0].uncertainty;
   f.db.updateNote(noteId, { transcript: JSON.stringify(doc) });
-  const [candidate] = enrollment.listCandidates(f.db, f.audio, f.person.id);
-  const clipped = Buffer.alloc(44 + 24000 * 2 * 4);
-  clipped.write('RIFF');
-  for (let i = 0; i < 24000 * 4; i++) clipped.writeInt16LE(32767, 44 + i * 2);
-  f.audio.span = () => ({ state: 'available', wav: clipped, partial: false });
-  const { token } = enrollment.play(f.db, f.audio, candidate.id);
-  f.completeReview(candidate.id, token);
-  const decision = await enrollment.decide(f.db, f.audio, f.extractor, candidate.id, 'approve', token);
-  assert.deepEqual(decision, { success: false, error: 'poor_audio' });
+  const span = f.audio.span;
+  f.audio.span = (...args) => {
+    const audio = span(...args);
+    if (args[1] === 'mic')
+      for (let i = 44; i < audio.wav.length; i += 2) audio.wav.writeInt16LE(32767, i);
+    return audio;
+  };
+  const report = await readyEnrollment(enrollment.candidateReport, [f.db, f.audio, f.person.id]);
+  assert.deepEqual(report.candidates, []);
+  assert.equal(report.reasons.clipped, 1);
   assert.equal(f.db.db.prepare('SELECT COUNT(*) n FROM voice_exemplars').get().n, 0);
 });
 
-test('B1 shared machine cluster cannot enrol overlapping human owners', t => {
+test('B1 shared machine cluster cannot enrol overlapping human owners', async t => {
   const f = fixture(t);
   const { noteId } = f.note('two-owners', 2);
   const doc = JSON.parse(f.db.getNote(noteId).transcript);
@@ -1366,15 +1439,15 @@ test('B1 shared machine cluster cannot enrol overlapping human owners', t => {
   const { applySpeakerCorrection } = require('../../src/helpers/speakerCorrectionTransaction');
   assert.equal(applySpeakerCorrection(f.db, null, { type: 'apply', noteId, id: 'bob-owner',
     scope: 'row', rowIds: [doc.rows[1].id], name: 'Bob', profileId: bob.id }).success, true);
-  assert.equal(enrollment.listCandidates(f.db, f.audio, f.person.id).length, 0);
-  assert.equal(enrollment.listCandidates(f.db, f.audio, bob.id).length, 0);
+  assert.equal((await readyEnrollment(enrollment.listCandidates, [f.db, f.audio, f.person.id])).length, 0);
+  assert.equal((await readyEnrollment(enrollment.listCandidates, [f.db, f.audio, bob.id])).length, 0);
 });
 
 test('B2 removing an odd or surplus sample restores sufficient approved evidence', async t => {
   const f = fixture(t);
   f.note('clean-a', 2);
   f.note('clean-b', 1);
-  for (const candidate of enrollment.listCandidates(f.db, f.audio, f.person.id)) {
+  for (const candidate of (await readyEnrollment(enrollment.listCandidates, [f.db, f.audio, f.person.id]))) {
     const { token } = enrollment.play(f.db, f.audio, candidate.id);
     f.completeReview(candidate.id, token);
     assert.equal((await enrollment.decide(f.db, f.audio, f.extractor, candidate.id, 'approve', token)).success, true);
@@ -1383,7 +1456,7 @@ test('B2 removing an odd or surplus sample restores sufficient approved evidence
   for (const odd of [true, false]) {
     f.note(`surplus-${odd}`);
     f.extractor.extractEmbeddingFromSamples = async () => odd ? f.vector(0, 1) : f.vector(1);
-    const [candidate] = enrollment.listCandidates(f.db, f.audio, f.person.id);
+    const [candidate] = (await readyEnrollment(enrollment.listCandidates, [f.db, f.audio, f.person.id]));
     const { token } = enrollment.play(f.db, f.audio, candidate.id);
     f.completeReview(candidate.id, token);
     assert.equal((await enrollment.decide(f.db, f.audio, f.extractor, candidate.id, 'approve', token)).success, true);
@@ -1396,7 +1469,7 @@ test('B2 removing an odd or surplus sample restores sufficient approved evidence
 test('B3 a post-commit candidate refresh failure remains committed success', async t => {
   const f = fixture(t);
   f.note('post-commit');
-  const [candidate] = enrollment.listCandidates(f.db, f.audio, f.person.id);
+  const [candidate] = (await readyEnrollment(enrollment.listCandidates, [f.db, f.audio, f.person.id]));
   const { token } = enrollment.play(f.db, f.audio, candidate.id);
   f.completeReview(candidate.id, token);
   const status = f.audio.status;
@@ -1413,7 +1486,7 @@ test('B3 a post-commit candidate refresh failure remains committed success', asy
 test('B6 expired audio reports availability before recording identity mismatch', async t => {
   const f = fixture(t);
   f.note('expired-after-listen');
-  const [candidate] = enrollment.listCandidates(f.db, f.audio, f.person.id);
+  const [candidate] = (await readyEnrollment(enrollment.listCandidates, [f.db, f.audio, f.person.id]));
   const { token } = enrollment.play(f.db, f.audio, candidate.id);
   f.completeReview(candidate.id, token);
   f.audio.status = () => ({ state: 'expired', bytes: 0 });
@@ -1429,27 +1502,27 @@ test('B6 missing samples have a specific translated error', t => {
     'This sample was already removed. Refresh the list.');
 });
 
-test('B6 source integrity errors are not classified as retryable writes', async t => {
+test('B6 changed source integrity withdraws a ready offer before playback', async t => {
   const f = fixture(t);
   f.note('integrity');
-  const [candidate] = enrollment.listCandidates(f.db, f.audio, f.person.id);
+  const [candidate] = await readyEnrollment(enrollment.listCandidates, [f.db, f.audio, f.person.id]);
   const span = f.audio.span;
   f.audio.span = (noteId, track, from, to) => span(noteId, track, from, to + 0.5);
-  const { token } = enrollment.play(f.db, f.audio, candidate.id);
-  f.completeReview(candidate.id, token);
-  assert.deepEqual(await enrollment.decide(f.db, f.audio, f.extractor, candidate.id, 'approve', token),
-    { success: false, error: 'span_mismatch' });
+  assert.equal(enrollment.play(f.db, f.audio, candidate.id).state, 'unavailable');
+  const report = await readyEnrollment(enrollment.candidateReport, [f.db, f.audio, f.person.id]);
+  assert.deepEqual(report.candidates, []);
+  assert.equal(report.reasons.audio, 1);
   assert.equal(f.db.db.prepare('SELECT count(*) n FROM voice_exemplar_audio').get().n, 0);
   assert.equal(f.db.db.prepare('SELECT count(*) n FROM voice_exemplars').get().n, 0);
 });
 
-test('B7 starting another candidate invalidates the sender previous proof', t => {
+test('B7 starting another candidate invalidates the sender previous proof', async t => {
   const f = fixture(t);
   f.note('competing-playback', 2);
   let now = 1000;
   f.audio.now = () => now;
   const sender = new EventEmitter();
-  const [first, second] = enrollment.listCandidates(f.db, f.audio, f.person.id);
+  const [first, second] = (await readyEnrollment(enrollment.listCandidates, [f.db, f.audio, f.person.id]));
   const a = enrollment.play(f.db, f.audio, first.id, sender);
   const b = enrollment.play(f.db, f.audio, second.id, sender);
   sender.emit('audio-state-changed', { audible: true });
@@ -1459,14 +1532,14 @@ test('B7 starting another candidate invalidates the sender previous proof', t =>
   assert.equal(enrollment.complete(f.db, f.audio, second.id, b.token, sender).success, true);
 });
 
-test('B7 a muted sender cannot complete a listening proof', t => {
+test('B7 a muted sender cannot complete a listening proof', async t => {
   const f = fixture(t);
   f.note('muted-playback');
   let now = 1000;
   f.audio.now = () => now;
   const sender = new EventEmitter();
   sender.isAudioMuted = () => true;
-  const [candidate] = enrollment.listCandidates(f.db, f.audio, f.person.id);
+  const [candidate] = (await readyEnrollment(enrollment.listCandidates, [f.db, f.audio, f.person.id]));
   const playback = enrollment.play(f.db, f.audio, candidate.id, sender);
   sender.emit('audio-state-changed', { audible: true });
   now += 5000;
@@ -1493,29 +1566,30 @@ for (const origin of ['approved', 'mapping', 'confirmed']) {
     if (origin === 'confirmed') doc.rows[0].speakerLockSource = 'cluster';
     f.db.db.prepare('UPDATE notes SET transcript=? WHERE id=?').run(JSON.stringify(doc), noteId);
     assert.equal(JSON.parse(f.db.getNote(noteId).transcript).rows[0].speakerLockSource, origin === 'confirmed' ? 'cluster' : undefined);
-    const candidate = enrollment.listCandidates(f.db, f.audio, f.person.id).find(c => c.rowIds.includes(doc.rows[0].id));
+    const candidate = (await readyEnrollment(enrollment.listCandidates, [f.db, f.audio, f.person.id])).find(c => c.rowIds.includes(doc.rows[0].id));
     assert.ok(candidate);
     const { token } = enrollment.play(f.db, f.audio, candidate.id);
     f.completeReview(candidate.id, token);
-    // Race a correction after locate/embed begins, so the transaction's real
-    // focused-save guard must independently reject it.
-    const originalExtract = f.extractor.extractEmbeddingFromSamples;
-    f.extractor.extractEmbeddingFromSamples = async (...args) => {
-      const vector = await originalExtract(...args);
+    // Race after locate and sealing, before the transaction rechecks context.
+    const clips = require('../../src/helpers/voiceExemplarAudio');
+    const seal = clips.seal;
+    t.after(() => { clips.seal = seal; });
+    clips.seal = (...args) => {
+      const ciphertext = seal(...args);
       const { applySpeakerCorrection } = require('../../src/helpers/speakerCorrectionTransaction');
       assert.equal(applySpeakerCorrection(f.db, null, { type: 'apply', noteId, id: `mixed-${origin}`,
         scope: 'row', rowIds: [doc.rows[1].id], name: 'Bob', profileId: bob.id }).success, true);
-      return vector;
+      return ciphertext;
     };
     const result = await enrollment.decide(f.db, f.audio, f.extractor, candidate.id, 'approve', token);
     assert.equal(result.success, false, 'focused save refuses mixed ownership');
-    assert.equal(enrollment.listCandidates(f.db, f.audio, f.person.id).length, 0, 'Alice listing refuses');
-    assert.equal(enrollment.listCandidates(f.db, f.audio, bob.id).length, 0, 'Bob listing refuses');
+    assert.equal((await readyEnrollment(enrollment.listCandidates, [f.db, f.audio, f.person.id])).length, 0, 'Alice listing refuses');
+    assert.equal((await readyEnrollment(enrollment.listCandidates, [f.db, f.audio, bob.id])).length, 0, 'Bob listing refuses');
     assert.equal(f.db.db.prepare('SELECT count(*) n FROM voice_exemplar_audio').get().n, 0);
   });
 }
 
-test('N3 mapped owner lookups grow linearly across 1000 eligible rows', t => {
+test('N3 mapped owner lookups grow linearly across 1000 eligible rows', async t => {
   const f = fixture(t);
   const { noteId } = f.note('owner-scale', 1000, { labelled: false });
   const doc = JSON.parse(f.db.getNote(noteId).transcript);
@@ -1523,6 +1597,7 @@ test('N3 mapped owner lookups grow linearly across 1000 eligible rows', t => {
   f.db.db.prepare('UPDATE notes SET transcript=? WHERE id=?').run(JSON.stringify(doc), noteId);
   f.db.db.prepare('INSERT INTO speaker_mappings(note_id,speaker_id,profile_id,display_name) VALUES(?,?,?,?)')
     .run(noteId, 'speaker_0', f.person.id, 'Alex');
+  await readyEnrollment(enrollment.candidateReport, [f.db, f.audio, f.person.id]);
   // Count real synchronous mapping statements, including prepare and get.
   const prepare = f.db.db.prepare.bind(f.db.db);
   let prepares = 0, gets = 0;

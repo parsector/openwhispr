@@ -1,3 +1,4 @@
+const { ready: readyEnrollment, configure: configureAnalysis } = require('../lib/preparedEnrollment');
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { fixture, measure } = require("../lib/calibrationLivenessFixture");
@@ -566,12 +567,15 @@ test('R4 approval undo waits for snapshot cleanup and brokered PCM release', asy
     const noteId = f.database.saveNote('undo approval', '', 'meeting').note.id;
     const pcm = Buffer.alloc(24000 * 2 * 4);
     for (let i=0; i<24000*4; i++) pcm.writeInt16LE(Math.round(10000 * Math.sin(i / 24)), i*2);
-    f.store.begin(noteId); f.store.append(noteId, 'mic', pcm); f.store.finish(noteId);
+    const comparison = Buffer.alloc(pcm.length);
+    for (let i=0; i<24000*4; i++) comparison.writeInt16LE(Math.round(9000 * Math.sin(i / 37)), i*2);
+    f.store.begin(noteId); f.store.append(noteId, 'mic', pcm); f.store.append(noteId, 'system', comparison); f.store.finish(noteId);
     const recordingId = f.store.status(noteId).recordingId;
     f.database.updateNote(noteId, { transcript: JSON.stringify({ version: 2, rows: [{ id: 'undo-row', text: 'voice',
       speaker: 'undo-speaker', speakerName: 'Undo owner', speakerLockSource: 'user', suggestedProfileId: person.id,
       source: 'mic', audioSpan: { recordingId, trackId: 'mic', startSample: 0, endSample: 96000 } }] }) });
-    const [candidate] = enrollment.listCandidates(f.database, f.store, person.id);
+    configureAnalysis(f.database, f.store, { extractEmbeddingFromSamples: async () => vector });
+    const [candidate] = (await readyEnrollment(enrollment.listCandidates, [f.database, f.store, person.id]));
     assert.ok(candidate);
     const playback = enrollment.play(f.database, f.store, candidate.id);
     const clock = f.store.now(); f.store.now = () => clock + 5000;

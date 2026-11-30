@@ -6694,7 +6694,17 @@
       "ipc_failed": "Impossible de confirmer si l’approbation a été enregistrée. Actualisez la liste avant de réessayer.",
       "unavailable": "L’inscription vocale est indisponible pour le moment. Rouvrez le panneau."
     },
+    "enrollmentAnalysing": "Analyse audio — {{ready}} prêts, {{count}} restants",
     "enrollmentReasons": {
+      "analysing": "Audios restant à analyser : {{count}}",
+      "quiet": "Niveau audio trop faible : {{count}}",
+      "clipped": "Audio saturé : {{count}}",
+      "inconsistent": "La voix varie dans le clip : {{count}}",
+      "echo_unknown": "Audio de comparaison indisponible ; écho non vérifié : {{count}}",
+      "embedding_unavailable": "Analyse vocale indisponible ; rouvrez le panneau pour réessayer : {{count}}",
+      "analysis_unavailable": "Analyse audio indisponible ; rouvrez le panneau pour réessayer : {{count}}",
+      "model_unavailable": "Modèle vocal indisponible ; restaurez-le et rouvrez le panneau : {{count}}",
+      "key_unavailable": "Clé audio indisponible ; déverrouillez-la et rouvrez le panneau : {{count}}",
       "short": "Moins de 3 s : {{count}}",
       "long": "Plus de 8 s : {{count}}",
       "audio": "Audio expiré, manquant ou supprimé : {{count}}",

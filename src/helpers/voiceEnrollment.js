@@ -12,18 +12,16 @@ const exemplarAudio = require("./voiceExemplarAudio");
 const { classifyEvidence, overlapsRecording, pinAudio } = require("./voiceRecordingIdentity");
 
 const RATE = 24000;
-const MODEL_RATE = 16000;
 const MIN_SPANS = 3;
 const MIN_MEETINGS = 2;
 const MAX_SAMPLES = 20;
-const ENROLLMENT_RULES_VERSION = 1;
+const ENROLLMENT_RULES_VERSION = 2;
 // These are uncalibrated guards, not thresholds measured on owner-labelled audio.
-const calibration = Object.freeze({
-  ownSimilarity: { value: 0.65, status: "uncalibrated" },
-  minRms: { value: 0.01, status: "uncalibrated" },
-  clippingFraction: { value: 0.01, status: "uncalibrated" },
-  echoCorrelation: { value: 0.88, status: "uncalibrated" },
-});
+const {
+  calibration,
+  evaluateEnrollmentSuitability,
+} = require("./voiceEnrollmentSuitability");
+const analysisStore = require("./voiceEnrollmentAnalysis");
 const MIN_OWN_SIMILARITY = calibration.ownSimilarity.value;
 const played = new Map();
 const offersByDatabase = new WeakMap();
@@ -130,10 +128,12 @@ function attributed(db, noteId, row, profileId) {
 // Explicit row ownership wins over an older shared machine-cluster mapping.
 function effectiveOwner(mappings, noteId, row) {
   if (row.speakerLockSource === "user")
-    return row.suggestedProfileId != null ? `profile:${row.suggestedProfileId}` : `name:${row.speakerName}`;
+    return row.suggestedProfileId != null
+      ? `profile:${row.suggestedProfileId}`
+      : `name:${row.speakerName}`;
   if (row.suggestedProfileId != null) return `profile:${row.suggestedProfileId}`;
-  const mapped = (row.diarizationRunId &&
-    mappings.run.get(noteId, row.diarizationRunId, row.speaker)) ||
+  const mapped =
+    (row.diarizationRunId && mappings.run.get(noteId, row.diarizationRunId, row.speaker)) ||
     mappings.cluster.get(noteId, row.speaker);
   if (mapped?.profile_id != null) return `profile:${mapped.profile_id}`;
   return row.speakerStatus === "confirmed" && row.speakerName ? `name:${row.speakerName}` : null;
@@ -402,7 +402,7 @@ function captureDate(note, status, startSample) {
     ? new Date(status.startedAt + (startSample / RATE) * 1000).toISOString()
     : note.created_at;
 }
-function createEligibilityContext(database, store) {
+function createEligibilityContext(database, store, { enqueue = false } = {}) {
   exemplarAudio.registerStore(database.db, store);
   const db = database.db;
   const resolveSpan = store.resolveMeetingAudioSpan || resolveMeetingAudioSpan;
@@ -414,9 +414,7 @@ function createEligibilityContext(database, store) {
     run: db.prepare(
       "SELECT profile_id FROM speaker_run_mappings WHERE note_id=? AND run_id=? AND cluster_id=?"
     ),
-    cluster: db.prepare(
-      "SELECT profile_id FROM speaker_mappings WHERE note_id=? AND speaker_id=?"
-    ),
+    cluster: db.prepare("SELECT profile_id FROM speaker_mappings WHERE note_id=? AND speaker_id=?"),
   };
   const ownerFor = (noteId, row) => {
     let owners = ownersByNote.get(noteId);
@@ -428,8 +426,8 @@ function createEligibilityContext(database, store) {
     return owners.get(row.id);
   };
   const approvedByProfile = new Map();
-  const echoBySpan = new Map();
   const availabilityBySpan = new Map();
+  const generations = new Map();
   const resolve = (note, rows, row, status) => {
     let spans = resolvedByNote.get(note.id);
     if (!spans) {
@@ -475,7 +473,7 @@ function createEligibilityContext(database, store) {
     }
     return spans.get(row.id);
   };
-  function check(note, rows, row, profileId, hypothetical = false, factsOnly = false) {
+  function structuralFacts(note, rows, row, profileId, hypothetical = false, factsOnly = false) {
     if (row.deleted) return { reason: "uncertain" };
     if (!factsOnly && profileId != null && reviewedRow(db, profileId, note, row, store))
       return { reason: "reviewed" };
@@ -544,16 +542,6 @@ function createEligibilityContext(database, store) {
       );
     const available = availabilityBySpan.get(availableKey);
     if (!available) return { reason: "audio" };
-    const otherTrack = resolved.track === "mic" ? "system" : "mic";
-    if (status.tracks?.[otherTrack]?.chunks?.length) {
-      const key = `${note.id}:${resolved.track}:${startSample}:${endSample}`;
-      if (!echoBySpan.has(key))
-        echoBySpan.set(
-          key,
-          isEchoSpan(store, note.id, resolved.track, startSample, endSample, status)
-        );
-      if (echoBySpan.get(key)) return { reason: "overlap" };
-    }
     const spanKey = [profileId, note.id, resolved.track, startSample, endSample];
     if (!factsOnly && profileId != null) {
       const overlapsApproved = activeSamples(db, profileId).some((sample) =>
@@ -614,6 +602,29 @@ function createEligibilityContext(database, store) {
     };
     return { candidate };
   }
+  function check(...args) {
+    const facts = structuralFacts(...args);
+    if (facts.reason)
+      return { ...facts, ...evaluateEnrollmentSuitability({ structuralReason: facts.reason }) };
+    const span = facts.candidate || { ...facts, noteId: args[0].id };
+    if (!generations.has(args[0].id))
+      generations.set(args[0].id, analysisStore.sourceRevision(store, args[0].id));
+    const service = analysisStore.get(database, store);
+    const prepared = service.request(
+      { ...span, sourceRevision: generations.get(args[0].id) },
+      enqueue
+    );
+    if (prepared.state !== "ready")
+      return { ...facts, reason: prepared.reason, state: prepared.state };
+    if (facts.candidate) {
+      facts.candidate.analysisKey = prepared.key;
+      facts.candidate.analysisId = prepared.id;
+      facts.candidate.revision = createHash("sha256")
+        .update(JSON.stringify([facts.candidate.revision, prepared.id, prepared.key]))
+        .digest("hex");
+    }
+    return { ...facts, state: "ready" };
+  }
   return { check };
 }
 function noteFacts(database, store, note, rows, eligibility, rulesVersion, profileId, status) {
@@ -625,8 +636,16 @@ function noteFacts(database, store, note, rows, eligibility, rulesVersion, profi
     const result = eligibility.check(note, rows, row, null, false, true);
     if (result.reason) facts.set(row.id, { reason: result.reason });
     else {
-      const { track, startSample, endSample, durationSeconds, revision, everCorrected } =
-        result.candidate;
+      const {
+        track,
+        startSample,
+        endSample,
+        durationSeconds,
+        revision,
+        everCorrected,
+        analysisKey,
+        analysisId,
+      } = result.candidate;
       facts.set(row.id, {
         track,
         startSample,
@@ -634,6 +653,8 @@ function noteFacts(database, store, note, rows, eligibility, rulesVersion, profi
         durationSeconds,
         revision,
         everCorrected,
+        analysisKey,
+        analysisId,
       });
     }
   }
@@ -656,9 +677,20 @@ function candidateReportImpl(database, store, profileId, rulesVersion = ENROLLME
     reviewed: 0,
     limit: 0,
     resolution: 0,
+    analysing: 0,
+    quiet: 0,
+    clipped: 0,
+    inconsistent: 0,
+    echo_unknown: 0,
+    embedding_unavailable: 0,
+    analysis_unavailable: 0,
+    key_unavailable: 0,
+    model_unavailable: 0,
   };
   if (!db.prepare("SELECT 1 FROM speaker_profiles WHERE id = ?").get(profileId))
     return { candidates: [], reasons };
+  const analysis = analysisStore.get(database, store);
+  analysis.backfill(profileId);
   const approvedSamples = activeSamples(db, profileId);
   const approved = approvedSamples.length;
   if (approved >= MAX_SAMPLES) {
@@ -666,7 +698,7 @@ function candidateReportImpl(database, store, profileId, rulesVersion = ENROLLME
     return { candidates: [], reasons };
   }
   const offered = [];
-  const eligibility = createEligibilityContext(database, store);
+  const eligibility = createEligibilityContext(database, store, { enqueue: true });
   for (const note of db
     .prepare(
       "SELECT id, client_note_id, title, created_at, transcript, speaker_action_log, speaker_label_undo FROM notes WHERE note_type = 'meeting' AND deleted_at IS NULL"
@@ -674,6 +706,9 @@ function candidateReportImpl(database, store, profileId, rulesVersion = ENROLLME
     .all()) {
     const rows = readTranscriptDocument(note.transcript).rows;
     const status = store.status(note.id);
+    if (["expired", "deleted", "evicted"].includes(status.state) &&
+        db.prepare("SELECT 1 FROM voice_analysis_sources WHERE note_id=? LIMIT 1").get(note.id))
+      analysisStore.erase(db, note.id);
     const fingerprint = offerFingerprint(note, status);
     const facts = noteFacts(
       database,
@@ -692,7 +727,7 @@ function candidateReportImpl(database, store, profileId, rulesVersion = ENROLLME
         continue;
       }
       const fact = facts.get(row.id);
-      if (fact.reason) reasons[fact.reason]++;
+      if (fact.reason) reasons[fact.reason] = (reasons[fact.reason] || 0) + 1;
       else {
         if (
           store.spanAvailable &&
@@ -855,19 +890,8 @@ function locate(database, store, id) {
     enrollmentTiming.candidateCount(1);
     return found;
   }
-  const db = database.db;
-  if (
-    db.prepare("SELECT 1 FROM voice_enrollment_candidates WHERE id = ?").get(id) ||
-    db.prepare("SELECT 1 FROM voice_exemplars WHERE id=? AND approved_at IS NOT NULL").get(id)
-  )
-    return null;
-  // A fresh scan rechecks attribution, correction and retention at action time.
-  for (const { id: profileId } of db.prepare("SELECT id FROM speaker_profiles").all()) {
-    const found = listCandidates(database, store, profileId).find(
-      (candidate) => candidate.id === id
-    );
-    if (found) return found;
-  }
+  // Only opening a person's enrolment may discover/prepare candidates. Actions
+  // on withdrawn or unknown offers must not start preparation for other people.
   return null;
 }
 function play(database, store, id, sender = null) {
@@ -888,6 +912,18 @@ function play(database, store, id, sender = null) {
     candidate.endSample / RATE
   );
   if (audio.state !== "available" || audio.partial) return { state: "unavailable" };
+  const analysis = analysisStore.get(database, store).read(candidate.analysisKey);
+  try {
+    if (
+      evaluateEnrollmentSuitability({ analysis }).state !== "ready" ||
+      require("./voiceRecordingIdentity").pcmIdentity(audio.wav) !== analysis.pcmHash
+    ) {
+      analysisStore.erase(database.db, candidate.noteId);
+      return { state: "unavailable" };
+    }
+  } catch {
+    return { state: "unavailable" };
+  }
   const token = randomUUID();
   const now = (store.now || Date.now)();
   const durationMs = Math.ceil(candidate.durationSeconds * 1000);
@@ -895,6 +931,7 @@ function play(database, store, id, sender = null) {
     wav: Buffer.from(audio.wav),
     token,
     revision: candidate.revision,
+    analysisKey: candidate.analysisKey,
     noteId: candidate.noteId,
     profileId: candidate.profileId,
     rowIds: candidate.rowIds,
@@ -991,97 +1028,6 @@ function playbackContext(id) {
   const session = played.get(id);
   return { noteId: session?.noteId ?? null, personId: session?.profileId ?? null };
 }
-async function embed(wav, extractor) {
-  try {
-    require("./voiceRecordingIdentity").pcmIdentity(wav);
-  } catch {
-    return null;
-  }
-  const samples = (wav.length - 44) / 2;
-  if (samples < RATE * 3) return null;
-  let power = 0,
-    clipped = 0;
-  for (let i = 0; i < samples; i++) {
-    const amplitude = wav.readInt16LE(44 + i * 2);
-    power += amplitude * amplitude;
-    if (Math.abs(amplitude) >= 32750) clipped++;
-  }
-  if (
-    Math.sqrt(power / samples) / 32768 < calibration.minRms.value ||
-    clipped / samples > calibration.clippingFraction.value
-  )
-    return null;
-  const windows = [];
-  const windowLength = Math.min(samples, RATE * 3);
-  for (let k = 0; k < 3; k++) {
-    const start = Math.round(((samples - windowLength) * k) / 2);
-    const mono = new Float32Array(Math.round((windowLength * MODEL_RATE) / RATE));
-    for (let i = 0; i < mono.length; i++) {
-      const source = start + (i * RATE) / MODEL_RATE;
-      const lo = Math.floor(source),
-        hi = Math.min(samples - 1, lo + 1);
-      const a = wav.readInt16LE(44 + lo * 2) / 32768;
-      const b = wav.readInt16LE(44 + hi * 2) / 32768;
-      mono[i] = a + (b - a) * (source - lo);
-    }
-    const output = await extractor.extractEmbeddingFromSamples(mono);
-    if (!output || output.length !== EMBEDDING_DIM) return null;
-    const normalized = unit(output);
-    if (!normalized) return null;
-    windows.push(normalized);
-  }
-  if (
-    windows.some((left, i) =>
-      windows.some((right, j) => j > i && cosine(left, right) < MIN_OWN_SIMILARITY)
-    )
-  )
-    return null;
-  return unit(
-    Float32Array.from(
-      { length: EMBEDDING_DIM },
-      (_, i) => windows.reduce((sum, item) => sum + item[i], 0) / windows.length
-    )
-  );
-}
-function echoLike(wav, other) {
-  if (!other || other.length < wav.length / 2) return false;
-  const count = Math.min((wav.length - 44) / 2, (other.length - 44) / 2);
-  let dot = 0,
-    left = 0,
-    right = 0;
-  for (let i = 0; i < count; i += 24) {
-    const a = wav.readInt16LE(44 + i * 2),
-      b = other.readInt16LE(44 + i * 2);
-    dot += a * b;
-    left += a * a;
-    right += b * b;
-  }
-  return left > 0 && right > 0 && dot / Math.sqrt(left * right) > calibration.echoCorrelation.value;
-}
-function isEchoSpanImpl(
-  store,
-  noteId,
-  track,
-  startSample,
-  endSample,
-  status = store.status(noteId),
-  wav = null
-) {
-  const otherTrack = track === "mic" ? "system" : "mic";
-  if (!status.tracks?.[otherTrack]?.chunks?.length) return false;
-  if (store.spanAvailable && !store.spanAvailable(noteId, otherTrack, startSample, endSample))
-    return false;
-  const start = startSample / RATE,
-    end = endSample / RATE;
-  const current = wav ? { state: "available", wav } : store.span(noteId, track, start, end);
-  const other = store.span(noteId, otherTrack, start, end);
-  return (
-    current.state === "available" && other.state === "available" && echoLike(current.wav, other.wav)
-  );
-}
-function isEchoSpan(...args) {
-  return enrollmentTiming.measure("echo_decode_ms", () => isEchoSpanImpl(...args));
-}
 async function decide(database, store, extractor, id, choice, token, sender = null) {
   const playback = played.get(id);
   if (
@@ -1104,26 +1050,11 @@ async function decide(database, store, extractor, id, choice, token, sender = nu
   // Keep exactly the bytes that earned the playback proof, without a second
   // decode or encode (or a race against a changed recording).
   const audio = { wav: playback.wav };
-  if (choice === "approve") {
-    if (
-      isEchoSpan(
-        store,
-        candidate.noteId,
-        candidate.track,
-        candidate.startSample,
-        candidate.endSample,
-        store.status(candidate.noteId),
-        audio.wav
-      )
-    )
-      return decisionFailure("echo_audio", id, playback, "check other audio track for echo");
-  }
-  const embedding =
-    choice === "approve"
-      ? await enrollmentTiming.measureAsync("embed_ms", () => embed(audio.wav, extractor))
-      : null;
-  if (choice === "approve" && !embedding)
-    return decisionFailure("poor_audio", id, playback, "check audio suitability");
+  const analysis = analysisStore.get(database, store).read(playback.analysisKey);
+  const suitability = evaluateEnrollmentSuitability({ analysis });
+  if (suitability.state !== "ready" || candidate.analysisKey !== playback.analysisKey)
+    return decisionFailure("candidate_unavailable", id, playback, "recheck prepared analysis");
+  const embedding = choice === "approve" ? Float32Array.from(analysis.embedding) : null;
   let statement = "BEGIN voice enrollment decision";
   try {
     const ciphertext = choice === "approve" ? exemplarAudio.seal(store, audio.wav) : null;
@@ -1221,12 +1152,13 @@ async function decide(database, store, extractor, id, choice, token, sender = nu
       sqliteCode === "source_integrity_failed"
         ? "span_mismatch"
         : sqliteCode === "exemplar_key_unavailable"
-        ? sqliteCode
-        : sqliteCode.startsWith("SQLITE_BUSY") || sqliteCode.startsWith("SQLITE_LOCKED")
-          ? "database_busy"
-          : sqliteCode.startsWith("SQLITE_CONSTRAINT") && sqliteCode !== "SQLITE_CONSTRAINT_TRIGGER"
-            ? "constraint_failed"
-            : "persistence_failed";
+          ? sqliteCode
+          : sqliteCode.startsWith("SQLITE_BUSY") || sqliteCode.startsWith("SQLITE_LOCKED")
+            ? "database_busy"
+            : sqliteCode.startsWith("SQLITE_CONSTRAINT") &&
+                sqliteCode !== "SQLITE_CONSTRAINT_TRIGGER"
+              ? "constraint_failed"
+              : "persistence_failed";
     debugLogger.warn(
       "Voice enrollment decision failed",
       JSON.stringify({
@@ -1286,6 +1218,7 @@ function undo(database, id) {
   })();
 }
 function removeSample(database, sampleId) {
+  analysisStore.erase(database.db);
   return database.db.transaction(() => {
     const db = database.db;
     const durable = db
@@ -1489,6 +1422,7 @@ function transferEnrollmentActions(db, from, to) {
   );
 }
 function removeEvidence(db, profileId = null, preserveRejections = false) {
+  analysisStore.erase(db);
   if (profileId != null) exemplarAudio.scrubVectorSnapshots(db, { profileIds: [profileId] });
   for (const [id, session] of played)
     if (profileId == null || session.profileId === profileId) forgetPlayback(id);
@@ -1646,6 +1580,7 @@ function pruneSnapshots(db, field, id) {
   }
 }
 function removeNoteEvidence(db, noteId) {
+  analysisStore.erase(db, noteId);
   for (const sample of db.prepare("SELECT * FROM voice_exemplars WHERE note_id = ?").all(noteId)) {
     if (!db.prepare("SELECT 1 FROM voice_exemplar_audio WHERE id = ?").get(sample.id)) {
       classifyEvidence(db, sample, { record: true, unavailable: "legacy_audio_unavailable" });
@@ -1708,7 +1643,7 @@ function removeNoteEvidence(db, noteId) {
 module.exports = {
   samples,
   activeSamples,
-  embed,
+  evaluateEnrollmentSuitability,
   recoverLegacy,
   MAX_SAMPLES,
   ENROLLMENT_RULES_VERSION,

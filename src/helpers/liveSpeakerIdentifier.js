@@ -165,12 +165,6 @@ function normalizeVadShape(shape) {
   return shape.map((dim) => (typeof dim === "number" && dim > 0 ? dim : 1));
 }
 
-function normalizeVadStateName(name) {
-  return String(name || "")
-    .replace(/[^a-z0-9]/gi, "")
-    .toLowerCase();
-}
-
 function getBufferFloat32View(buffer) {
   return new Float32Array(buffer.buffer, buffer.byteOffset, buffer.byteLength / 4);
 }
@@ -1057,65 +1051,7 @@ class LiveSpeakerIdentifier {
 
     const ort = loadOnnxRuntime();
     if (!ort) return 0;
-    const feeds = {};
-    const audioInputName = (this.session.inputNames || []).find(
-      (name) => !this.vadStateInputs.includes(name) && !/sr|sample.?rate/i.test(name)
-    );
-
-    if (!audioInputName) {
-      return 0;
-    }
-
-    feeds[audioInputName] = new ort.Tensor("float32", window, [1, window.length]);
-
-    const sampleRateInputName = (this.session.inputNames || []).find((name) =>
-      /sr|sample.?rate/i.test(name)
-    );
-    if (sampleRateInputName) {
-      feeds[sampleRateInputName] = new ort.Tensor(
-        "int64",
-        BigInt64Array.from([BigInt(SAMPLE_RATE)]),
-        [1]
-      );
-    }
-
-    for (const stateName of this.vadStateInputs) {
-      const metadata = this.session.inputMetadata?.[stateName];
-      const shape = normalizeVadShape(metadata?.dimensions || metadata?.shape);
-      const state =
-        this.vadStates.get(stateName) || new Float32Array(shape.reduce((a, b) => a * b, 1));
-
-      this.vadStates.set(stateName, state);
-      feeds[stateName] = new ort.Tensor("float32", state, shape);
-    }
-
-    const results = await this.session.run(feeds);
-    this._updateVadState(results);
-
-    const outputName = (this.session.outputNames || []).find(
-      (name) => !this.vadStateOutputs.includes(name)
-    );
-    const output = (outputName && results[outputName]) || Object.values(results)[0];
-    const value = output?.data?.[0];
-    return typeof value === "number" ? value : 0;
-  }
-
-  _updateVadState(results) {
-    if (!results) {
-      return;
-    }
-
-    for (const inputName of this.vadStateInputs) {
-      const expectedName = normalizeVadStateName(inputName);
-      const matchingOutput = this.vadStateOutputs.find((outputName) =>
-        normalizeVadStateName(outputName).startsWith(expectedName)
-      );
-      const output = (matchingOutput && results[matchingOutput]) || results[inputName];
-
-      if (output?.data) {
-        this.vadStates.set(inputName, new Float32Array(output.data));
-      }
-    }
+    return require("./voiceVadRuntime").probability(this.session, ort, this.vadStates, window, false);
   }
 
   _splitChangedVoice(resolved) {

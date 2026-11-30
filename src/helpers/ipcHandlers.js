@@ -887,7 +887,10 @@ class IPCHandlers {
       path.join(app.getPath("userData"), "meeting-audio"),
       {
         database: this.databaseManager,
-        onChanged: (change) => broadcastToWindows("meeting-audio-changed", change),
+        onChanged: (change) => {
+          broadcastToWindows("meeting-audio-changed", change);
+          if (change.enrollmentAnalysis) broadcastToWindows("people-changed");
+        },
         onEvicted: ({ title }) => {
           try {
             new Notification({

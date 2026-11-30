@@ -692,6 +692,29 @@ class MeetingAudioStore {
     return result;
   }
 
+  audioRevision(noteId) {
+    const manifest = this._manifest(noteId, true);
+    const hash = createHash("sha256").update(JSON.stringify(manifest));
+    for (const track of TRACKS)
+      for (const chunk of manifest?.tracks?.[track]?.chunks || []) {
+        try {
+          const stat = fs.statSync(this._chunkFile(noteId, chunk.file), { bigint: true });
+          hash.update(
+            JSON.stringify([
+              chunk.file,
+              String(stat.size),
+              String(stat.mtimeNs),
+              String(stat.ctimeNs),
+              String(stat.ino),
+            ])
+          );
+        } catch {
+          hash.update(`${chunk.file}:missing`);
+        }
+      }
+    return hash.digest("hex");
+  }
+
   recordingProvenance(noteId, sample = null) {
     const manifest = this._manifest(noteId, true);
     if (!manifest || !["complete", "incomplete"].includes(manifest.status)) return null;
@@ -1006,6 +1029,8 @@ class MeetingAudioStore {
   }
 
   purgeAll() {
+    if (this.database?.db?.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='voice_analysis_sources'").get())
+      require("./voiceEnrollmentAnalysis").erase(this.database.db);
     const noteIds = fs.existsSync(this.root)
       ? fs
           .readdirSync(this.root)

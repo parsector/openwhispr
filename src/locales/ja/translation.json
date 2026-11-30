@@ -6667,7 +6667,17 @@
       "ipc_failed": "承認が保存されたか確認できませんでした。再試行する前に一覧を更新してください。",
       "unavailable": "現在、声の登録は利用できません。パネルを開き直してください。"
     },
+    "enrollmentAnalysing": "音声を解析中 — 準備完了 {{ready}} 件、残り {{count}} 件",
     "enrollmentReasons": {
+      "analysing": "解析待ちの音声: {{count}} 件",
+      "quiet": "音量が小さすぎる音声: {{count}} 件",
+      "clipped": "クリッピングのある音声: {{count}} 件",
+      "inconsistent": "クリップ内で声が一致しない音声: {{count}} 件",
+      "echo_unknown": "比較音声が利用できず、エコーを確認できません: {{count}} 件",
+      "embedding_unavailable": "声の解析が利用できません。パネルを開き直して再試行してください: {{count}} 件",
+      "analysis_unavailable": "音声解析が利用できません。パネルを開き直して再試行してください: {{count}} 件",
+      "model_unavailable": "話者モデルが利用できません。モデルを復元してパネルを開き直してください: {{count}} 件",
+      "key_unavailable": "音声の暗号化キーが利用できません。ロックを解除してパネルを開き直してください: {{count}} 件",
       "short": "3秒未満: {{count}}",
       "long": "8秒超: {{count}}",
       "audio": "音声の期限切れ・欠損・削除: {{count}}",

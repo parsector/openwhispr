@@ -6688,7 +6688,17 @@
       "ipc_failed": "Impossibile confermare se l’approvazione è stata salvata. Aggiorna l’elenco prima di riprovare.",
       "unavailable": "La registrazione vocale non è disponibile ora. Riapri il pannello."
     },
+    "enrollmentAnalysing": "Analisi audio — {{ready}} pronti, {{count}} rimanenti",
     "enrollmentReasons": {
+      "analysing": "Audio ancora da analizzare: {{count}}",
+      "quiet": "Livello audio troppo basso: {{count}}",
+      "clipped": "Audio saturato: {{count}}",
+      "inconsistent": "La voce varia nel clip: {{count}}",
+      "echo_unknown": "Audio di confronto non disponibile; impossibile verificare l’eco: {{count}}",
+      "embedding_unavailable": "Analisi vocale non disponibile; riapri il pannello per riprovare: {{count}}",
+      "analysis_unavailable": "Analisi audio non disponibile; riapri il pannello per riprovare: {{count}}",
+      "model_unavailable": "Modello vocale non disponibile; ripristinalo e riapri il pannello: {{count}}",
+      "key_unavailable": "Chiave audio non disponibile; sbloccala e riapri il pannello: {{count}}",
       "short": "Meno di 3 s: {{count}}",
       "long": "Più di 8 s: {{count}}",
       "audio": "Audio scaduto, mancante o rimosso: {{count}}",

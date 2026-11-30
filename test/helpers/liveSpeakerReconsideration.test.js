@@ -1,3 +1,4 @@
+const { ready: readyEnrollment, configure: configureAnalysis } = require('../lib/preparedEnrollment');
 const { EMBEDDING_DIM } = require("../../src/constants/speakerDetection.json");
 const createTempDir = require("../lib/tempDir");
 const test = require("node:test");
@@ -41,6 +42,7 @@ function fixture(t) {
   let clock = Date.now();
   const { audio, record } = retainedSpeakerAudio(db, ownDir, () => clock);
   const extractor = { extractEmbeddingFromSamples: async () => vector(1) };
+  configureAnalysis(db, audio, extractor);
   for (const [title, count] of [
     ["Earlier one", 2],
     ["Earlier two", 1],
@@ -93,7 +95,7 @@ function fixture(t) {
     voicedSamples: 16000 * 4,
   });
   const graduate = async () => {
-    for (const candidate of enrollment.listCandidates(db, audio, person.id)) {
+    for (const candidate of (await readyEnrollment(enrollment.listCandidates, [db, audio, person.id]))) {
       const { token } = enrollment.play(db, audio, candidate.id);
       clock += 5000;
       assert.equal(enrollment.complete(db, audio, candidate.id, token).success, true);
@@ -132,15 +134,11 @@ test("speaker_3 gains an approved voice in the current meeting without changing 
     before
   );
   assert.equal(
-    enrollment
-      .listCandidates(
-        f.db,
-        {
+    (await readyEnrollment(enrollment
+      .listCandidates, [f.db, {
           status: () => ({ state: "complete", bytes: 96044 }),
           span: () => ({ state: "available" }),
-        },
-        f.person.id
-      )
+        }, f.person.id]))
       .some((candidate) => candidate.noteId === f.noteId),
     false
   );
