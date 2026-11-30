@@ -29,6 +29,38 @@ test("calibration delivers progress and services the main event loop during evid
   }
 });
 
+test("worker report delivery preserves the local engine's full persisted report", async () => {
+  const f = await fixture(340, 0);
+  try {
+    const { runJob, runJobLocal } = require("../../src/helpers/speakerInAppCalibration");
+    const createJob = () => ({
+      state: "running",
+      progress: { processedRows: 0, reembeddedRows: 0, bytesRead: 0 },
+    });
+    const local = createJob(),
+      worker = createJob();
+    const scope = { kind: "all" },
+      budget = { notes: 34, rows: 340 };
+    await runJobLocal(local, f.database, f.store, scope, budget, f.model);
+    await runJob(worker, f.database, f.store, scope, budget, f.model, {
+      codecModule: require.resolve("../lib/fakeAudioCodec"),
+    });
+    assert.equal(worker.state, "complete");
+    const persisted = (report) => {
+      const {
+        id: _id,
+        generatedAt: _generatedAt,
+        evidence: { bytesRead: _bytesRead, ...evidence },
+        ...rest
+      } = JSON.parse(JSON.stringify(report));
+      return { ...rest, evidence };
+    };
+    assert.deepEqual(persisted(worker.report), persisted(local.report));
+  } finally {
+    f.close();
+  }
+});
+
 test("active calibration cancels promptly and restarts without changing library evidence", async () => {
   const f = await fixture(340);
   try {

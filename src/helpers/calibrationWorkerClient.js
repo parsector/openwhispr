@@ -133,7 +133,13 @@ async function runWorker(entry, database, store, scope, budget, model, options =
             });
           brokered.add(pending);
         } else if (message.type === "complete") {
-          job.report = message.report;
+          try {
+            job.report =
+              message.reportJson === undefined ? message.report : JSON.parse(message.reportJson);
+          } catch (error) {
+            finish(error);
+            return;
+          }
           job.validationCurrent = message.validationCurrent;
           job.metrics = message.metrics;
           Object.assign(job.progress, message.progress);
