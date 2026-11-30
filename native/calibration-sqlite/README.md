@@ -50,7 +50,8 @@ On Windows, Electron's `SharedArrayBuffer::GetBackingStore()` returns a
 Chromium libc++ `std::__Cr::shared_ptr`; MSVC's STL has a different ABI.
 `prepare-calibration-toolchain.js` stages the Clang revision selected by the
 target Electron's Chromium release, the release's checksum-verified libc++
-headers and ABI configuration, and its pinned libc++ sources. The addon links
+headers and ABI configuration, its pinned libc++ sources, and their LLVM libc
+header dependency. The addon links
 that static runtime using Chromium's Windows source list. MSVC link-time code
 generation is disabled for these Clang COFF objects. This keeps the real V8
 backing-store ownership API and the guard unchanged. macOS uses its compatible

@@ -149,7 +149,7 @@ function build({ runtime = "electron", arch = process.arch } = {}) {
       "'target_name': 'better_sqlite3',\n      'dependencies': ['deps/sqlite3.gyp:sqlite3', 'calibration_libcxx'],"
     );
     // Clang emits native COFF objects, not MSVC's /GL intermediate format.
-    args.push("--", "-Dnode_with_ltcg=false");
+    args.push("--node_with_ltcg=false");
   }
   execFileSync(process.execPath, args, { cwd: directory, stdio: "inherit" });
   if (toolchain) {

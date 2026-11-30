@@ -39,6 +39,7 @@ async function prepare(version, directory) {
   const chromium = match(deps, /'chromium_version':\s*'([^']+)'/, "Chromium revision");
   const chromiumDeps = await chromiumFile(chromium, "DEPS");
   const libcxx = match(chromiumDeps, /'libcxx_revision':\s*'([^']+)'/, "libc++ revision");
+  const llvmLibc = match(chromiumDeps, /'llvm_libc_revision':\s*'([^']+)'/, "LLVM libc revision");
   const update = await chromiumFile(chromium, "tools/clang/scripts/update.py");
   const clang = `${match(update, /CLANG_REVISION = '([^']+)'/, "Clang revision")}-${match(
     update,
@@ -89,6 +90,19 @@ async function prepare(version, directory) {
   fs.mkdirSync(sourceDirectory, { recursive: true });
   await tar.x({ file: sourceArchive, cwd: sourceDirectory });
 
+  // libc++'s from_chars implementation uses this header-only LLVM libc
+  // dependency. Match Chromium's revision and LIBC_NAMESPACE configuration.
+  const llvmLibcDirectory = path.join(directory, "llvm-libc");
+  const llvmLibcArchive = path.join(directory, "llvm-libc.tgz");
+  fs.writeFileSync(
+    llvmLibcArchive,
+    await get(
+      `https://chromium.googlesource.com/external/github.com/llvm/llvm-project/libc.git/+archive/${llvmLibc}.tar.gz`
+    )
+  );
+  fs.mkdirSync(llvmLibcDirectory, { recursive: true });
+  await tar.x({ file: llvmLibcArchive, cwd: llvmLibcDirectory });
+
   // Use Chromium's source list for this release. The Windows runtime uses
   // vcruntime for the language ABI; no separate libc++abi DLL is shipped.
   const gn = await chromiumFile(chromium, "buildtools/third_party/libc++/BUILD.gn");
@@ -121,7 +135,8 @@ async function prepare(version, directory) {
         type: "static_library",
         win_delay_load_hook: "false",
         sources,
-        defines: ["_LIBCPP_BUILDING_LIBRARY"],
+        include_dirs: [llvmLibcDirectory.replaceAll("\\", "/")],
+        defines: ["_LIBCPP_BUILDING_LIBRARY", "LIBC_NAMESPACE=__llvm_libc_cr"],
         msvs_settings: {
           VCCLCompilerTool: {
             AdditionalOptions: ["/std:c++latest", "/clang:-Wno-macro-redefined"],
@@ -135,7 +150,7 @@ async function prepare(version, directory) {
   fs.writeFileSync(path.join(directory, "libcxx.gypi"), JSON.stringify(settings, null, 2));
   fs.writeFileSync(
     marker,
-    JSON.stringify({ scriptHash, version, chromium, clang, libcxx, compilerDirectory })
+    JSON.stringify({ scriptHash, version, chromium, clang, libcxx, llvmLibc, compilerDirectory })
   );
 }
 
