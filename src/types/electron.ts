@@ -4407,6 +4407,14 @@ declare global {
         report?: unknown
       ) => Promise<{
         success: boolean;
+        preparation?: Record<string, number | string | boolean | null>;
+        errorDetails?: {
+          code?: string;
+          sqliteCode?: string;
+          phase?: string;
+          retryable: boolean;
+          message: string;
+        };
         values?: {
           similarityFloor: number;
           runnerUpMargin: number;

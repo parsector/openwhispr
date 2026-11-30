@@ -994,10 +994,19 @@ async function reportStillCurrent(report, database, audioStore, model, options =
     validations.delete(report);
     const before = marker(database);
     const job = { state: "running", progress: {} };
-    await require("./calibrationWorkerClient").run(job, database, audioStore, null, null, model, {
-      ...options,
-      validateReport: report,
-    });
+    try {
+      await require("./calibrationWorkerClient").run(job, database, audioStore, null, null, model, {
+        ...options,
+        validateReport: report,
+      });
+    } finally {
+      if (options.diagnostics)
+        Object.assign(options.diagnostics, {
+          state: job.state,
+          preparation: job.progress.preparation,
+          errorDetails: job.errorDetails,
+        });
+    }
     const current = job.validationCurrent && before === marker(database);
     if (current) validations.set(report, before);
     return current;

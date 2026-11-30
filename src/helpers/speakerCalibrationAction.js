@@ -25,7 +25,10 @@ function apply(database, report) {
         .immediate();
     } catch (error) {
       if (/^SQLITE_(BUSY|LOCKED)/.test(error.code || ""))
-        throw require("./calibrationNativeReader").refusal("calibration_db_busy", error);
+        throw Object.assign(
+          require("./calibrationNativeReader").refusal("calibration_db_busy", error),
+          { phase: "finishing" }
+        );
       throw error;
     } finally {
       db.pragma(`busy_timeout=${timeout}`);

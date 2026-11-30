@@ -40,7 +40,7 @@ test("D8 final application fails fast when the writer reservation is busy", asyn
     const started = performance.now();
     assert.throws(
       () => require("../../src/helpers/speakerCalibrationAction").apply(f.database, report),
-      { code: "calibration_db_busy" }
+      { code: "calibration_db_busy", phase: "finishing" }
     );
     assert.ok(performance.now() - started < 100, "final reservation must not wait for the writer");
     assert.equal(f.database.db.pragma("busy_timeout", { simple: true }), timeout);
@@ -94,16 +94,82 @@ test("D8 erasure invalidates a validation already handed back for application", 
 });
 
 test("D8 filesystem-only audio mutation invalidates the final application handoff", async () => {
-  const f = await fixture(34,0);
+  const f = await fixture(34, 0);
   try {
-    const {runJob,reportStillCurrent}=require("../../src/helpers/speakerInAppCalibration");
-    const options={codecModule:require.resolve("../lib/fakeAudioCodec")};
-    const job={state:"running",progress:{processedRows:0,reembeddedRows:0,bytesRead:0}};
-    await runJob(job,f.database,f.store,{kind:"all"},{notes:1,rows:1},f.model,options);
-    assert.equal(await reportStillCurrent(job.report,f.database,f.store,f.model,options),true);
-    const changes=f.database.db.prepare("SELECT total_changes() AS n").get().n;
-    f.store.setKeep(job.report.evidence.revisions[0].noteId,true);
-    assert.equal(f.database.db.prepare("SELECT total_changes() AS n").get().n,changes);
-    assert.throws(() => require("../../src/helpers/speakerCalibrationAction").apply(f.database,job.report),/evidence changed/);
-  } finally { f.close(); }
+    const { runJob, reportStillCurrent } = require("../../src/helpers/speakerInAppCalibration");
+    const options = { codecModule: require.resolve("../lib/fakeAudioCodec") };
+    const job = {
+      state: "running",
+      progress: { processedRows: 0, reembeddedRows: 0, bytesRead: 0 },
+    };
+    await runJob(
+      job,
+      f.database,
+      f.store,
+      { kind: "all" },
+      { notes: 1, rows: 1 },
+      f.model,
+      options
+    );
+    assert.equal(await reportStillCurrent(job.report, f.database, f.store, f.model, options), true);
+    const changes = f.database.db.prepare("SELECT total_changes() AS n").get().n;
+    f.store.setKeep(job.report.evidence.revisions[0].noteId, true);
+    assert.equal(f.database.db.prepare("SELECT total_changes() AS n").get().n, changes);
+    assert.throws(
+      () => require("../../src/helpers/speakerCalibrationAction").apply(f.database, job.report),
+      /evidence changed/
+    );
+  } finally {
+    f.close();
+  }
+});
+
+test("D8 validation refusal returns preparation diagnostics and typed failures", async () => {
+  const f = await fixture(34, 0);
+  try {
+    const { runJob, reportStillCurrent } = require("../../src/helpers/speakerInAppCalibration");
+    const options = { codecModule: require.resolve("../lib/fakeAudioCodec") };
+    const job = {
+      state: "running",
+      progress: { processedRows: 0, reembeddedRows: 0, bytesRead: 0 },
+    };
+    await runJob(
+      job,
+      f.database,
+      f.store,
+      { kind: "all" },
+      { notes: 1, rows: 1 },
+      f.model,
+      options
+    );
+    const row = job.report.evidence.revisions[0];
+    const note = f.database.getNote(row.noteId),
+      doc = JSON.parse(note.transcript);
+    doc.rows.find((value) => value.id === row.rowId).text = "changed after calibration";
+    f.database.updateNote(row.noteId, { transcript: JSON.stringify(doc) });
+    const diagnostics = {};
+    assert.equal(
+      await reportStillCurrent(job.report, f.database, f.store, f.model, {
+        ...options,
+        diagnostics,
+      }),
+      false
+    );
+    assert.ok(diagnostics.preparation, "validation refusal retains its preparation diagnostics");
+    assert.ok(diagnostics.preparation.connectionClosedMonotonicMs > 0);
+    assert.equal(diagnostics.preparation.databaseCopyBytes, 0);
+    f.database.db.exec("DROP TABLE note_speaker_completion");
+    const failed = {};
+    await assert.rejects(
+      reportStillCurrent(job.report, f.database, f.store, f.model, {
+        ...options,
+        diagnostics: failed,
+      }),
+      { code: "calibration_schema_unsupported" }
+    );
+    assert.equal(failed.errorDetails.code, "calibration_schema_unsupported");
+    assert.ok(failed.preparation.connectionClosedMonotonicMs > 0);
+  } finally {
+    f.close();
+  }
 });
