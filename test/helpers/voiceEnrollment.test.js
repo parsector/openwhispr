@@ -826,7 +826,9 @@ test("a busy database refuses save without consuming completed playback", async 
   const { token } = enrollment.play(f.db, f.audio, candidate.id);
   f.completeReview(candidate.id, token);
   const Sqlite = require("better-sqlite3");
-  const blocker = new Sqlite(f.db.db.name);
+  const blocker = new Sqlite(f.db.db.name, {
+    nativeBinding: require("../../src/helpers/calibrationNativeReader").bindingPath(),
+  });
   t.after(() => blocker.close());
   f.db.db.pragma("busy_timeout = 1");
   blocker.exec("BEGIN IMMEDIATE");
