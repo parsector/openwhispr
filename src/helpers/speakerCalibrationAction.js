@@ -14,16 +14,21 @@ function apply(database, report) {
     if (!expected) throw Error("Run calibration validation before applying");
     const db = database.db;
     const timeout = db.pragma("busy_timeout", { simple: true });
+    const previous = thresholds.current();
+    let applied = false;
     try {
       db.pragma("busy_timeout=0");
       return db
         .transaction(() => {
           if (marker(database) !== expected)
             throw Error("Calibration evidence changed; run calibration again");
-          return applyReserved(database, report);
+          const result = applyReserved(database, report);
+          applied = true;
+          return result;
         })
         .immediate();
     } catch (error) {
+      if (applied) thresholds.restore(previous);
       if (/^SQLITE_(BUSY|LOCKED)/.test(error.code || ""))
         throw Object.assign(
           require("./calibrationNativeReader").refusal("calibration_db_busy", error),

@@ -173,3 +173,46 @@ test("D8 validation refusal returns preparation diagnostics and typed failures",
     f.close();
   }
 });
+
+test("D8 failed outer reservation commit restores threshold settings and history", async () => {
+  const fs = require("node:fs");
+  const path = require("node:path");
+  const thresholds = require("../../src/helpers/speakerDecisionThresholds");
+  const { buildReport } = require("../../src/helpers/speakerInAppCalibration");
+  const { recommendationFixture } = require("../lib/speakerRecommendationFixture");
+  const f = await fixture(34, 0);
+  try {
+    const file = path.join(f.store.root, "d8-thresholds.json");
+    thresholds.configure(file);
+    const previous = thresholds.apply(thresholds.DEFAULTS);
+    const saved = fs.readFileSync(file, "utf8");
+    f.database.db.pragma("foreign_keys=ON");
+    f.database.db.exec(`
+      CREATE TABLE speaker_calibration_actions (
+        id TEXT PRIMARY KEY, snapshot TEXT NOT NULL,
+        created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
+      CREATE TABLE d8_commit_parent(id INTEGER PRIMARY KEY);
+      CREATE TABLE d8_commit_child(parent_id INTEGER REFERENCES d8_commit_parent(id)
+        DEFERRABLE INITIALLY DEFERRED);
+      CREATE TRIGGER d8_fail_outer_commit AFTER INSERT ON speaker_calibration_actions
+        BEGIN INSERT INTO d8_commit_child VALUES(99); END;
+    `);
+    const report = { ...buildReport(recommendationFixture()), preparationVersion: 1 };
+    validations.set(report, marker(f.database));
+    assert.throws(
+      () => require("../../src/helpers/speakerCalibrationAction").apply(f.database, report),
+      { code: "SQLITE_CONSTRAINT_FOREIGNKEY" }
+    );
+    assert.deepEqual(thresholds.current(), previous);
+    assert.equal(fs.readFileSync(file, "utf8"), saved);
+    assert.equal(
+      f.database.db.prepare("SELECT count(*) AS n FROM speaker_calibration_actions").get().n,
+      0
+    );
+    assert.equal(f.database.db.prepare("SELECT count(*) AS n FROM d8_commit_child").get().n, 0);
+    assert.equal(f.database.db.inTransaction, false);
+  } finally {
+    thresholds.configure(null);
+    f.close();
+  }
+});
