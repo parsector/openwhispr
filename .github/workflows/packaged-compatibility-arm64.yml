@@ -1,4 +1,4 @@
-name: D8 arm64 gate
+name: Packaged compatibility gate (arm64)
 
 # macOS arm64 hosted capacity is scarce: the job is cancelled with "not acquired
 # by Runner of type hosted even after multiple attempts" after ~15 minutes of
@@ -7,7 +7,7 @@ name: D8 arm64 gate
 on:
   workflow_dispatch:
   push:
-    branches: [feat/d8-live-db]
+    branches: [feat/d8-live-db, master]
 
 permissions:
   contents: read

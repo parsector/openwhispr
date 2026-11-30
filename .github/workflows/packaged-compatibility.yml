@@ -1,9 +1,9 @@
-name: D8 packaged native reader
+name: Packaged compatibility gate
 
 on:
   workflow_dispatch:
   push:
-    branches: [feat/d8-live-db]
+    branches: [feat/d8-live-db, master]
 
 permissions:
   contents: read
@@ -11,8 +11,8 @@ permissions:
 concurrency:
   group: d8-packaged-reader-${{ github.ref }}
   # macOS arm64 hosted capacity is scarce and cancels itself after repeated
-  # acquisition attempts, so the arm64 proof lives in d8-arm64-gate.yml and is
-  # re-dispatched there. This workflow no longer carries that leg.
+  # acquisition attempts, so the arm64 proof lives in
+  # packaged-compatibility-arm64.yml and is re-dispatched there.
   cancel-in-progress: false
 
 jobs:
