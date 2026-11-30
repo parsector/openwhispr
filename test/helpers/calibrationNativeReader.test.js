@@ -1,8 +1,8 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
-const os = require("node:os");
 const path = require("node:path");
+const createTempDir = require("../lib/tempDir");
 const { Worker } = require("node:worker_threads");
 const SQLite = require("better-sqlite3");
 const { openCalibrationReader: openReader } = require("../../src/helpers/calibrationNativeReader");
@@ -20,7 +20,7 @@ const openCalibrationReader = (filename, options) =>
 test.before(() => require("../../scripts/build-calibration-sqlite").build({ runtime: "node" }));
 
 function fixture() {
-  const directory = fs.mkdtempSync(path.join(os.tmpdir(), "d8-native-"));
+  const directory = createTempDir("d8-native-");
   const filename = path.join(
     directory,
     process.platform === "win32" ? "Grüße # %.db" : "Grüße # ? %.db"
