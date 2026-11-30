@@ -3,7 +3,6 @@ const { analyzeWav } = require("../../src/helpers/voiceEnrollmentSuitability");
 function configure(database, store, extractor) {
   const service = analysis.configure(database, store, {
     modelIdentity: "deterministic-test-speaker",
-    scheduleReview: true,
     run: (wav, options) => analyzeWav(wav, extractor, options),
   });
   return service;

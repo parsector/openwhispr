@@ -212,13 +212,19 @@ test("cold listing decodes nothing, has no pending rows, and every ready span sa
   f.changeExtractor(async () => {
     throw Error("Save must not infer");
   });
-  const review = require("../../src/helpers/peopleActions").listReviewRows(
+  const people = require("../../src/helpers/peopleActions");
+  const review = people.listReviewRows(
     f.db,
     f.person.id,
     f.store
   );
+  assert.equal(review.length, 1);
   assert.equal(review[0].eligibilityReason, null);
+  const page = people.reviewRowsPage(f.db, f.person.id, f.store, false, f.noteId);
+  assert.equal(page.rows.length, 1);
+  assert.equal(page.rows[0].eligibilityReason, null);
   const played = enrollment.play(f.db, f.store, candidate.id);
+  assert.equal(played.state, "available");
   f.advance();
   assert.equal(enrollment.complete(f.db, f.store, candidate.id, played.token).success, true);
   const saved = await enrollment.decide(f.db, f.store, null, candidate.id, "approve", played.token);

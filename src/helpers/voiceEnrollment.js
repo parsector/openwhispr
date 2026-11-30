@@ -612,7 +612,7 @@ function createEligibilityContext(database, store, { enqueue = false } = {}) {
     const service = analysisStore.get(database, store);
     const prepared = service.request(
       { ...span, sourceRevision: generations.get(args[0].id) },
-      !!(enqueue || (args[4] && service.options.scheduleReview))
+      enqueue
     );
     if (prepared.state !== "ready")
       return { ...facts, reason: prepared.reason, state: prepared.state };

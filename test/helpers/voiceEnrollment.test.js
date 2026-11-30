@@ -31,7 +31,8 @@ test('B45 every offered span can be approved without a late acoustic refusal', a
   const span = f.audio.span;
   f.audio.span = (...args) => {
     const audio = span(...args);
-    for (let i = 44; i < audio.wav.length; i += 2) audio.wav.writeInt16LE(160, i);
+    if (args[1] === 'mic')
+      for (let i = 44; i < audio.wav.length; i += 2) audio.wav.writeInt16LE(160, i);
     return audio;
   };
   const candidates = (await readyEnrollment(enrollment.listCandidates, [f.db, f.audio, f.person.id]));
@@ -42,6 +43,7 @@ test('B45 every offered span can be approved without a late acoustic refusal', a
     assert.equal(saved.success, true, `offered span refused at save: ${saved.error}`);
   }
   assert.equal(candidates.length, 0, 'quiet canonical PCM must be excluded before offering');
+  assert.equal(enrollment.candidateReport(f.db, f.audio, f.person.id).reasons.quiet, 1);
 });
 
 test('decision timing emits one structured debug line after renderer refresh', async t => {
@@ -68,6 +70,30 @@ test('decision timing emits one structured debug line after renderer refresh', a
   assert.equal(lines[0].decode_count, 1);
 });
 
+test('review alone queues no candidate or historical analysis; opening enrolment prepares paged and bulk review', async t => {
+  const f = fixture(t);
+  const { noteId } = f.note('read-only-review');
+  const clips = require('../../src/helpers/voiceExemplarAudio');
+  const audio = f.audio.span(noteId, 'mic', 0.25, 3.75);
+  clips.save(f.db.db, { id: 'historical-review', profileId: f.person.id, noteId,
+    recordingId: f.recordingId(noteId), rowIds: ['old-row'], revision: 'old-policy',
+    track: 'mic', startSample: 6000, endSample: 90000, durationSeconds: 3.5 },
+    audio.wav, clips.seal(f.audio, audio.wav), Buffer.from(new Float32Array(192).fill(1).buffer));
+  const analysis = require('../../src/helpers/voiceEnrollmentAnalysis');
+  reviewRowsPage(f.db, f.person.id, f.audio, false, noteId);
+  const bulk = listReviewRows(f.db, f.person.id, f.audio);
+  assert.equal(bulk.length, 1);
+  assert.equal(bulk[0].eligibilityReason, 'analysing');
+  assert.equal(f.db.db.prepare('SELECT COUNT(*) n FROM voice_analysis_sources').get().n, 0);
+  await analysis.whenIdle();
+  assert.equal(f.db.db.prepare('SELECT COUNT(*) n FROM voice_analysis_sources').get().n, 0);
+  const candidates = await readyEnrollment(enrollment.listCandidates, [f.db, f.audio, f.person.id]);
+  assert.equal(candidates.length, 1);
+  assert.equal(listReviewRows(f.db, f.person.id, f.audio)[0].eligibilityReason, null);
+  assert.equal(reviewRowsPage(f.db, f.person.id, f.audio, false, noteId).rows[0].eligibilityReason, null);
+  assert.equal(f.db.db.prepare("SELECT COUNT(*) n FROM voice_analysis_sources WHERE sample_id='historical-review'").get().n, 1);
+});
+
 test('review eligibility matches enrolment after owner labels, and changes when audio expires', async t => {
   const f = fixture(t);
   // Begin with unlabelled rows: an ordinary transcript save cannot erase a
@@ -85,14 +111,9 @@ test('review eligibility matches enrolment after owner labels, and changes when 
   doc.rows[3].audioSpan.trackId = 'system';
   f.db.updateNote(noteId, { transcript: JSON.stringify(doc) });
   f.audio.spanAvailable = (_note, _track, start) => start !== 5 * 24000 + 6000;
-  const before = (await readyEnrollment(listReviewRows, [f.db, null, f.audio]));
-  const byId = new Map(before.map(row => [row.rowId, row.eligibilityReason]));
-  assert.deepEqual([...before.map(row => row.rowId)], ['review-4', 'review-3', 'review-2', 'review-1', 'review-0']);
-  assert.equal(byId.get('review-0'), null);
-  assert.equal(byId.get('review-1'), 'short');
-  assert.equal(byId.get('review-2'), 'overlap');
-  assert.equal(byId.get('review-3'), 'resolution');
-  assert.equal(byId.get('review-4'), null);
+  assert.deepEqual(listReviewRows(f.db, null, f.audio).map(row => row.eligibilityReason),
+    ['analysing', 'resolution', 'overlap', 'short', 'analysing']);
+  assert.equal(f.db.db.prepare('SELECT COUNT(*) n FROM voice_analysis_sources').get().n, 0);
   const { applySpeakerCorrection } = require('../../src/helpers/speakerCorrectionTransaction');
   for (const row of doc.rows) {
     assert.equal(applySpeakerCorrection(f.db, null, {
@@ -101,6 +122,14 @@ test('review eligibility matches enrolment after owner labels, and changes when 
     }).success, true);
   }
   const offered = new Set((await readyEnrollment(enrollment.listCandidates, [f.db, f.audio, f.person.id])).map(c => c.rowIds[0]));
+  const before = listReviewRows(f.db, f.person.id, f.audio);
+  const byId = new Map(before.map(row => [row.rowId, row.eligibilityReason]));
+  assert.deepEqual([...before.map(row => row.rowId)], ['review-4', 'review-3', 'review-2', 'review-1', 'review-0']);
+  assert.equal(byId.get('review-0'), null);
+  assert.equal(byId.get('review-1'), 'short');
+  assert.equal(byId.get('review-2'), 'overlap');
+  assert.equal(byId.get('review-3'), 'resolution');
+  assert.equal(byId.get('review-4'), null);
   for (const [rowId, reason] of byId) assert.equal(offered.has(rowId), reason === null, rowId);
   for (const candidate of (await readyEnrollment(enrollment.listCandidates, [f.db, f.audio, f.person.id]))) {
     const playback = enrollment.play(f.db, f.audio, candidate.id);
@@ -109,7 +138,7 @@ test('review eligibility matches enrolment after owner labels, and changes when 
     assert.equal((await enrollment.decide(f.db, f.audio, f.extractor, candidate.id, 'approve', playback.token)).success, true);
   }
   f.audio.status = () => ({ state: 'expired', bytes: 0 });
-  const afterExpiry = new Map((await readyEnrollment(listReviewRows, [f.db, f.person.id, f.audio])).map(row => [row.rowId, row.eligibilityReason]));
+  const afterExpiry = new Map(listReviewRows(f.db, f.person.id, f.audio).map(row => [row.rowId, row.eligibilityReason]));
   assert.equal(afterExpiry.get('review-0'), 'reviewed');
   assert.equal(afterExpiry.get('review-4'), 'reviewed');
   assert.equal(afterExpiry.get('review-3'), 'audio');
@@ -122,12 +151,13 @@ test('review and enrolment use the whole shared span, echo guard, and sample cap
   const doc = JSON.parse(f.db.getNote(noteId).transcript);
   doc.rows[1].audioSpan = { ...doc.rows[0].audioSpan };
   f.db.updateNote(noteId, { transcript: JSON.stringify(doc) });
-  assert.deepEqual((await readyEnrollment(listReviewRows, [f.db, f.person.id, f.audio])).map(row => row.eligibilityReason), [null, null]);
+  await readyEnrollment(enrollment.listCandidates, [f.db, f.audio, f.person.id]);
+  assert.deepEqual(listReviewRows(f.db, f.person.id, f.audio).map(row => row.eligibilityReason), [null, null]);
   assert.deepEqual((await readyEnrollment(enrollment.listCandidates, [f.db, f.audio, f.person.id])).map(c => c.rowIds[0]), ['shared-0', 'shared-1']);
 
   doc.rows[0].recordingId = 'different-recording';
   f.db.updateNote(noteId, { transcript: JSON.stringify(doc) });
-  assert.deepEqual((await readyEnrollment(listReviewRows, [f.db, f.person.id, f.audio])).map(row => row.eligibilityReason), [null, 'resolution']);
+  assert.deepEqual(listReviewRows(f.db, f.person.id, f.audio).map(row => row.eligibilityReason), [null, 'resolution']);
   assert.deepEqual((await readyEnrollment(enrollment.listCandidates, [f.db, f.audio, f.person.id])).map(c => c.rowIds[0]), ['shared-1']);
   delete doc.rows[0].recordingId;
   f.db.updateNote(noteId, { transcript: JSON.stringify(doc) });
@@ -138,12 +168,13 @@ test('review and enrolment use the whole shared span, echo guard, and sample cap
   } });
   const sharedSpan = f.audio.span;
   f.audio.span = (id, _track, ...args) => sharedSpan(id, 'mic', ...args);
-  assert.deepEqual((await readyEnrollment(listReviewRows, [f.db, f.person.id, f.audio])).map(row => row.eligibilityReason), ['overlap', 'overlap']);
+  await readyEnrollment(enrollment.listCandidates, [f.db, f.audio, f.person.id]);
+  assert.deepEqual(listReviewRows(f.db, f.person.id, f.audio).map(row => row.eligibilityReason), ['overlap', 'overlap']);
   assert.equal((await readyEnrollment(enrollment.listCandidates, [f.db, f.audio, f.person.id])).length, 0);
 
   f.audio.status = () => ({ state: 'complete', recordingId: f.recordingId(noteId) });
   f.seedCap(noteId);
-  assert.deepEqual((await readyEnrollment(listReviewRows, [f.db, f.person.id, f.audio])).map(row => row.eligibilityReason), ['limit', 'limit']);
+  assert.deepEqual(listReviewRows(f.db, f.person.id, f.audio).map(row => row.eligibilityReason), ['limit', 'limit']);
   assert.equal((await readyEnrollment(enrollment.listCandidates, [f.db, f.audio, f.person.id])).length, 0);
 });
 
@@ -430,21 +461,22 @@ test('review cache recomputes only edited notes and keeps the person cap live', 
   const original = require('../../src/helpers/meetingAudioSpan.mjs').resolveMeetingAudioSpan;
   let resolved = 0;
   f.audio.resolveMeetingAudioSpan = (...args) => { resolved++; return original(...args); };
-  const cold = (await readyEnrollment(listReviewRows, [f.db, f.person.id, f.audio]));
+  await readyEnrollment(enrollment.listCandidates, [f.db, f.audio, f.person.id]);
+  const cold = listReviewRows(f.db, f.person.id, f.audio);
   assert.ok(resolved >= 4);
   resolved = 0;
-  assert.deepEqual((await readyEnrollment(listReviewRows, [f.db, f.person.id, f.audio])), cold);
+  assert.deepEqual(listReviewRows(f.db, f.person.id, f.audio), cold);
   assert.ok(resolved > 0, 'second open rechecks current evidence');
   const doc = JSON.parse(f.db.getNote(one).transcript);
   doc.rows[0].text = 'edited';
   f.db.updateNote(one, { transcript: JSON.stringify(doc) });
-  assert.deepEqual((await readyEnrollment(reviewRowsPage, [f.db, f.person.id, f.audio])).pending, [one]);
-  (await readyEnrollment(listReviewRows, [f.db, f.person.id, f.audio]));
+  assert.deepEqual(reviewRowsPage(f.db, f.person.id, f.audio).pending, [one]);
+  listReviewRows(f.db, f.person.id, f.audio);
   assert.ok(resolved > 0);
   assert.equal(f.db.db.prepare('SELECT COUNT(*) n FROM review_row_cache').get().n, 2);
   f.seedCap(two);
   resolved = 0;
-  assert.deepEqual((await readyEnrollment(listReviewRows, [f.db, f.person.id, f.audio])).map(row => row.eligibilityReason),
+  assert.deepEqual(listReviewRows(f.db, f.person.id, f.audio).map(row => row.eligibilityReason),
     ['limit', 'limit', 'limit', 'limit']);
   assert.ok(resolved > 0, 'review facts are checked even while the sample cap is live');
   assert.equal(f.db.deleteNote(one).success, true);
@@ -455,15 +487,16 @@ test('review cache invalidates for removed and expired audio and a rules-version
   const f = fixture(t);
   const one = f.note('one').noteId;
   const two = f.note('two').noteId;
-  (await readyEnrollment(listReviewRows, [f.db, f.person.id, f.audio]));
+  await readyEnrollment(enrollment.listCandidates, [f.db, f.audio, f.person.id]);
+  listReviewRows(f.db, f.person.id, f.audio);
   f.audio.status = noteId => ({ state: noteId === one ? 'deleted' : 'complete', recordingId: f.recordingId(noteId) });
-  assert.deepEqual((await readyEnrollment(reviewRowsPage, [f.db, f.person.id, f.audio])).pending, [one]);
-  (await readyEnrollment(listReviewRows, [f.db, f.person.id, f.audio]));
-  assert.equal((await readyEnrollment(listReviewRows, [f.db, f.person.id, f.audio])).find(row => row.noteId === one).eligibilityReason, 'audio');
+  assert.deepEqual(reviewRowsPage(f.db, f.person.id, f.audio).pending, [one]);
+  listReviewRows(f.db, f.person.id, f.audio);
+  assert.equal(listReviewRows(f.db, f.person.id, f.audio).find(row => row.noteId === one).eligibilityReason, 'audio');
   f.audio.status = noteId => ({ state: noteId === two ? 'expired' : 'deleted', recordingId: f.recordingId(noteId) });
-  assert.deepEqual((await readyEnrollment(reviewRowsPage, [f.db, f.person.id, f.audio])).pending, [two]);
-  (await readyEnrollment(listReviewRows, [f.db, f.person.id, f.audio]));
-  assert.deepEqual((await readyEnrollment(reviewRowsPage, [f.db, f.person.id, f.audio, false, null, REVIEW_RULES_VERSION + 1])).pending,
+  assert.deepEqual(reviewRowsPage(f.db, f.person.id, f.audio).pending, [two]);
+  listReviewRows(f.db, f.person.id, f.audio);
+  assert.deepEqual(reviewRowsPage(f.db, f.person.id, f.audio, false, null, REVIEW_RULES_VERSION + 1).pending,
     [one, two]);
 });
 
@@ -475,16 +508,17 @@ test('twenty-recording review benchmark preserves ordering and grouped reasons o
     doc.rows[0].uncertainty = { reason: index % 2 ? 'close_match' : 'overlapping_speech' };
     f.db.updateNote(noteId, { transcript: JSON.stringify(doc) });
   }
+  await readyEnrollment(enrollment.listCandidates, [f.db, f.audio, f.person.id]);
   const original = require('../../src/helpers/meetingAudioSpan.mjs').resolveMeetingAudioSpan;
   let resolved = 0;
   f.audio.resolveMeetingAudioSpan = (...args) => { resolved++; return original(...args); };
   const coldStart = performance.now();
-  const cold = (await readyEnrollment(listReviewRows, [f.db, null, f.audio, true]));
+  const cold = listReviewRows(f.db, null, f.audio, true);
   const coldMs = performance.now() - coldStart;
   const coldResolutions = resolved;
   resolved = 0;
   const warmStart = performance.now();
-  const warm = (await readyEnrollment(listReviewRows, [f.db, null, f.audio, true]));
+  const warm = listReviewRows(f.db, null, f.audio, true);
   const warmMs = performance.now() - warmStart;
   assert.deepEqual(warm, cold);
   assert.equal(cold.length, 20);
@@ -1137,7 +1171,7 @@ test('deleting recording audio preserves approved audio and vectors and blocks r
   const decision = await enrollment.decide(f.db, store, f.extractor, candidate.id, 'approve', token);
   assert.equal(decision.success, true);
   assert.equal(f.db.db.prepare('SELECT COUNT(*) n FROM voice_exemplars').get().n, 1);
-  (await readyEnrollment(listReviewRows, [f.db, f.person.id, store]));
+  listReviewRows(f.db, f.person.id, store);
   assert.equal(f.db.db.prepare('SELECT COUNT(*) n FROM review_row_cache WHERE note_id = ?').get(noteId).n, 1);
   store.delete(noteId);
   assert.equal(f.db.db.prepare('SELECT COUNT(*) n FROM review_row_cache WHERE note_id = ?').get(noteId).n, 0);
@@ -1163,12 +1197,13 @@ test('retention expiry makes a persisted review fact stale before the audio swee
   const doc = JSON.parse(f.db.getNote(noteId).transcript);
   doc.rows[0].audioSpan.recordingId = store.status(noteId).recordingId;
   f.db.updateNote(noteId, { transcript: JSON.stringify(doc) });
-  (await readyEnrollment(listReviewRows, [f.db, f.person.id, store]));
-  assert.deepEqual((await readyEnrollment(reviewRowsPage, [f.db, f.person.id, store])).pending, []);
+  await readyEnrollment(enrollment.listCandidates, [f.db, store, f.person.id]);
+  listReviewRows(f.db, f.person.id, store);
+  assert.deepEqual(reviewRowsPage(f.db, f.person.id, store).pending, []);
   now += 3 * 86400000;
   assert.equal(store.status(noteId).state, 'expired');
-  assert.deepEqual((await readyEnrollment(reviewRowsPage, [f.db, f.person.id, store])).pending, [noteId]);
-  assert.equal((await readyEnrollment(listReviewRows, [f.db, f.person.id, store]))[0].eligibilityReason, 'audio');
+  assert.deepEqual(reviewRowsPage(f.db, f.person.id, store).pending, [noteId]);
+  assert.equal(listReviewRows(f.db, f.person.id, store)[0].eligibilityReason, 'audio');
   store.purgeAll();
   assert.equal(f.db.db.prepare('SELECT COUNT(*) n FROM review_row_cache').get().n, 0);
 });
