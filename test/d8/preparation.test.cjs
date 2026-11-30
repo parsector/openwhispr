@@ -63,6 +63,9 @@ test("D8 no database access occurs after prepared", async () => {
         true
       );
       await prepared.verifyFilesystem();
+      await require("../../src/helpers/calibrationFilesystemEvidence").verify(
+        prepared.filesystemEvidence
+      );
     } finally {
       SQLite.prototype.prepare = original;
     }

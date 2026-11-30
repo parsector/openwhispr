@@ -27,6 +27,7 @@ async function runWorker(entry, database, store, scope, budget, model, options =
   let lastMessage = Date.now();
   const brokered = new Set();
   let modelBinding;
+  let filesystemEvidence;
   let finalCheckError;
   try {
     await fs.mkdir(base, { recursive: true, mode: 0o700 });
@@ -223,6 +224,7 @@ async function runWorker(entry, database, store, scope, budget, model, options =
             job.report =
               message.reportJson === undefined ? message.report : JSON.parse(message.reportJson);
             job.validationCurrent = message.validationCurrent;
+            filesystemEvidence = message.filesystemEvidence;
             job.metrics = message.metrics;
             Object.assign(job.progress, message.progress);
             terminalState = "complete";
@@ -276,7 +278,13 @@ async function runWorker(entry, database, store, scope, budget, model, options =
     await entry.cleanup();
     if (terminalState === "complete" && !job.cancelled) {
       try {
-        job.checkModelGeneration?.();
+        // Termination, broker draining and scratch removal all yield. Recheck
+        // captured source files after those awaits, before publishing success.
+        await require("./calibrationFilesystemEvidence").verify(
+          filesystemEvidence,
+          () => job.cancelled
+        );
+        if (!job.cancelled) job.checkModelGeneration?.();
       } catch (error) {
         delete job.report;
         job.validationCurrent = false;

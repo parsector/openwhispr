@@ -4,6 +4,7 @@ const { openCalibrationReader, refusal, abortCodes } = require("./calibrationNat
 const evidenceContexts = require("./calibrationPreparedEvidence");
 const Database = require("./database");
 const { MeetingAudioStore } = require("./meetingAudioStore");
+const filesystemEvidence = require("./calibrationFilesystemEvidence");
 const { EMBEDDING_DIM, EMBEDDING_VERSION } = require("../constants/speakerDetection.json");
 const { collectRowsAsync } = require("./speakerInAppCalibration");
 const { classifyEvidence } = require("./voiceRecordingIdentity");
@@ -321,15 +322,13 @@ async function prepareCalibrationInputs(request, control = {}) {
       return identities.get(noteId);
     };
     const revisions = new Map();
-    const manifestIdentity = (noteId) => {
-      try {
-        const stat = fs.statSync(store._manifestPath(noteId), { bigint: true });
-        return [stat.dev, stat.ino, stat.size, stat.mtimeNs, stat.ctimeNs].map(String).join(":");
-      } catch (error) {
-        if (error.code === "ENOENT") return null;
-        throw error;
-      }
+    const handoffEvidence = [];
+    const captureFile = (file, identity) => {
+      const evidence = [file, identity];
+      retain(evidence);
+      handoffEvidence.push(evidence);
     };
+    const manifestIdentity = (noteId) => filesystemEvidence.capture(store._manifestPath(noteId));
     const revision = (receiver, noteId) =>
       JSON.stringify([
         manifestIdentity(noteId),
@@ -343,6 +342,12 @@ async function prepareCalibrationInputs(request, control = {}) {
           if (manifestIdentity(noteId) !== before) throw refusal("calibration_evidence_changed");
           manifests.set(noteId, value);
           retain(value);
+          captureFile(store._manifestPath(noteId), before);
+          for (const track of ["mic", "system"])
+            for (const chunk of value?.tracks?.[track]?.chunks || []) {
+              const file = store._chunkFile(noteId, chunk.file);
+              captureFile(file, filesystemEvidence.capture(file));
+            }
           const captured = revision(store, noteId);
           revisions.set(noteId, captured);
           retain([noteId, captured]);
@@ -646,12 +651,14 @@ async function prepareCalibrationInputs(request, control = {}) {
     await freezeFacts(collected, boundary);
     await freezeFacts(scoringProfiles, boundary);
     await freezeFacts(fingerprints, boundary);
+    await freezeFacts(handoffEvidence, boundary);
     check();
     result = {
       collected,
       fingerprints,
       preparation,
       verifyFilesystem,
+      filesystemEvidence: handoffEvidence,
       store,
       verifications: Object.freeze({ get: (id) => verifications.get(id) }),
       provenance: Object.freeze({ get: (id) => provenance.get(id) }),

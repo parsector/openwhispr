@@ -188,6 +188,109 @@ test("P2-3 terminal filesystem check follows asynchronous broker model verificat
   }
 });
 
+for (const validation of [false, true]) {
+  test(`P2-3 ${validation ? "validation-cleanup" : "report-cleanup"} rejects manifests deleted during worker termination`, async () => {
+    const f = await fixture(34, 0, undefined, { voicedAudio: true });
+    const job = jobFor();
+    let removed = 0;
+    class CleanupMutationWorker extends Worker {
+      async terminate() {
+        assert.equal(job.readerClosed || validation, true);
+        for (const name of fs.readdirSync(f.store.root).filter((name) => /^\d+$/.test(name))) {
+          const file = path.join(f.store.root, name, "manifest.json");
+          if (fs.existsSync(file)) {
+            fs.unlinkSync(file);
+            removed++;
+          }
+        }
+        return super.terminate();
+      }
+    }
+    try {
+      if (validation) await run(f, job);
+      const diagnostics = {};
+      await assert.rejects(
+        validation
+          ? api().reportStillCurrent(job.report, f.database, f.store, f.model, {
+              ...options,
+              WorkerClass: CleanupMutationWorker,
+              diagnostics,
+            })
+          : run(f, job, f.model, { WorkerClass: CleanupMutationWorker }),
+        { code: "calibration_evidence_changed" }
+      );
+      assert.equal(removed, 34);
+      if (validation) {
+        assert.equal(diagnostics.state, "failed");
+        assert.equal(diagnostics.errorDetails.code, "calibration_evidence_changed");
+        assert.equal(
+          require("../../src/helpers/calibrationValidationMarker").validations.has(job.report),
+          false
+        );
+      } else {
+        assert.equal(job.state, "failed");
+        assert.ok(!job.report);
+        assert.equal(job.errorDetails.code, "calibration_evidence_changed");
+        assert.equal(job.workerStopped, true);
+      }
+      assert.deepEqual(fs.readdirSync(`${f.store.root}.calibration-jobs`), []);
+      assert.equal(f.database.db.pragma("wal_checkpoint(TRUNCATE)")[0].busy, 0);
+    } finally {
+      f.close();
+    }
+  });
+}
+
+for (const validation of [false, true]) {
+  test(`P2-3 ${validation ? "validation" : "report"} refuses changed ${validation ? "chunk" : "manifest"} at scratch removal`, async () => {
+    const f = await fixture(34, 0, undefined, { voicedAudio: true });
+    const job = jobFor();
+    const promises = require("node:fs/promises");
+    const originalRm = promises.rm;
+    let changed = false;
+    try {
+      if (validation) await run(f, job);
+      promises.rm = async (target, ...args) => {
+        await originalRm(target, ...args);
+        if (path.dirname(target) !== `${f.store.root}.calibration-jobs`) return;
+        const noteId = job.report.evidence.revisions.find((row) => !row.exemplarId).noteId;
+        const manifestFile = path.join(f.store.root, String(noteId), "manifest.json");
+        const manifest = JSON.parse(fs.readFileSync(manifestFile));
+        if (validation) {
+          const chunk = path.join(f.store.root, String(noteId), manifest.tracks.mic.chunks[0].file);
+          const bytes = fs.readFileSync(chunk);
+          bytes[0] ^= 1;
+          fs.writeFileSync(chunk, bytes);
+        } else {
+          manifest.recordingId = "changed-during-scratch-removal";
+          fs.writeFileSync(manifestFile, JSON.stringify(manifest));
+        }
+        changed = true;
+      };
+      await assert.rejects(
+        validation
+          ? api().reportStillCurrent(job.report, f.database, f.store, f.model, options)
+          : run(f, job),
+        { code: "calibration_evidence_changed" }
+      );
+      assert.equal(changed, true);
+      if (validation)
+        assert.equal(
+          require("../../src/helpers/calibrationValidationMarker").validations.has(job.report),
+          false
+        );
+      else {
+        assert.equal(job.state, "failed");
+        assert.ok(!job.report);
+      }
+      assert.deepEqual(fs.readdirSync(`${f.store.root}.calibration-jobs`), []);
+    } finally {
+      promises.rm = originalRm;
+      f.close();
+    }
+  });
+}
+
 test("P2-4 recording preparation wipes owned buffers when cancellation is caught by status", async () => {
   const f = await fixture(34, 0, undefined, { voicedAudio: true });
   const flag = new SharedArrayBuffer(4);

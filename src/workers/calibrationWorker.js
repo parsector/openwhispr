@@ -291,6 +291,7 @@ async function main() {
         throw refusal("calibration_model_changed");
     }
     await prepared.verifyFilesystem();
+    terminal.filesystemEvidence = prepared.filesystemEvidence;
     if (!data.validateReport) terminal.reportJson = JSON.stringify(job.report);
     job.progress.phase = "finishing";
     if (job.cancelled || Atomics.load(new Int32Array(data.flag), 0) === 1)
