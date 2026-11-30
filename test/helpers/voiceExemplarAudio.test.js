@@ -1762,9 +1762,25 @@ test("playback, candidate resolution and calibration prefer approved exemplars t
   const { runJob, reportStillCurrent } = require("../../src/helpers/speakerInAppCalibration");
   const modelPath = path.join(directory, "fake-model");
   fs.writeFileSync(modelPath, "test model");
+  // Approved vectors avoid inference, but calibration still binds the model file.
+  const modelIdentity = require("../../src/helpers/calibrationModelIdentity");
   const model = {
     isAvailable: () => true,
     getModelPath: () => modelPath,
+    async bindCalibrationModel(expected) {
+      const actual = await modelIdentity.identify(modelPath);
+      assert.deepEqual(actual, expected);
+      return actual;
+    },
+    assertCalibrationModel(binding) {
+      assert.equal(binding.modelPath, modelPath);
+      modelIdentity.assertFile(binding);
+    },
+    async validateCalibrationModel(binding) {
+      this.assertCalibrationModel(binding);
+      const actual = await modelIdentity.identify(modelPath);
+      assert.equal(actual.fingerprint, binding.fingerprint);
+    },
     extractEmbeddingFromSamples: () => {
       throw Error("Approved vector must not be reconstructed");
     },

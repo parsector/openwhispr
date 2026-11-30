@@ -3,6 +3,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
+const createTempDir = require("../lib/tempDir");
 const vm = require("node:vm");
 
 const WORKER_SOURCE = fs.readFileSync(path.resolve("src/workers/onnxWorker.js"), "utf8");
@@ -144,7 +145,7 @@ async function flush() {
 
 test("calibration binds ONNX to the exact hashed bytes and refuses process/session changes", async () => {
   const h = createHarness();
-  const directory = fs.mkdtempSync(path.join(require("node:os").tmpdir(), "calibration-model-"));
+  const directory = createTempDir("calibration-model-");
   const file = path.join(directory, "model.onnx");
   const { identify } = require("../../src/helpers/calibrationModelIdentity");
   try {
@@ -174,7 +175,7 @@ test("calibration binds ONNX to the exact hashed bytes and refuses process/sessi
 
 test("ONNX refuses a mismatched fingerprint before creating an inference session", async () => {
   const h = createHarness();
-  const directory = fs.mkdtempSync(path.join(require("node:os").tmpdir(), "calibration-model-"));
+  const directory = createTempDir("calibration-model-");
   const file = path.join(directory, "model.onnx");
   try {
     fs.writeFileSync(file, "replacement bytes");

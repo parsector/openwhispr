@@ -1,15 +1,15 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
-const os = require("node:os");
 const path = require("node:path");
+const createTempDir = require("../lib/tempDir");
 const { spawn } = require("node:child_process");
 const { execFileSync } = require("node:child_process");
 const { once } = require("node:events");
 const { openCalibrationReader, bindingPath } = require("../../src/helpers/calibrationNativeReader");
 
 test("D8 readonly hot-journal refusal never performs recovery writes", async () => {
-  const directory = fs.mkdtempSync(path.join(os.tmpdir(), "d8-hot-journal-"));
+  const directory = createTempDir("d8-hot-journal-");
   const filename = path.join(directory, "hot.db");
   const child = spawn(
     process.execPath,
@@ -69,7 +69,7 @@ test("D8 readonly hot-journal refusal never performs recovery writes", async () 
 });
 
 test("D8 unreadable WAL sidecars refuse admission without writable recovery", () => {
-  const directory = fs.mkdtempSync(path.join(os.tmpdir(), "d8-sidecar-permission-"));
+  const directory = createTempDir("d8-sidecar-permission-");
   const filename = path.join(directory, "permission.db");
   const writer = new (require("better-sqlite3"))(filename, { nativeBinding: bindingPath() });
   const files = [filename, filename + "-wal"];

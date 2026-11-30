@@ -2,6 +2,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
+const createTempDir = require("../lib/tempDir");
 const { chromium } = require("playwright");
 
 test("enrolment shows ready rows only, refreshes analysis counts, and cancels polling on close", async (t) => {
@@ -20,7 +21,7 @@ test("enrolment shows ready rows only, refreshes analysis counts, and cancels po
     fs.rmSync(html, { force: true });
     fs.rmSync(tsx, { force: true });
   });
-  const cacheDir = fs.mkdtempSync(path.join(require("node:os").tmpdir(), "b45-vite-"));
+  const cacheDir = createTempDir("b45-vite-");
   t.after(() => fs.rmSync(cacheDir, { recursive: true, force: true }));
   const { createServer } = await import("vite");
   const server = await createServer({
