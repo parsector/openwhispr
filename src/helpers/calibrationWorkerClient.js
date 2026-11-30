@@ -125,6 +125,10 @@ async function runWorker(entry, database, store, scope, budget, model, options =
             .catch(finish)
             .finally(() => {
               message.samples.fill(0);
+              // Inference has settled and no caller owns this transferred PCM.
+              // Release its backing allocation now: leaving thousands of wiped
+              // buffers for GC causes main-thread pauses during calibration.
+              message.samples.buffer.transfer(0);
               brokered.delete(pending);
             });
           brokered.add(pending);

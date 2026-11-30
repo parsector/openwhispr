@@ -510,11 +510,19 @@ test('R3 failed snapshot removal remains an erasure barrier on retry', async () 
   }
 });
 
-test('R4 approval undo waits for snapshot cleanup and brokered PCM release', async () => {
+test('R4 approval undo waits for snapshot cleanup and brokered PCM release', async (t) => {
   const f = await fixture(340, 90, undefined, { voicedAudio: true });
   const fs = require('node:fs'), path = require('node:path');
   const enrollment = require('../../src/helpers/voiceEnrollment');
-  let release, held;
+  let release, held, wipedBeforeRelease = false;
+  const transfer = ArrayBuffer.prototype.transfer;
+  t.mock.method(ArrayBuffer.prototype, 'transfer', function (...args) {
+    if (this === held?.buffer) {
+      assert.ok(held.every(value => value === 0), 'broker PCM is wiped before release');
+      wipedBeforeRelease = true;
+    }
+    return transfer.apply(this, args);
+  });
   const extracting = new Promise(resolve => { release = resolve; });
   let entered;
   const started = new Promise(resolve => { entered = resolve; });
@@ -569,7 +577,8 @@ test('R4 approval undo waits for snapshot cleanup and brokered PCM release', asy
     release(vector);
     assert.equal((await pending).success, true);
     assert.deepEqual(fs.readdirSync(directory), []);
-    assert.ok(held.every(value => value === 0), 'broker PCM is wiped before acknowledgement');
+    assert.ok(wipedBeforeRelease, 'broker PCM is wiped before acknowledgement');
+    assert.equal(held.buffer.detached, true, 'broker PCM backing memory is released before acknowledgement');
     assert.equal(f.database.db.prepare('SELECT id FROM voice_exemplar_audio WHERE id=?').get(candidate.id), undefined);
   } finally {
     release(vector); job.abortController?.abort();
