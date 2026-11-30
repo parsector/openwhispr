@@ -1,6 +1,14 @@
 type ThresholdPolicy = { similarityFloor: number; runnerUpMargin: number };
 
 type CalibrationReportBase = {
+  preparationVersion?: 1;
+  preparation?: Record<string, number | string | null>;
+  fingerprints?: {
+    profiles: string;
+    referenceEvidence?: string;
+    suppression?: string;
+    [key: string]: unknown;
+  };
   profileDistinctness?: ProfileDistinctnessDiagnostic;
   version: 3;
   id: string;

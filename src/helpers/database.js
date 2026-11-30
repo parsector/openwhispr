@@ -1,5 +1,12 @@
 const { EMBEDDING_DIM, EMBEDDING_VERSION } = require("../constants/speakerDetection.json");
-const Database = require("better-sqlite3");
+const SQLite = require("better-sqlite3");
+// Writer and reader must use the same SQLite library for lock coordination.
+function Database(filename, options) {
+  return new SQLite(filename, {
+    nativeBinding: require("./calibrationNativeReader").bindingPath(),
+    ...options,
+  });
+}
 const { dictionaryWordKey } = require("../utils/dictionaryWordKey");
 const {
   NOTE_TEXT_FIELDS,

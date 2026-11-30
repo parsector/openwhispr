@@ -15,6 +15,11 @@ async function runWorker(entry, database, store, scope, budget, model, options =
   job.abortController = new AbortController();
   const signal = job.abortController.signal;
   const started = Date.now();
+  const launchedNs = process.hrtime.bigint();
+  const deadlineNs = launchedNs + 15000n * 1000000n;
+  const flag = new SharedArrayBuffer(4);
+  let readerClosed = false,
+    terminalState = "failed";
   const base = jobsDirectory(store);
   let directory;
   let worker;
@@ -34,6 +39,9 @@ async function runWorker(entry, database, store, scope, budget, model, options =
     const key = store.encryption.getWorkerKey?.() ?? null;
     try {
       worker = new WorkerClass(path.join(__dirname, "../workers/calibrationWorker.js"), {
+        // This entry and its dependencies are runtime JavaScript. Inheriting a
+        // parent test/renderer TypeScript loader adds startup work to every job.
+        execArgv: options.livePreparation ? [] : process.execArgv,
         workerData: {
           databasePath: database.db.name,
           activeAccountId: database.activeAccountId ?? null,
@@ -46,6 +54,10 @@ async function runWorker(entry, database, store, scope, budget, model, options =
           modelPath: model.isAvailable() ? model.getModelPath() : null,
           codecModule: options.codecModule,
           validateReport: options.validateReport,
+          livePreparation: options.livePreparation === true,
+          launchedNs,
+          deadlineNs,
+          flag,
         },
       });
     } finally {
@@ -61,9 +73,10 @@ async function runWorker(entry, database, store, scope, budget, model, options =
       };
       const cancel = () => {
         job.cancelled = true;
-        job.state = "cancelled";
+        Atomics.store(new Int32Array(flag), 0, 1);
+        job.progress.phase = "cancelling";
         send({ type: "cancel" });
-        finish();
+        if (!options.livePreparation) finish();
       };
       const send = (message, transfer = []) => {
         if (finished) return;
@@ -77,7 +90,9 @@ async function runWorker(entry, database, store, scope, budget, model, options =
       heartbeat = setInterval(() => {
         job.progress.elapsedMs = Date.now() - started;
         if (job.cancelled) cancel();
-        else if (Date.now() - lastMessage > 60000)
+        else if (options.livePreparation && !readerClosed && process.hrtime.bigint() >= deadlineNs)
+          Atomics.compareExchange(new Int32Array(flag), 0, 0, 2);
+        if (Date.now() - lastMessage > 60000)
           finish(new Error("Calibration worker stopped responding; restart calibration"));
       }, 100);
       worker.on("error", finish);
@@ -88,7 +103,18 @@ async function runWorker(entry, database, store, scope, budget, model, options =
       worker.on("message", (message) => {
         if (finished) return;
         lastMessage = Date.now();
-        if (message.type === "progress") {
+        if (message.type === "readerClosed") {
+          readerClosed = true;
+          job.progress.preparation = message.preparation;
+          job.readerClosed = true;
+        } else if (message.type === "prepared") {
+          if (!readerClosed) {
+            finish(Error("Prepared before reader closure"));
+            return;
+          }
+          job.progress.phase = "measuring";
+        } else if (message.type === "progress") {
+          if (job.cancelled) return;
           Object.assign(job.progress, message.progress);
           job.progress.elapsedMs = Date.now() - started;
           job.onProgress?.();
@@ -98,7 +124,7 @@ async function runWorker(entry, database, store, scope, budget, model, options =
             .then((key) => {
               let bytes;
               try {
-                if (finished) return;
+                if (finished || job.cancelled) return;
                 // Transfer a dedicated buffer, then erase the broker's copy.
                 bytes = key && new Uint8Array(key);
                 send({ type: "key", key: bytes }, bytes ? [bytes.buffer] : []);
@@ -110,10 +136,15 @@ async function runWorker(entry, database, store, scope, budget, model, options =
             })
             .catch(finish);
         } else if (message.type === "embedding") {
+          if (options.livePreparation && (!readerClosed || job.cancelled)) {
+            message.samples.fill(0);
+            message.samples.buffer.transfer(0);
+            return;
+          }
           // ONNX is already isolated in its utility process. Keep that shared
           // lifecycle, but move PCM conversion and all other CPU work away.
           const pending = Promise.resolve()
-            .then(() => finished ? null : model.extractEmbeddingFromSamples(message.samples))
+            .then(() => (finished ? null : model.extractEmbeddingFromSamples(message.samples)))
             .then(
               (vector) => {
                 send({ type: "embedding", vector });
@@ -133,6 +164,11 @@ async function runWorker(entry, database, store, scope, budget, model, options =
             });
           brokered.add(pending);
         } else if (message.type === "complete") {
+          if (job.cancelled) {
+            terminalState = "cancelled";
+            finish();
+            return;
+          }
           try {
             job.report =
               message.reportJson === undefined ? message.report : JSON.parse(message.reportJson);
@@ -143,17 +179,23 @@ async function runWorker(entry, database, store, scope, budget, model, options =
           job.validationCurrent = message.validationCurrent;
           job.metrics = message.metrics;
           Object.assign(job.progress, message.progress);
-          job.state = "complete";
+          terminalState = "complete";
+          finish();
+        } else if (message.type === "cancelled") {
+          terminalState = "cancelled";
           finish();
         } else if (message.type === "failed") {
-          finish(new Error(message.error));
+          const details =
+            typeof message.error === "string" ? { message: message.error } : message.error;
+          job.errorDetails = details;
+          finish(Object.assign(new Error(details.message), details));
         }
       });
     });
   } catch (error) {
-    if (job.cancelled) job.state = "cancelled";
+    if (job.cancelled) terminalState = "cancelled";
     else {
-      job.state = "failed";
+      job.progress.phase = "failing";
       job.error = error.message;
       throw error;
     }
@@ -165,6 +207,7 @@ async function runWorker(entry, database, store, scope, budget, model, options =
     entry.cleanup = async () => {
       try {
         await worker?.terminate();
+        job.workerStopped = true;
         // Terminating the calibration thread does not cancel the shared model
         // queue. Wait until every brokered extraction releases its PCM copies.
         await Promise.allSettled([...brokered]);
@@ -176,6 +219,12 @@ async function runWorker(entry, database, store, scope, budget, model, options =
       }
     };
     await entry.cleanup();
+    if (job.cancelled) {
+      terminalState = "cancelled";
+      job.report = null;
+      job.validationCurrent = false;
+    }
+    job.state = terminalState;
     job.progress.elapsedMs = Date.now() - started;
   }
 }
@@ -185,6 +234,13 @@ const erasures = new Map();
 async function run(job, database, store, ...args) {
   if (erasures.has(store.root)) {
     await erasures.get(store.root);
+    return run(job, database, store, ...args);
+  }
+  const pendingCleanup = [...(active.get(store.root) || [])];
+  if (pendingCleanup.length) {
+    await Promise.all(pendingCleanup.map((entry) => entry.done));
+    if (pendingCleanup.some((entry) => entry.cleanupFailed))
+      throw Error("Calibration cleanup is incomplete");
     return run(job, database, store, ...args);
   }
   const entry = { job };
@@ -203,7 +259,9 @@ async function run(job, database, store, ...args) {
 async function withVoiceErasure(store, erase) {
   const previous = erasures.get(store.root);
   let release;
-  const barrier = new Promise(resolve => { release = resolve; });
+  const barrier = new Promise((resolve) => {
+    release = resolve;
+  });
   erasures.set(store.root, barrier);
   try {
     await previous;
@@ -213,14 +271,16 @@ async function withVoiceErasure(store, erase) {
       job.abortController?.abort();
     }
     // Cleanup failures must prevent an erasure acknowledgement.
-    await Promise.all(jobs.map(async (entry) => {
-      if (entry.settled && entry.cleanupFailed) {
-        await entry.cleanup();
-        const tracked = active.get(store.root);
-        tracked?.delete(entry);
-        if (!tracked?.size) active.delete(store.root);
-      } else await entry.done;
-    }));
+    await Promise.all(
+      jobs.map(async (entry) => {
+        if (entry.settled && entry.cleanupFailed) {
+          await entry.cleanup();
+          const tracked = active.get(store.root);
+          tracked?.delete(entry);
+          if (!tracked?.size) active.delete(store.root);
+        } else await entry.done;
+      })
+    );
     return await require("./voiceEnrollmentAnalysis").withVoiceErasure(store, erase);
   } finally {
     if (erasures.get(store.root) === barrier) erasures.delete(store.root);

@@ -17,10 +17,7 @@ const MIN_MEETINGS = 2;
 const MAX_SAMPLES = 20;
 const ENROLLMENT_RULES_VERSION = 2;
 // These are uncalibrated guards, not thresholds measured on owner-labelled audio.
-const {
-  calibration,
-  evaluateEnrollmentSuitability,
-} = require("./voiceEnrollmentSuitability");
+const { calibration, evaluateEnrollmentSuitability } = require("./voiceEnrollmentSuitability");
 const analysisStore = require("./voiceEnrollmentAnalysis");
 const MIN_OWN_SIMILARITY = calibration.ownSimilarity.value;
 const played = new Map();
@@ -151,6 +148,11 @@ function clean(db, sample) {
   );
 }
 function samples(db, profileId = null) {
+  const prepared = require("./calibrationPreparedEvidence").get(db);
+  if (prepared)
+    return prepared.inventory.filter(
+      (sample) => profileId == null || sample.profile_id === profileId
+    );
   const durable = exemplarAudio.list(db, profileId);
   const durableIds = new Set(durable.map((item) => item.id));
   return [
@@ -191,6 +193,8 @@ function reviewedRow(db, profileId, note, row, store) {
   });
 }
 function state(db, profileId) {
+  const check = require("./calibrationPreparedEvidence").get(db)?.check || (() => {});
+  check();
   const all = samples(db, profileId);
   const resolved = all.filter(
     (sample) => sample.durable_audio && classifyEvidence(db, sample).state === "resolved"
@@ -215,7 +219,10 @@ function state(db, profileId) {
   const conflict = vectors.some(
     (left, i) =>
       !left ||
-      vectors.some((right, j) => j > i && (!right || cosine(left, right) < MIN_OWN_SIMILARITY))
+      vectors.some((right, j) => {
+        check();
+        return j > i && (!right || cosine(left, right) < MIN_OWN_SIMILARITY);
+      })
   );
   const meetings = new Set(good.map((sample) => classifyEvidence(db, sample).recordingId)).size;
   // Graduation requires three approved, internally consistent spans from two
@@ -706,8 +713,10 @@ function candidateReportImpl(database, store, profileId, rulesVersion = ENROLLME
     .all()) {
     const rows = readTranscriptDocument(note.transcript).rows;
     const status = store.status(note.id);
-    if (["expired", "deleted", "evicted"].includes(status.state) &&
-        db.prepare("SELECT 1 FROM voice_analysis_sources WHERE note_id=? LIMIT 1").get(note.id))
+    if (
+      ["expired", "deleted", "evicted"].includes(status.state) &&
+      db.prepare("SELECT 1 FROM voice_analysis_sources WHERE note_id=? LIMIT 1").get(note.id)
+    )
       analysisStore.erase(db, note.id);
     const fingerprint = offerFingerprint(note, status);
     const facts = noteFacts(

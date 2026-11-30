@@ -4355,6 +4355,8 @@ declare global {
       speakerCalibrationProgress?: () => Promise<{
         state: string;
         progress: {
+          phase?: "preparing" | "measuring" | "finishing" | "cancelling" | "failing";
+          preparation?: Record<string, number | string | null>;
           totalRows: number;
           processedRows: number;
           reembeddedRows: number;
@@ -4363,6 +4365,13 @@ declare global {
         };
         report?: import("./speakerCalibration").SpeakerCalibrationReport;
         error?: string;
+        errorDetails?: {
+          code?: string;
+          sqliteCode?: string;
+          phase?: string;
+          retryable: boolean;
+          message: string;
+        };
       } | null>;
       cancelSpeakerCalibration?: () => Promise<{ success: boolean }>;
       undoSpeakerCalibration?: (id: string) => Promise<{

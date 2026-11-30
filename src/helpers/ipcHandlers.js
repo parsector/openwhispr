@@ -4242,6 +4242,7 @@ class IPCHandlers {
           progress: calibrationJob.progress,
           report: calibrationJob.report,
           error: calibrationJob.error,
+          errorDetails: calibrationJob.errorDetails,
         }
     );
     ipcMain.handle("speaker-calibration-cancel", () => {

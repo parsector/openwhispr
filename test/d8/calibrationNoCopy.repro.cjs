@@ -41,6 +41,7 @@ test("D8 one-row calibration never creates or reads a database copy", async () =
       .prepare("INSERT INTO unrelated_application_ciphertext VALUES(1, ?)")
       .run(ciphertext);
     running = run(job, f.database, f.store, { kind: "all" }, { notes: 1, rows: 1 }, model, {
+      livePreparation: true,
       WorkerClass: ObservedWorker,
       codecModule: require.resolve("../lib/fakeAudioCodec"),
     });

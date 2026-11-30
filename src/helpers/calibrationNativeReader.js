@@ -24,6 +24,7 @@ const messages = {
   calibration_wal_pressure: "Database WAL pressure is too high; retry calibration",
   calibration_wal_monitor_invalidated:
     "Database WAL changed identity during preparation; retry calibration",
+  calibration_preparation_memory_limit: "Calibration preparation exceeded its memory limit",
 };
 
 function refusal(code, cause, diagnostics) {
@@ -40,13 +41,22 @@ function refusal(code, cause, diagnostics) {
   });
 }
 
+let selectedBinding;
 function bindingPath() {
+  if (selectedBinding) return selectedBinding;
   // App writer and reader MUST load the same native library. Separate SQLite
   // copies in one process do not share SQLite's POSIX-lock bookkeeping.
-  return path.join(
+  const staged = path.resolve(
+    __dirname,
+    "../../resources/bin/calibration-sqlite/node",
+    process.arch,
+    "better_sqlite3.node"
+  );
+  if (!process.versions.electron && fs.existsSync(staged)) return (selectedBinding = staged);
+  return (selectedBinding = path.join(
     path.dirname(require.resolve("better-sqlite3/package.json")),
     "build/Release/better_sqlite3.node"
-  );
+  ));
 }
 
 // The caller owns this temporary reader and must close it before publishing any
@@ -223,4 +233,4 @@ function openCalibrationReader(
   }
 }
 
-module.exports = { openCalibrationReader, bindingPath };
+module.exports = { openCalibrationReader, bindingPath, refusal };

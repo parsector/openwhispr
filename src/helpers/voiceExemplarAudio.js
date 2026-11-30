@@ -24,6 +24,12 @@ function verificationIdentity(db) {
 }
 
 function availability(db, id) {
+  const prepared = require("./calibrationPreparedEvidence").get(db);
+  if (prepared) {
+    const fact = prepared.verifications.get(id);
+    if (!fact) throw Error("Missing preparation authentication fact");
+    return { state: fact.state, reason: fact.error || null };
+  }
   const result = play(db, stores.get(db), id);
   return { state: result?.state || "unavailable", reason: result?.error || null };
 }
@@ -213,6 +219,12 @@ function save(db, candidate, bytes, ciphertext, embedding) {
 }
 
 function play(db, store, id) {
+  const prepared = require("./calibrationPreparedEvidence").get(db);
+  if (prepared) {
+    const fact = prepared.verifications.get(id);
+    if (!fact) throw Error("Missing preparation authentication fact");
+    return fact;
+  }
   const sample = db.prepare("SELECT * FROM voice_exemplar_audio WHERE id = ?").get(id);
   if (!sample) return null;
   if (sample.ciphertext.length < 28) return unavailable(db, sample, "exemplar_audio_truncated");

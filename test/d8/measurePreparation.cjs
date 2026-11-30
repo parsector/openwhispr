@@ -53,12 +53,21 @@ async function measure(f, iteration) {
       if (firstEmbeddingMs === null) firstEmbeddingMs = performance.now() - start;
       entered.resolve();
       await released.promise;
-      return f.model.extractEmbeddingFromSamples(samples);
+      const vector = await f.model.extractEmbeddingFromSamples(samples);
+      return approved
+        ? vector.slice(
+            0,
+            require(path.join(root, "src/constants/speakerDetection.json")).EMBEDDING_DIM
+          )
+        : vector;
     },
   };
   const timer = setInterval(observe, 5);
   const start = performance.now();
-  const running = runJob(job, f.database, f.store, { kind: "all" }, { notes: 1, rows: 1 }, model, {
+  const day = new Date().toISOString().slice(0, 10);
+  const scope = approved ? { kind: "range", from: day, to: day } : { kind: "all" };
+  const running = runJob(job, f.database, f.store, scope, { notes: 1, rows: 1 }, model, {
+    livePreparation: true,
     codecModule: path.join(root, "test/lib/fakeAudioCodec.js"),
   });
   let copiedUnrelatedCiphertextBytes = 0;
@@ -121,6 +130,12 @@ async function main() {
   assert.ok(Number.isInteger(measuredRuns) && measuredRuns >= 10);
   const f = await fixture(340, approved, root);
   try {
+    // Keep genuine, current-space global references outside the analysis scope,
+    // so even the one-row series must authenticate them before row embedding.
+    if (approved)
+      f.database.db.exec(
+        `UPDATE voice_exemplar_audio SET meeting_date='1900-01-01', embedding=substr(embedding,1,${require(path.join(root, "src/constants/speakerDetection.json")).EMBEDDING_DIM * 4})`
+      );
     f.database.db.exec(
       "CREATE TABLE unrelated_application_ciphertext(id INTEGER PRIMARY KEY, ciphertext BLOB)"
     );
