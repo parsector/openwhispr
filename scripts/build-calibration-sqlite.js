@@ -150,17 +150,32 @@ function build({ runtime = "electron", arch = process.arch } = {}) {
     );
     // Clang emits native COFF objects, not MSVC's /GL intermediate format.
     args.push("--", "-Dnode_with_ltcg=false");
-    buildArgs.push(
-      "--",
-      "/p:CLToolExe=clang-cl.exe",
-      `/p:CLToolPath=${path.join(toolchain.compilerDirectory, "bin")}`
-    );
   }
   execFileSync(process.execPath, args, { cwd: directory, stdio: "inherit" });
-  execFileSync(process.execPath, buildArgs, {
-    cwd: directory,
-    stdio: "inherit",
-  });
+  if (toolchain) {
+    // node-gyp 12 treats build arguments as MSBuild target names. Invoke the
+    // MSBuild it discovered directly so compiler properties remain properties.
+    const config = JSON.parse(
+      fs.readFileSync(path.join(directory, "build/config.gypi"), "utf8").replace(/^#.*\n/, "")
+    );
+    execFileSync(
+      config.variables.msbuild_path,
+      [
+        "build/binding.sln",
+        "/p:Configuration=Release",
+        `/p:Platform=${{ x64: "x64", arm64: "ARM64", ia32: "Win32", arm: "ARM" }[arch]}`,
+        "/p:CLToolExe=clang-cl.exe",
+        `/p:CLToolPath=${path.join(toolchain.compilerDirectory, "bin")}`,
+        "/m:2",
+        "/nodeReuse:false",
+        "/nologo",
+        "/clp:Verbosity=minimal",
+      ],
+      { cwd: directory, stdio: "inherit" }
+    );
+  } else {
+    execFileSync(process.execPath, buildArgs, { cwd: directory, stdio: "inherit" });
+  }
   fs.mkdirSync(path.dirname(target), { recursive: true });
   fs.copyFileSync(path.join(directory, "build/Release/better_sqlite3.node"), target);
   fs.writeFileSync(marker, signature);
