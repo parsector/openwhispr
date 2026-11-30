@@ -254,6 +254,7 @@ class Analysis {
     }
   }
   request(span, enqueue = true) {
+    const purpose = span.sampleId ? "historical" : "approval";
     const { id, revision, model } = this.binding(span);
     let row = this.db.prepare("SELECT * FROM voice_analysis_sources WHERE id=?").get(id);
     let analysis = ["complete", "error"].includes(row?.state) ? this.read(row.analysis_key) : null;
@@ -272,7 +273,7 @@ class Analysis {
         id,
         key: row?.analysis_key,
         analysis,
-        ...evaluateEnrollmentSuitability({ analysis }),
+        ...evaluateEnrollmentSuitability({ analysis, purpose }),
       };
     if (!row) {
       if (this.db.prepare("SELECT COUNT(*) n FROM voice_analysis_sources").get().n >= MAX_BINDINGS)
@@ -345,6 +346,7 @@ class Analysis {
       key: row.analysis_key,
       analysis,
       ...evaluateEnrollmentSuitability({
+        purpose,
         analysis:
           analysis ||
           (row.state === "error"
@@ -354,6 +356,7 @@ class Analysis {
     };
   }
   async job(row) {
+    const purpose = row.sample_id ? "historical" : "approval";
     const epoch = this.db.prepare("SELECT epoch FROM voice_analysis_epoch").get().epoch;
     const started = performance.now();
     let wav, other;
@@ -383,15 +386,9 @@ class Analysis {
             code: audio.state === "key_unavailable" ? "key_unavailable" : "audio",
           });
         wav = audio.wav;
-        const status = this.store.status(row.note_id);
         const otherTrack = row.track === "mic" ? "system" : "mic";
-        const comparison = status.tracks?.[otherTrack];
-        options.echoRequired = !!(
-          comparison?.chunks?.length ||
-          comparison?.sampleCount > 0 ||
-          comparison?.byteLength > 0
-        );
-        if (options.echoRequired) {
+        options.echoRequired = true;
+        try {
           const paired = await decode(
             row.note_id,
             otherTrack,
@@ -400,6 +397,9 @@ class Analysis {
             { signal }
           );
           if (paired.state === "available" && !paired.partial) other = paired.wav;
+        } catch {
+          signal.throwIfAborted();
+          // Missing/unreadable comparison remains unknown for new admission.
         }
       }
       if (wav.length > 44 + (8 * 24000 + 24) * 2 || (other && other.length > 44 + (8 * 24000 + 24) * 2))
@@ -423,7 +423,7 @@ class Analysis {
       ]);
       const cached = this.read(key);
       const reusable = ["ready", "ineligible"].includes(
-        evaluateEnrollmentSuitability({ analysis: cached }).state
+        evaluateEnrollmentSuitability({ analysis: cached, purpose }).state
       );
       const output =
         cached && reusable
@@ -469,7 +469,7 @@ class Analysis {
           .prepare("INSERT OR REPLACE INTO voice_enrollment_analysis VALUES (?,?,?,?)")
           .run(key, ciphertext, Date.now() + TTL_MS, Date.now());
         const unavailable =
-          evaluateEnrollmentSuitability({ analysis: result }).state === "unavailable";
+          evaluateEnrollmentSuitability({ analysis: result, purpose }).state === "unavailable";
         this.db
           .prepare(
             "UPDATE voice_analysis_sources SET state=?,analysis_key=?,next_at=?,failure_reason=? WHERE id=?"
@@ -478,7 +478,7 @@ class Analysis {
             unavailable ? "error" : "complete",
             key,
             unavailable ? Date.now() + 30000 : 0,
-            unavailable ? evaluateEnrollmentSuitability({ analysis: result }).reason : null,
+            unavailable ? evaluateEnrollmentSuitability({ analysis: result, purpose }).reason : null,
             row.id
           );
         this.db.prepare("DELETE FROM review_row_cache").run();

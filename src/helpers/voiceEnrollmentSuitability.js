@@ -37,7 +37,10 @@ function evaluateEnrollmentSuitability({
   if (analysis.samples < RATE * 3) return answer("ineligible", "short");
   if ((analysis.expectedSamples ?? analysis.samples) > RATE * 8)
     return answer("ineligible", "long");
-  if (!["absent", "clear", "echo"].includes(analysis.echo))
+  if (
+    !["clear", "echo"].includes(analysis.echo) &&
+    !(purpose === "historical" && analysis.echo === "absent")
+  )
     return answer("unavailable", "echo_unknown");
   if (analysis.echo === "echo") return answer("ineligible", "overlap");
   if (!Number.isFinite(analysis.rms) || !Number.isFinite(analysis.clippingFraction))

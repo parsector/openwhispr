@@ -24,7 +24,7 @@ const clips = require("../../src/helpers/voiceExemplarAudio");
 const codec = require("../lib/fakeAudioCodec");
 const encryption = require("../lib/fakeAudioEncryption");
 const vector = () => Float32Array.from({ length: 192 }, (_, i) => (i === 0 ? 1 : 0));
-function fixture(t, { amplitude = 10000, extract = async () => vector() } = {}) {
+function fixture(t, { amplitude = 10000, extract = async () => vector(), comparison = "valid" } = {}) {
   directory = createTempDir(path.join(os.tmpdir(), "b45-analysis-"));
   const root = directory;
   let db = new Database();
@@ -48,6 +48,12 @@ function fixture(t, { amplitude = 10000, extract = async () => vector() } = {}) 
   const record = () => {
     store.begin(noteId);
     store.append(noteId, "mic", pcm);
+    if (comparison !== "missing") {
+      const paired = Buffer.alloc(pcm.length);
+      for (let i = 0; i < paired.length / 2; i++)
+        paired.writeInt16LE(Math.round(9000 * Math.sin(i / 37)), i * 2);
+      store.append(noteId, "system", comparison === "empty" ? Buffer.alloc(0) : paired);
+    }
     store.finish(noteId);
   };
   record();
@@ -252,7 +258,8 @@ for (const [name, options, reason] of [
       // More than 1% of exact canonical PCM samples are clipped.
       f.store.spanAsync = async (...args) => {
         const audio = f.store.span(...args);
-        for (let i = 44; i < audio.wav.length; i += 2) audio.wav.writeInt16LE(32767, i);
+        if (args[1] === "mic")
+          for (let i = 44; i < audio.wav.length; i += 2) audio.wav.writeInt16LE(32767, i);
         return audio;
       };
     }
@@ -274,8 +281,28 @@ test("inconsistent three-window embeddings are excluded before playback", async 
   assert.equal(report.reasons.inconsistent, 1);
 });
 
+for (const comparison of ["missing", "empty", "unreadable", "partial", "valid"])
+  test(`${comparison} comparison audio fails closed unless complete and non-echo`, async (t) => {
+    const f = fixture(t, { comparison });
+    const decode = f.store.spanAsync.bind(f.store);
+    if (comparison === "unreadable" || comparison === "partial")
+      f.store.spanAsync = async (note, track, ...args) => {
+        if (track !== "system") return decode(note, track, ...args);
+        if (comparison === "unreadable") return { state: "unavailable" };
+        return { ...(await decode(note, track, ...args)), partial: true };
+      };
+    const report = await f.ready();
+    if (comparison === "valid") {
+      assert.equal(report.candidates.length, 1);
+      assert.equal(f.service.read(report.candidates[0].analysisKey).echo, "clear");
+    } else {
+      assert.deepEqual(report.candidates, []);
+      assert.equal(report.reasons.echo_unknown, 1);
+    }
+  });
+
 test("required unreadable comparison audio is unknown, never no echo", async (t) => {
-  const f = fixture(t);
+  const f = fixture(t, { comparison: "missing" });
   f.store.begin(f.noteId);
   f.store.append(f.noteId, "mic", f.pcm);
   f.store.append(f.noteId, "system", f.pcm);
@@ -378,8 +405,9 @@ test("erasure waits for in-flight work and late completion cannot resurrect vect
   assert.equal(f.db.db.prepare("SELECT COUNT(*) n FROM voice_analysis_sources").get().n, 0);
 });
 
-test("existing approvals retain validity when diagnostic backfill fails current suitability", async (t) => {
-  const f = fixture(t, { amplitude: 160 });
+for (const amplitude of [160, 10000])
+test(`existing approvals retain validity with missing comparison and amplitude ${amplitude}`, async (t) => {
+  const f = fixture(t, { amplitude, comparison: "missing" });
   const audio = f.store.span(f.noteId, "mic", 0.25, 3.75);
   const candidate = {
     id: "historical",
@@ -421,7 +449,7 @@ test("existing approvals retain validity when diagnostic backfill fails current 
       analysis: f.service.read(row.analysis_key),
       purpose: "historical",
     }).reason,
-    "quiet"
+    amplitude === 160 ? "quiet" : null
   );
 });
 
@@ -435,7 +463,7 @@ test("suitability boundaries preserve current rules and VAD is diagnostic only",
     clippingFraction: 0.01,
     consistency: [0.65, 0.65, 0.65],
     embedding: Array.from(vector()),
-    echo: "absent",
+    echo: "clear",
     vad: { state: "measured", voicedMilliseconds: 2700 },
   };
   const evaluate = (patch) =>
@@ -449,6 +477,7 @@ test("suitability boundaries preserve current rules and VAD is diagnostic only",
     [{ clippingFraction: 0.010001 }, "clipped"],
     [{ consistency: [0.65, 0.649999, 1] }, "inconsistent"],
     [{ echo: "unknown" }, "echo_unknown"],
+    [{ echo: "absent" }, "echo_unknown"],
   ])
     assert.equal(evaluate(patch).reason, reason);
   assert.equal(evaluate({ vad: { state: "measured", voicedMilliseconds: 0 } }).state, "ready");
@@ -459,16 +488,19 @@ test("suitability boundaries preserve current rules and VAD is diagnostic only",
 test("1000 queued source descriptors never overlap decoding/inference or keep waiting PCM", async (t) => {
   const f = fixture(t);
   const wav = f.store.span(f.noteId, "mic", 0.25, 3.75).wav;
+  const other = f.store.span(f.noteId, "system", 0.25, 3.75).wav;
   let active = 0,
     peak = 0,
-    decoded = 0;
-  f.store.spanAsync = async () => {
+    decoded = 0,
+    comparisons = 0;
+  f.store.spanAsync = async (_note, track) => {
     active++;
     peak = Math.max(peak, active);
-    decoded++;
+    if (track === "mic") decoded++;
+    else comparisons++;
     await new Promise((resolve) => setImmediate(resolve));
     active--;
-    return { state: "available", partial: false, wav: Buffer.from(wav) };
+    return { state: "available", partial: false, wav: Buffer.from(track === "mic" ? wav : other) };
   };
   for (let i = 0; i < 1000; i++)
     f.service.request({
@@ -484,6 +516,7 @@ test("1000 queued source descriptors never overlap decoding/inference or keep wa
   );
   await analysis.whenIdle();
   assert.equal(decoded, 1000);
+  assert.equal(comparisons, 1000);
   assert.equal(peak, 1);
   assert.equal(analysis.MAX_DESCRIPTORS, 1);
   assert.equal(
@@ -546,7 +579,7 @@ test("VAD resets recurrent state and excludes EOF padding from voiced samples", 
 });
 
 test("an expected comparison with a missing index is unavailable rather than absent", async (t) => {
-  const f = fixture(t);
+  const f = fixture(t, { comparison: "missing" });
   const status = f.store.status.bind(f.store);
   f.store.status = (id) => {
     const current = status(id);
@@ -589,6 +622,7 @@ test("same-length replaced PCM with unchanged manifest and mtime invalidates com
   );
   assert.equal(refused.success, false);
   assert.equal(refused.error, "candidate_unavailable");
+  assert.deepEqual(f.report().candidates, []);
   await analysis.whenIdle();
   const [replacement] = f.report().candidates;
   assert.equal(replacement.id, candidate.id);

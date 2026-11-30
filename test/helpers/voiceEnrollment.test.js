@@ -136,6 +136,8 @@ test('review and enrolment use the whole shared span, echo guard, and sample cap
     mic: { chunks: [{ startSample: 0, sampleCount: 5 * 24000 }] },
     system: { chunks: [{ startSample: 0, sampleCount: 5 * 24000 }] },
   } });
+  const sharedSpan = f.audio.span;
+  f.audio.span = (id, _track, ...args) => sharedSpan(id, 'mic', ...args);
   assert.deepEqual((await readyEnrollment(listReviewRows, [f.db, f.person.id, f.audio])).map(row => row.eligibilityReason), ['overlap', 'overlap']);
   assert.equal((await readyEnrollment(enrollment.listCandidates, [f.db, f.audio, f.person.id])).length, 0);
 
@@ -238,7 +240,8 @@ function fixture(t) {
       wav.copy(spanWav, offset, 44);
     // Distinct fixture recordings contain distinct PCM; a changed fake voice
     // must not masquerade as the very same cached audio.
-    for (let i = 44; i < spanWav.length; i += 2) spanWav.writeInt16LE(spanWav.readInt16LE(i) + Number(_id), i);
+    for (let i = 44; i < spanWav.length; i += 2)
+      spanWav.writeInt16LE((_track === 'system' ? Math.round(9000 * Math.sin((i - 44) / 2 / 37)) : spanWav.readInt16LE(i)) + Number(_id), i);
     spanWav.writeUInt32LE(spanWav.length - 8, 4);
     spanWav.writeUInt32LE(spanWav.length - 44, 40);
     return { state: 'available', wav: spanWav, partial: false };
@@ -346,7 +349,7 @@ test('changed echo evidence with unchanged recording status invalidates an earli
     system: { chunks: [{ startSample: 0, sampleCount: 24000 * 5 }] },
   } });
   f.audio.span = (id, track, from, to) => {
-    const result = span(id, track, from, to);
+    const result = span(id, track === 'system' && echo ? 'mic' : track, from, to);
     if (track === 'system' && !echo) result.wav.fill(0, 44);
     return result;
   };
@@ -1117,6 +1120,9 @@ test('deleting recording audio preserves approved audio and vectors and blocks r
   const startedAt = Date.now();
   store.begin(noteId, startedAt);
   store.append(noteId, 'mic', pcm, startedAt);
+  const comparison = Buffer.alloc(pcm.length);
+  for (let i = 0; i < RATE * 4; i++) comparison.writeInt16LE(Math.round(9000 * Math.sin(i / 37)), i * 2);
+  store.append(noteId, 'system', comparison, startedAt);
   store.finish(noteId);
   const transcript = JSON.parse(f.db.getNote(noteId).transcript);
   transcript.rows[0].audioSpan.recordingId = store.status(noteId).recordingId;
@@ -1378,7 +1384,8 @@ test('overlapping speech and canonical clipped audio are excluded before offerin
   const span = f.audio.span;
   f.audio.span = (...args) => {
     const audio = span(...args);
-    for (let i = 44; i < audio.wav.length; i += 2) audio.wav.writeInt16LE(32767, i);
+    if (args[1] === 'mic')
+      for (let i = 44; i < audio.wav.length; i += 2) audio.wav.writeInt16LE(32767, i);
     return audio;
   };
   const report = await readyEnrollment(enrollment.candidateReport, [f.db, f.audio, f.person.id]);
