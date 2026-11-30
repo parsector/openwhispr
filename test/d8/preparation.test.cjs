@@ -124,6 +124,9 @@ test("D8 missing or corrupt ciphertext never revives transcript fallback", async
 test("D8 one transaction binds inventory ciphertext provenance and profile fingerprint", async () => {
   const f = await fixture(340, 3);
   try {
+    f.database.db.exec(
+      `UPDATE voice_exemplar_audio SET embedding=substr(embedding,1,${require("../../src/constants/speakerDetection.json").EMBEDDING_DIM * 4})`
+    );
     const before = await prepare(request(f));
     const pinned = await prepare(request(f), {
       afterInventory() {
@@ -145,11 +148,21 @@ test("D8 one transaction binds inventory ciphertext provenance and profile finge
       },
     });
     assert.deepEqual(pinned.fingerprints, before.fingerprints);
+    assert.deepEqual(
+      pinned.profiles.map((profile) => profile.name),
+      ["Person 0", "Person 1", "Person 2"]
+    );
     assert.equal(pinned.verifications.get("approval-0").state, "available");
     const after = await prepare(request(f));
     assert.notEqual(after.fingerprints.referenceEvidence, before.fingerprints.referenceEvidence);
     assert.notEqual(after.fingerprints.suppression, before.fingerprints.suppression);
-    assert.equal(after.verifications.get("approval-0").state, "unavailable");
+    assert.equal(after.provenance.get("approval-0").state, "unrecoverable");
+    assert.equal(after.verifications.get("approval-0").state, "not_required");
+    assert.notEqual(after.fingerprints.profiles, before.fingerprints.profiles);
+    assert.deepEqual(
+      after.profiles.map((profile) => profile.name),
+      ["Person 1", "Person 2"]
+    );
   } finally {
     f.close();
   }

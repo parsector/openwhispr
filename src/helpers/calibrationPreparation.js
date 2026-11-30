@@ -291,12 +291,46 @@ async function prepareCalibrationInputs(request, control = {}) {
     preparation.inventoryMs = now() - inventoryStarted;
     await control.afterInventory?.();
     check();
-    // All durable approvals can contribute global profiles or selected rows.
-    // Authenticate once, one BLOB at a time, and retain only the verdict/hash.
+    const scope = request.validateReport?.scope || request.scope;
+    const budget = request.validateReport
+      ? {
+          notes: request.validateReport.evidence.noteBudget,
+          rows: request.validateReport.evidence.rowBudget,
+        }
+      : request.budget;
+    const required = new Set(
+      (request.validateReport?.evidence.revisions || [])
+        .map((row) => row.exemplarId)
+        .filter(Boolean)
+    );
+    const origins = new Set();
+    for (const sample of inventory) {
+      const classified = provenance.get(sample.id);
+      if (sample.durable_audio && sample.valid !== 0 && classified.state === "resolved") {
+        if (sample.embedding?.length === EMBEDDING_DIM * 4) required.add(sample.id);
+        const inScope =
+          scope.kind !== "range" ||
+          (sample.meeting_date?.slice(0, 10) >= scope.from &&
+            sample.meeting_date?.slice(0, 10) <= scope.to);
+        if (inScope && (origins.has(classified.recordingId) || origins.size < budget.notes)) {
+          origins.add(classified.recordingId);
+          required.add(sample.id);
+        }
+      }
+      await boundary();
+    }
+    // Authenticate global profile inputs and selected candidates once. Invalid
+    // or otherwise suppression-only approvals retain metadata, without BLOB I/O.
     const authenticationStarted = now();
     preparation.stage = "reference_verification";
     for (const sample of inventory.filter((sample) => sample.durable_audio)) {
       await boundary();
+      if (!required.has(sample.id)) {
+        const fact = Object.freeze({ state: "not_required" });
+        verifications.set(sample.id, fact);
+        retain(fact);
+        continue;
+      }
       const length = db
         .prepare("SELECT length(ciphertext) AS n FROM voice_exemplar_audio WHERE id=?")
         .get(sample.id);
@@ -394,13 +428,6 @@ async function prepareCalibrationInputs(request, control = {}) {
     // includes provisional references. Preserve the projection's original set.
     database.getSpeakerProfiles = (_includeEmbedding, { includeProvisional = false } = {}) =>
       profiles.filter((profile) => includeProvisional || profile.voice_usable === 1);
-    const scope = request.validateReport?.scope || request.scope;
-    const budget = request.validateReport
-      ? {
-          notes: request.validateReport.evidence.noteBudget,
-          rows: request.validateReport.evidence.rowBudget,
-        }
-      : request.budget;
     preparation.stage = "selection";
     const collected = await collectRowsAsync(
       [database, store, scope, budget, control.onRows],
