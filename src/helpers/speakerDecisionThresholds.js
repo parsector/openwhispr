@@ -108,6 +108,18 @@ function configure(destination) {
       statuses,
       evidence: evidenceValid ? saved.evidence : null,
     };
+    // Make the reset durable too: an older snapshot must not keep supplying
+    // the retired guess to another reader of this settings file.
+    if (statuses.runnerUpMargin !== "calibrated" &&
+        saved.values.runnerUpMargin !== DEFAULTS.runnerUpMargin) {
+      const temp = `${file}.${randomUUID()}.pending`;
+      try {
+        fs.writeFileSync(temp, JSON.stringify(state), { mode: 0o600, flag: "wx" });
+        fs.renameSync(temp, file);
+      } finally {
+        fs.rmSync(temp, { force: true });
+      }
+    }
   } catch {
     /* corrupt local setting keeps documented guesses */
   }

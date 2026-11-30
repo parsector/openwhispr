@@ -69,6 +69,7 @@ test("stored uncalibrated margins reset on reload and calibration undo", () => {
         overlapToleranceSeconds: 0.2,
       });
       assert.equal(config.effectivePolicy().runnerUpMargin, 0.08);
+      assert.equal(JSON.parse(fs.readFileSync(file, "utf8")).values.runnerUpMargin, 0.08);
     }
     config.restore(previous);
     assert.equal(config.effectivePolicy().runnerUpMargin, 0.08);
@@ -138,6 +139,9 @@ test("an independently validated report calibrates each supported threshold and 
     assert.equal(applied.statuses.overlapToleranceSeconds, "uncalibrated");
     assert.equal(config.effectiveFloor(), 0.75);
     assert.equal(config.configure(file).statuses.similarityFloor, "calibrated");
+    assert.equal(config.effectivePolicy().runnerUpMargin, 0.1);
+    assert.equal(JSON.parse(fs.readFileSync(file, "utf8")).values.runnerUpMargin, 0.1);
+    config.restore(applied);
     assert.equal(config.effectivePolicy().runnerUpMargin, 0.1);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
