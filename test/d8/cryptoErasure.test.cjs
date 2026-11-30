@@ -39,6 +39,7 @@ for (const corrupt of [false, true]) {
       assert.ok(observed.count > 0);
       assert.equal(observed.containedData, true);
       assert.equal(observed.wiped, true);
+      assert.equal(job.progress.preparation.transientHighWaterBytes, 192116);
       if (corrupt)
         assert.ok(
           job.report.evidence.exclusions.some(

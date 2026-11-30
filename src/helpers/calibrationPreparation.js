@@ -350,10 +350,18 @@ async function prepareCalibrationInputs(request, control = {}) {
         if (!ciphertext)
           throw refusal("calibration_db_unavailable", new Error("Missing pinned ciphertext"));
         preparation.ciphertextBytesFetched += ciphertext.length;
+        preparation.transientHighWaterBytes = Math.max(
+          preparation.transientHighWaterBytes,
+          ciphertext.length
+        );
         if (ciphertext.length >= 28) {
           try {
             plaintext = store.encryption.decryptBytes(ciphertext);
           } catch (cause) {
+            preparation.transientHighWaterBytes = Math.max(
+              preparation.transientHighWaterBytes,
+              ciphertext.length + (cause.decryptedBytes || 0)
+            );
             fact = {
               state: cause.code === "audio_key_unavailable" ? "key_unavailable" : "unavailable",
               error:

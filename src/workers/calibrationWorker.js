@@ -118,6 +118,7 @@ async function encryption() {
       } catch (cause) {
         throw Object.assign(new Error("Audio authentication failed", { cause }), {
           code: "audio_corrupt",
+          decryptedBytes: plaintext?.length || 0,
         });
       } finally {
         plaintext?.fill(0);
