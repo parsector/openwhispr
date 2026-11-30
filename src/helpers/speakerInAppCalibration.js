@@ -989,7 +989,8 @@ async function runJob(job, database, audioStore, scope, budget, model, options) 
 }
 async function reportStillCurrent(report, database, audioStore, model, options = {}) {
   if (database.db?.name && database.db.name !== ":memory:" && audioStore.root) {
-    const { marker, validations } = require("./calibrationValidationMarker");
+    const { marker, validations, bind } = require("./calibrationValidationMarker");
+    bind(database, audioStore.root);
     validations.delete(report);
     const before = marker(database);
     const job = { state: "running", progress: {} };

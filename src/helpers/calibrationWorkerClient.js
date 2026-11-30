@@ -261,6 +261,9 @@ async function run(job, database, store, ...args) {
   }
 }
 async function withVoiceErasure(store, erase) {
+  // Invalidate reports whose validation worker has already released its reader.
+  // The final writer handoff must also see an erasure that is still draining.
+  require("./calibrationValidationMarker").invalidate(store.root);
   const previous = erasures.get(store.root);
   let release;
   const barrier = new Promise((resolve) => {
