@@ -101,7 +101,11 @@ function streamingHarness({ language, spokenLanguages, onSegment = () => {} }) {
   const context = {
     DeepgramStreaming,
     crypto: globalThis.crypto,
-    meetingAudioStore: { status: () => null, finish() {} },
+    meetingAudioStore: {
+      status: () => null,
+      finishAsync: async () => {},
+      active: new Map(),
+    },
     _meetingMicStreaming: streams.mic,
     _meetingSystemStreaming: streams.system,
     windowManager: { controlPanelWindow: win },
@@ -129,6 +133,7 @@ function streamingHarness({ language, spokenLanguages, onSegment = () => {} }) {
     meetingSpeakerIndexBase: 0,
     flushPendingMicFinals() {},
     resetMeetingStreamingState() {},
+    resetMeetingLocalState() {},
     captureMeetingDiarizationState: async () => ({ diarizationSegments: accepted }),
   };
   vm.createContext(context);
