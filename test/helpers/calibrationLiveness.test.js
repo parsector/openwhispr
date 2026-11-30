@@ -453,6 +453,8 @@ test("pending key broker has a deadline, cancels promptly and erases late keys",
     const failed = { state: "running", progress: {} };
     await assert.rejects(run(failed), { code: "calibration_preparation_timeout" });
     assert.equal(failed.state, "failed");
+    assert.ok(failed.progress.preparation.preparationMs > 0);
+    assert.deepEqual(failed.progress.preparation, failed.errorDetails.preparation);
     assert.equal(failed.report, undefined);
     const late = Buffer.alloc(32, 7);
     resolveKey(late);

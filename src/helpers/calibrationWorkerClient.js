@@ -186,9 +186,12 @@ async function runWorker(entry, database, store, scope, budget, model, options =
           terminalState = "complete";
           finish();
         } else if (message.type === "cancelled") {
+          Object.assign(job.progress, message.progress);
+          job.progress.phase = "cancelling";
           terminalState = "cancelled";
           finish();
         } else if (message.type === "failed") {
+          Object.assign(job.progress, message.progress);
           const details =
             typeof message.error === "string" ? { message: message.error } : message.error;
           job.errorDetails = details;
@@ -225,6 +228,7 @@ async function runWorker(entry, database, store, scope, budget, model, options =
     await entry.cleanup();
     if (job.cancelled) {
       terminalState = "cancelled";
+      job.progress.phase = "cancelling";
       job.report = null;
       job.validationCurrent = false;
     }

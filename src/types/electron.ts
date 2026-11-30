@@ -4356,7 +4356,7 @@ declare global {
         state: string;
         progress: {
           phase?: "preparing" | "measuring" | "finishing" | "cancelling" | "failing";
-          preparation?: Record<string, number | string | null>;
+          preparation?: Record<string, number | string | boolean | null>;
           totalRows: number;
           processedRows: number;
           reembeddedRows: number;
