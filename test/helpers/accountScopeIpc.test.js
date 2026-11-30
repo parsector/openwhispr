@@ -1043,26 +1043,26 @@ test("folder ownership evidence is fenced at the queued IPC boundary", async () 
   const ensure = (scope) =>
     handlers.get("db-ensure-account-default-folders")({}, ["foreign"], scope);
   try {
-    mark(expectedScope);
-    ensure(expectedScope);
+    await mark(expectedScope);
+    await ensure(expectedScope);
     assert.equal(calls.length, 2);
     for (const staleScope of [
       null,
       { ...expectedScope, authGeneration: 100 },
       { ...expectedScope, accountId: "other" },
     ]) {
-      if (staleScope?.accountId !== "other") assert.equal(mark(staleScope).stale, true);
-      assert.throws(() => ensure(staleScope), /Authentication context changed/);
+      if (staleScope?.accountId !== "other") assert.equal((await mark(staleScope)).stale, true);
+      await assert.rejects(() => ensure(staleScope), /Authentication context changed/);
     }
-    assert.throws(() => ensure(undefined), /Authentication context changed/);
+    await assert.rejects(() => ensure(undefined), /Authentication context changed/);
     tokenState = { token: "rotated-folder-token", generation: 102 };
-    assert.equal(mark(expectedScope).stale, true);
-    assert.throws(() => ensure(expectedScope), /Authentication context changed/);
+    assert.equal((await mark(expectedScope)).stale, true);
+    await assert.rejects(() => ensure(expectedScope), /Authentication context changed/);
     await setScope(expectedScope.accountId, 102);
     databaseManager.activeAccountId = "replacement-account";
     const rotatedScope = { ...expectedScope, authGeneration: 102 };
-    assert.equal(mark(rotatedScope).stale, true);
-    assert.throws(() => ensure(rotatedScope), /Authentication context changed/);
+    assert.equal((await mark(rotatedScope)).stale, true);
+    await assert.rejects(() => ensure(rotatedScope), /Authentication context changed/);
     // setScope seeds defaults, so only the two explicit valid calls plus that
     // seed may reach the database; stale cloud evidence never does.
     assert.equal(calls.filter(([operation]) => operation === "mark").length, 1);
@@ -1195,7 +1195,7 @@ test("ordinary cloud acknowledgements reject a replaced account before touching 
         ),
       () => handlers.get("db-upsert-folder-from-cloud")({}, {}, 1, expectedAuthGeneration),
     ];
-    for (const invoke of calls) assert.equal(invoke().stale, true);
+    for (const invoke of calls) assert.equal((await invoke()).stale, true);
   } finally {
     databaseManager.activeAccountId = priorAccount;
   }

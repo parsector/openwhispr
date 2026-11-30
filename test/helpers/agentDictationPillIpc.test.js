@@ -181,10 +181,10 @@ test("only the main renderer can change its window's input region", async () => 
   const handler = handlers.get("set-main-window-input-region");
   const region = { viewportWidth: 208, viewportHeight: 120, x: 156, y: 68, width: 40, height: 40 };
   assert.equal(await handler({ sender: mainContents }, region), true);
-  assert.equal(handler({ sender: pillContents }, null), null);
-  assert.equal(handler({ sender: {} }, null), null);
+  assert.equal(await handler({ sender: pillContents }, null), null);
+  assert.equal(await handler({ sender: {} }, null), null);
   stub.mainWindow = null;
-  assert.equal(handler({ sender: mainContents }, null), null);
+  assert.equal(await handler({ sender: mainContents }, null), null);
   assert.deepEqual(regions, [region]);
 });
 
@@ -264,17 +264,17 @@ test("audio levels are accepted only from the dictation renderer", () => {
   assert.deepEqual(calls.levels, [0.5]);
 });
 
-test("lifecycle reports are accepted only from the dictation renderer", () => {
+test("lifecycle reports are accepted only from the dictation renderer", async () => {
   const { stub, calls, mainContents } = makeWindowManagerStub();
   installWindowManager(stub);
   const lifecycleHandler = handlers.get("dictation-lifecycle-state-changed");
 
-  lifecycleHandler({ sender: {} }, "recording", "take-1", "dictation");
+  await lifecycleHandler({ sender: {} }, "recording", "take-1", "dictation");
   assert.deepEqual(calls.lifecycle, []);
-  assert.equal(lifecycleHandler({ sender: mainContents }, "recording", "dictation"), false);
-  assert.equal(lifecycleHandler({ sender: mainContents, senderFrame: {} }, "recording", "take-1", "dictation"), false);
+  assert.equal(await lifecycleHandler({ sender: mainContents }, "recording", "dictation"), false);
+  assert.equal(await lifecycleHandler({ sender: mainContents, senderFrame: {} }, "recording", "take-1", "dictation"), false);
   assert.deepEqual(calls.lifecycle, []);
-  lifecycleHandler({ sender: mainContents }, "recording", "take-1", "dictation");
+  await lifecycleHandler({ sender: mainContents }, "recording", "take-1", "dictation");
   assert.deepEqual(calls.lifecycle, [["recording", "take-1", "dictation"]]);
 });
 

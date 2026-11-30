@@ -772,19 +772,19 @@ function withManagedApi(t) {
 const rodeWarm = (provider, property, result) =>
   provider === "gemini" ? result.usedWarmConnection : target[property].rodeWarm;
 
-test("every secret saver notifies peers by name only, including removal", () => {
+test("every secret saver notifies peers by name only, including removal", async () => {
   for (const { channel, storeKey, get } of bindings) {
     for (const value of ["secret-sentinel", ""]) {
       notifications.length = 0;
-      assert.deepEqual(invoke(channel, value), { success: true });
+      assert.deepEqual(await invoke(channel, value), { success: true });
       assert.equal(environmentManager[get](), value);
       assert.deepEqual(notifications, [[2, "api-key-updated", storeKey]]);
       notifications.length = 0;
-      assert.deepEqual(invoke(channel, value), { success: true });
+      assert.deepEqual(await invoke(channel, value), { success: true });
       assert.deepEqual(notifications, [], `${storeKey} re-saved unchanged`);
     }
   }
-  assert.throws(
+  await assert.rejects(
     () => invoke("save-custom-transcription-key", { key: "secret-sentinel" }),
     TypeError
   );
