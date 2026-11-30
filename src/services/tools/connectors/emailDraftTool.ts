@@ -41,10 +41,40 @@ const EMAIL_DRAFT_INSTRUCTION =
 // Both paths send the body as it is written, so Markdown shows up as symbols.
 const PLAIN_TEXT_BODY = "Write the body in plain text, not Markdown (no **, # or [text](link)).";
 
-// Bounded runs: the body is the model's (up to 512 KB) and this runs on the
-// renderer's main thread, so no pattern may rescan a long line from every [.
+// The body is the model's (up to 512 KB) and runs on the renderer's main thread.
 // A [ right after a word, ] or ) is code, not a link: callbacks[key](value).
-const LINK = /(?<![\w\])])\[([^\]\n]{1,500})\]\(([^)\s]{1,2000})\)/g;
+const LINK_DESTINATION = /\]\(([^)\s]{1,2000})\)/y;
+
+function plainTextLinks(value: string): string {
+  const parts: string[] = [];
+  let openings: number[] = [];
+  let firstOpening = 0;
+  let previousEnd = 0;
+  for (let index = 0; index < value.length; index++) {
+    const character = value[index];
+    if (character === "[" && !/[\w\])]/.test(value[index - 1] ?? "")) openings.push(index);
+    if (character !== "]" && character !== "\n") continue;
+    // Labels cannot cross a closing bracket or newline. Keep the same 500
+    // character limit and earliest eligible opener, including nested '['.
+    while (firstOpening < openings.length && index - openings[firstOpening] > 501) firstOpening++;
+    const opening = openings[firstOpening];
+    if (character === "]" && opening != null && index - opening > 1) {
+      LINK_DESTINATION.lastIndex = index;
+      const destination = LINK_DESTINATION.exec(value);
+      if (destination) {
+        const label = value.slice(opening + 1, index);
+        const url = destination[1];
+        parts.push(value.slice(previousEnd, opening), label === url ? url : `${label} (${url})`);
+        previousEnd = LINK_DESTINATION.lastIndex;
+        index = previousEnd - 1;
+      }
+    }
+    openings = [];
+    firstOpening = 0;
+  }
+  parts.push(value.slice(previousEnd));
+  return parts.join("");
+}
 // Stops at a protected code span, which stays as it is.
 const URL_TOKEN = /\bhttps?:\/\/[^\s\u0000]+/g;
 // Fenced and inline code stay as written.
@@ -76,11 +106,12 @@ function plainTextBody(value: unknown): string {
   if (typeof value !== "string") return "";
   const urls: string[] = [];
   return (
-    value
-      // NUL marks protected code and links below.
-      .replace(/\u0000/g, "")
-      .replace(CODE, (code) => `\u0000${urls.push(code) - 1}\u0000`)
-      .replace(LINK, (_, text, url) => (text === url ? url : `${text} (${url})`))
+    plainTextLinks(
+      value
+        // NUL marks protected code and links below.
+        .replace(/\u0000/g, "")
+        .replace(CODE, (code) => `\u0000${urls.push(code) - 1}\u0000`)
+    )
       // A link's trailing ** is bold around it, not part of it: **https://…**.
       .replace(URL_TOKEN, (token) => {
         const url = token.replace(/\*+$/, "");

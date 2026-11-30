@@ -1131,7 +1131,10 @@ test("find_contact reports an org policy refusal instead of an empty result", as
 
 test("connectors expose no paid-plan eligibility module", async () => {
   await assert.rejects(import("../../src/utils/connectorEligibility.ts"), /Cannot find module/);
-  const source = require("node:fs").readFileSync(require.resolve("../../src/hooks/useConnectorAccess.ts"), "utf8");
+  const source = require("node:fs").readFileSync(
+    require.resolve("../../src/hooks/useConnectorAccess.ts"),
+    "utf8"
+  );
   assert.doesNotMatch(source, /hasConnectorPlan|useUsage|isSubscribed/);
 });
 
@@ -2179,6 +2182,7 @@ const MARKDOWN_BODY = [
   "# 1 priority is the launch.",
   "# 2026 Goals",
   "Call callbacks[key](value), or `**fn**([a](b))`.",
+  "Nested: [[label](https://e.com) and [outer [inner](https://e.com).",
   "Docs: https://example.com/docs/`v2`/index",
   "```js",
   "## not a heading [x](https://y.dev) **kept**",
@@ -2199,6 +2203,7 @@ const PLAIN_BODY = [
   "# 1 priority is the launch.",
   "2026 Goals",
   "Call callbacks[key](value), or `**fn**([a](b))`.",
+  "Nested: [label (https://e.com) and outer [inner (https://e.com).",
   "Docs: https://example.com/docs/`v2`/index",
   "```js",
   "## not a heading [x](https://y.dev) **kept**",
