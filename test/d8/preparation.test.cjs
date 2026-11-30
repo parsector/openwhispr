@@ -221,6 +221,64 @@ test("D8 cancel during preparation drains before terminal state", async () => {
   }
 });
 
+test("D8 cancellation interrupts inventory and fingerprinting without publishing facts", async () => {
+  const f = await fixture(340, 3);
+  try {
+    for (const stage of ["inventory", "fingerprinting"]) {
+      const flag = new SharedArrayBuffer(4);
+      let closed;
+      await assert.rejects(
+        prepare(request(f), {
+          flag,
+          onProgress(value) {
+            if (value.stage === stage) Atomics.store(new Int32Array(flag), 0, 1);
+          },
+          onClosed(value) {
+            closed = value;
+          },
+        }),
+        { code: "calibration_cancelled" }
+      );
+      assert.ok(closed.connectionClosedMonotonicMs > 0);
+      assert.ok(closed.abortToCloseMs < 250);
+      assert.equal(f.database.db.pragma("wal_checkpoint(TRUNCATE)")[0].busy, 0);
+    }
+  } finally {
+    f.close();
+  }
+});
+
+test("D8 cancellation during authentication wipes owned ciphertext and plaintext", async () => {
+  const f = await fixture(340, 3);
+  const flag = new SharedArrayBuffer(4),
+    buffers = [];
+  const decrypt = f.store.encryption.decryptBytes;
+  f.store.encryption.decryptBytes = (bytes) => {
+    const plaintext = decrypt(bytes);
+    buffers.push(bytes, plaintext);
+    Atomics.store(new Int32Array(flag), 0, 1);
+    return plaintext;
+  };
+  let closed;
+  try {
+    await assert.rejects(
+      prepare(request(f), {
+        flag,
+        onClosed(value) {
+          closed = value;
+        },
+      }),
+      { code: "calibration_cancelled" }
+    );
+    assert.equal(buffers.length, 2);
+    assert.ok(buffers.every((buffer) => buffer.every((value) => value === 0)));
+    assert.ok(closed.connectionClosedMonotonicMs > 0);
+    assert.ok(closed.abortToCloseMs < 250);
+  } finally {
+    f.close();
+  }
+});
+
 test("D8 validation uses readonly preparation and rejects intervening changes", async () => {
   const f = await fixture(340, 3);
   try {

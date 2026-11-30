@@ -1,6 +1,6 @@
 const { createHash } = require("node:crypto");
 const fs = require("node:fs");
-const { openCalibrationReader, refusal } = require("./calibrationNativeReader");
+const { openCalibrationReader, refusal, abortCodes } = require("./calibrationNativeReader");
 const evidenceContexts = require("./calibrationPreparedEvidence");
 const Database = require("./database");
 const { MeetingAudioStore } = require("./meetingAudioStore");
@@ -10,10 +10,23 @@ const { classifyEvidence } = require("./voiceRecordingIdentity");
 const enrollment = require("./voiceEnrollment");
 const now = () => Number(process.hrtime.bigint()) / 1e6;
 const yieldTurn = () => new Promise((resolve) => setImmediate(resolve));
-function freezeFacts(value) {
-  if (!value || typeof value !== "object" || ArrayBuffer.isView(value)) return value;
-  for (const child of Object.values(value)) freezeFacts(child);
-  return Object.freeze(value);
+async function freezeFacts(value, boundary) {
+  const pending = [value],
+    seen = new WeakSet();
+  let last = now();
+  while (pending.length) {
+    const item = pending.pop();
+    if (!item || typeof item !== "object" || ArrayBuffer.isView(item) || seen.has(item)) continue;
+    seen.add(item);
+    for (const child of Object.values(item)) {
+      if (child && typeof child === "object") pending.push(child);
+      if (now() - last >= 10) {
+        await boundary();
+        last = now();
+      }
+    }
+    Object.freeze(item);
+  }
 }
 const PAYLOAD_LIMIT = 64 * 1024 * 1024;
 const BLOB_LIMIT = 32 * 1024 * 1024;
@@ -49,6 +62,7 @@ async function prepareCalibrationInputs(request, control = {}) {
     ciphertextBytesFetched: 0,
     plaintextBytesAuthenticated: 0,
     filesystemBytesRead: 0,
+    provenanceReads: 0,
     distinctVerifications: 0,
     repeatedVerifications: 0,
     payloadHighWaterBytes: 0,
@@ -68,6 +82,9 @@ async function prepareCalibrationInputs(request, control = {}) {
   let reader,
     db,
     pinStarted,
+    failed = false,
+    lastProgress = 0,
+    lastProgressStage,
     lastYield = now(),
     retainedBytes = 0;
   const verifications = new Map(),
@@ -96,6 +113,12 @@ async function prepareCalibrationInputs(request, control = {}) {
   };
   const boundary = async () => {
     check();
+    if (preparation.stage !== lastProgressStage || now() - lastProgress >= 100) {
+      control.onProgress?.(preparation);
+      lastProgress = now();
+      lastProgressStage = preparation.stage;
+      check();
+    }
     if (now() - lastYield >= 10) {
       await yieldTurn();
       lastYield = now();
@@ -192,8 +215,10 @@ async function prepareCalibrationInputs(request, control = {}) {
     };
     // Invoke read methods with this preparation's receiver; instance wrappers
     // supplied by a caller must not retain a different database connection.
-    store.recordingProvenance = (...args) =>
-      MeetingAudioStore.prototype.recordingProvenance.apply(store, args);
+    store.recordingProvenance = (...args) => {
+      preparation.provenanceReads++;
+      return MeetingAudioStore.prototype.recordingProvenance.apply(store, args);
+    };
     store._noteIdentity = (noteId) => {
       if (!identities.has(noteId))
         identities.set(
@@ -235,6 +260,7 @@ async function prepareCalibrationInputs(request, control = {}) {
       },
     };
     const inventoryStarted = now();
+    preparation.stage = "inventory";
     const inventory = [],
       durableIds = new Set();
     for (const sample of db
@@ -268,6 +294,7 @@ async function prepareCalibrationInputs(request, control = {}) {
     // All durable approvals can contribute global profiles or selected rows.
     // Authenticate once, one BLOB at a time, and retain only the verdict/hash.
     const authenticationStarted = now();
+    preparation.stage = "reference_verification";
     for (const sample of inventory.filter((sample) => sample.durable_audio)) {
       await boundary();
       const length = db
@@ -332,6 +359,7 @@ async function prepareCalibrationInputs(request, control = {}) {
     evidenceContexts.set(db, { inventory, verifications, check, preparation });
     const profiles = [],
       profileInputs = [];
+    preparation.stage = "profiles";
     for (const profile of db
       .prepare(
         `SELECT id,display_name,email,voice_needs_reapproval,voice_usable,sample_count,created_at,updated_at FROM speaker_profiles WHERE EXISTS
@@ -372,6 +400,7 @@ async function prepareCalibrationInputs(request, control = {}) {
           rows: request.validateReport.evidence.rowBudget,
         }
       : request.budget;
+    preparation.stage = "selection";
     const collected = await collectRowsAsync(
       [database, store, scope, budget, control.onRows],
       boundary
@@ -396,6 +425,7 @@ async function prepareCalibrationInputs(request, control = {}) {
       await boundary();
     }
     const fingerprintStarted = now();
+    preparation.stage = "fingerprinting";
     const fingerprints = {
       referenceEvidence: await digest([
         ...inventory.map((sample) => [
@@ -445,9 +475,10 @@ async function prepareCalibrationInputs(request, control = {}) {
     store._noteIdentity = (id) => lookup(identities, id);
     store.legacyRecovery = { protects: (id) => lookup(protections, id) };
     store.database = undefined;
-    freezeFacts(collected);
-    freezeFacts(scoringProfiles);
-    freezeFacts(fingerprints);
+    await freezeFacts(collected, boundary);
+    await freezeFacts(scoringProfiles, boundary);
+    await freezeFacts(fingerprints, boundary);
+    check();
     return {
       collected,
       fingerprints,
@@ -464,6 +495,7 @@ async function prepareCalibrationInputs(request, control = {}) {
       }),
     };
   } catch (error) {
+    failed = true;
     error.preparation = preparation;
     throw error;
   } finally {
@@ -479,6 +511,8 @@ async function prepareCalibrationInputs(request, control = {}) {
     preparation.cleanupMs = now() - cleanupStarted;
     preparation.preparationMs = now() - started;
     control.onClosed?.(preparation);
+    if (!failed && preparation.reason)
+      throw refusal(abortCodes[preparation.reason], null, preparation);
   }
 }
 

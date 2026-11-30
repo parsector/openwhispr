@@ -165,6 +165,10 @@ async function main() {
           job.progress.totalRows = totalRows;
           publish();
         },
+        onProgress(preparation) {
+          job.progress.preparation = preparation;
+          publish();
+        },
         onClosed(preparation) {
           job.progress.preparation = preparation;
           parentPort.postMessage({ type: "readerClosed", preparation });
