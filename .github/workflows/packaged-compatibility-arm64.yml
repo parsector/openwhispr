@@ -1,8 +1,13 @@
 name: Packaged compatibility gate (arm64)
 
-# The macos-14 arm64 image is never acquired: every run cancels with zero steps.
-# Keep only macos-15, whose arm64 hosted capacity is scarce but has passed.
-# Re-dispatch this workflow when macos-15 capacity flaps prevent acquisition.
+# macos-15 arm64 hosted capacity is scarce. GitHub cancels a queued job after
+# roughly 15 minutes with "not acquired by Runner of type hosted even after
+# multiple attempts" (seen on every single-attempt run on 2026-12-01), while a
+# job that did eventually acquire sat in the queue for ~37 minutes.
+# So this gate makes up to three sequential attempts inside one run: each one
+# gets its own fresh acquisition window, and the run is green as soon as any
+# attempt lands a runner and passes. Later attempts are skipped once one passes.
+# macos-14 is not used: that image is never acquired (verified 2026-12-01).
 on:
   workflow_dispatch:
   push:
@@ -16,14 +21,10 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  native-reader-arm64:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [macos-15]
-    runs-on: ${{ matrix.os }}
+  gate-attempt-1:
+    runs-on: macos-15
     timeout-minutes: 30
-    steps:
+    steps: &arm64-gate-steps
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
@@ -42,5 +43,19 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: d8-packaged-${{ matrix.os }}
+          name: d8-packaged-arm64-${{ github.job }}
           path: d8-packaged-arm64.log
+
+  gate-attempt-2:
+    needs: gate-attempt-1
+    if: needs.gate-attempt-1.result == 'failure' || needs.gate-attempt-1.result == 'cancelled'
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps: *arm64-gate-steps
+
+  gate-attempt-3:
+    needs: gate-attempt-2
+    if: needs.gate-attempt-2.result == 'failure' || needs.gate-attempt-2.result == 'cancelled'
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps: *arm64-gate-steps
