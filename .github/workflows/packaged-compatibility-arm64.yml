@@ -10,8 +10,11 @@ name: Packaged compatibility gate (arm64)
 # macos-14 is not used: that image is never acquired (verified 2026-12-01).
 on:
   workflow_dispatch:
-  push:
-    branches: [feat/d8-live-db, master]
+  # Arm64 hosted capacity is scarce enough that a push-triggered run is red as
+  # often as it is green, which teaches everyone to ignore red. Run it nightly
+  # and on demand; the release gate carries the per-commit proof.
+  schedule:
+    - cron: "0 3 * * *"
 
 permissions:
   contents: read

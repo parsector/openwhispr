@@ -1,10 +1,12 @@
 name: Browser tests
 
 on:
-  push:
-    branches: [master, main, develop]
-  pull_request:
   workflow_dispatch:
+  # These need a macOS arm64 runner, which starves on pushes. The release gate
+  # already runs the browser-backed proofs on every release; this job keeps a
+  # nightly check plus manual runs instead of spraying cancellations at master.
+  schedule:
+    - cron: "30 3 * * *"
 
 permissions:
   contents: read
