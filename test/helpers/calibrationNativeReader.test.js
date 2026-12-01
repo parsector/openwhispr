@@ -82,6 +82,60 @@ test("D8 readonly open cannot create mutate migrate or recover", () => {
   }
 });
 
+test("D8 an unguarded adapter is not reported as database damage", () => {
+  const f = fixture();
+  try {
+    assert.throws(
+      () =>
+        openCalibrationReader(f.filename, {
+          nativeBinding: path.join(
+            path.dirname(require.resolve("better-sqlite3/package.json")),
+            "build/Release/better_sqlite3.node"
+          ),
+        }),
+      { code: "calibration_db_adapter_unavailable", retryable: false }
+    );
+    assert.equal(f.writer.prepare("SELECT value FROM evidence").get().value, "old");
+  } finally {
+    f.close();
+  }
+});
+
+test("D8 genuine database corruption refuses immediately without retry or writes", (t) => {
+  const directory = createTempDir("d8-corrupt-");
+  const filename = path.join(directory, "corrupt.db");
+  const writer = new SQLite(filename, { nativeBinding });
+  writer.pragma("journal_mode=WAL");
+  writer.exec("CREATE TABLE evidence(id); INSERT INTO evidence VALUES(1)");
+  writer.close();
+  const bytes = fs.readFileSync(filename);
+  bytes[100] = 0; // Invalid sqlite_schema b-tree page type, with an intact SQLite file header.
+  fs.writeFileSync(filename, bytes);
+  let reader, schemaReads = 0;
+  const prepare = SQLite.prototype.prepare;
+  t.mock.method(SQLite.prototype, "prepare", function (sql, ...args) {
+    if (sql === "SELECT rootpage FROM sqlite_schema LIMIT 1") schemaReads++;
+    return prepare.call(this, sql, ...args);
+  });
+  try {
+    const started = performance.now();
+    assert.throws(
+      () => {
+        reader = openCalibrationReader(filename);
+        reader.pin();
+      },
+      { code: "calibration_db_unavailable", sqliteCode: "SQLITE_CORRUPT", retryable: false }
+    );
+    assert.equal(schemaReads, 1, "a corruption verdict must never be retried");
+    assert.ok(performance.now() - started < 250, "corruption must refuse without a lock wait");
+    reader?.close();
+    assert.deepEqual(fs.readFileSync(filename), bytes);
+  } finally {
+    reader?.close();
+    fs.rmSync(directory, { recursive: true, force: true });
+  }
+});
+
 test("D8 preparation deadline interrupts a synchronous SQL scan", () => {
   const f = fixture();
   let reader;
