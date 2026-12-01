@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.15.1] - 2026-12-01
+
+### Fixed
+
+- **The guarded calibration reader is built wherever the app is tested, not just locally.** CI rebuilt only the upstream SQLite addon, so the read-only path fell back to it and refused. Every gate now builds the guarded adapter before running its shard, with serialized, atomic native builds so concurrent test files cannot corrupt the staged binary.
+- **A missing guarded adapter no longer claims the database is damaged.** That failure carried "the database needs recovery or readable sidecars; restart the app", which sent people chasing a database problem that did not exist. It now reports a packaging fault with its own code.
+- **Lock retries have a real window.** The retry budget had been set to the same 100 ms SQLite already gives its own busy handler, so a momentarily locked database failed exactly as before. Retries now get up to two seconds, clamped by the remaining operation, pin and overall deadlines, so a run can never be extended past its budget.
+
+
 ## [1.15.0] - 2026-12-01
 
 ### Added
