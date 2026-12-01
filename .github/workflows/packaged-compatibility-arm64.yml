@@ -1,9 +1,8 @@
 name: Packaged compatibility gate (arm64)
 
-# macOS arm64 hosted capacity is scarce: the job is cancelled with "not acquired
-# by Runner of type hosted even after multiple attempts" after ~15 minutes of
-# queueing. Keeping it inside the main workflow turns a capacity flap into a red
-# run, so it lives here and is re-dispatched until it lands.
+# The macos-14 arm64 image is never acquired: every run cancels with zero steps.
+# Keep only macos-15, whose arm64 hosted capacity is scarce but has passed.
+# Re-dispatch this workflow when macos-15 capacity flaps prevent acquisition.
 on:
   workflow_dispatch:
   push:
@@ -21,7 +20,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-14, macos-15]
+        os: [macos-15]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     steps:
