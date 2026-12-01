@@ -87,17 +87,30 @@ function openCalibrationReader(
     if (process.hrtime.bigint() >= deadlineNs) throw refusal("calibration_preparation_timeout");
   };
   const retryTransient = (operation) => {
-    // Include SQLite's own busy-handler waits in the existing 100 ms budget.
-    // Some BUSY/LOCKED paths bypass that handler, so retry those with backoff.
-    const lockDeadlineNs = process.hrtime.bigint() + 100n * 1000000n;
+    // Admission retries have their own 2 s budget; each native busy wait remains
+    // at most 100 ms. Neither retries nor backoff may extend surviving deadlines.
+    const retryDeadlineNs = process.hrtime.bigint() + 2000n * 1000000n;
+    const lockDeadlineNs = retryDeadlineNs < deadlineNs ? retryDeadlineNs : deadlineNs;
+    let lastBusyError;
     let backoffMs = 1;
     for (;;) {
       checkAdmission();
-      const remainingMs = Math.max(0, Number(lockDeadlineNs - process.hrtime.bigint()) / 1e6);
+      const nowNs = process.hrtime.bigint();
+      const remainingMs = Math.min(
+        Number(lockDeadlineNs - nowNs) / 1e6,
+        lastDiagnostics?.pinDeadlineMonotonicMs
+          ? lastDiagnostics.pinDeadlineMonotonicMs - Number(nowNs) / 1e6
+          : Infinity
+      );
+      if (remainingMs <= 0) {
+        if (native) check();
+        throw lastBusyError || refusal("calibration_db_busy", null, lastDiagnostics);
+      }
       try {
-        return operation(Math.floor(remainingMs));
+        return operation(Math.min(100, Math.floor(remainingMs)));
       } catch (error) {
         if (!/^SQLITE_(BUSY|LOCKED)/.test(error.code || "")) throw error;
+        lastBusyError = error;
         checkAdmission();
         if (native) check();
         const nowNs = process.hrtime.bigint();

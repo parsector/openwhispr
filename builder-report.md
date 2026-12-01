@@ -200,3 +200,106 @@ Round-2 changed ranges relative to `ff809904e`:
 | `builder-report.md`                                  | Appended round-2 evidence                      |
 
 Remaining limits: **no base-red/branch-green lock regression**, no real `SQLITE_LOCKED` reproduction, no remote workflow rerun, no Electron/macOS/Windows execution, and no forced-crash/stale-lock recovery test. Local verification is Node `v26.7.0`, Linux arm64, `better-sqlite3@12.11.1`. The normal suite has no added skips, weakened assertions, raised reader timeouts, copy fallback, or fake database. Evidence and isolated proof checkout remain in the ignored `build/calibration-busy-proof/` directory; key red output is also preserved above.
+
+## Round 3 — 2026-12-01 — independent lock retry budget
+
+**The 150 ms lock case now differs from base: red on `9a5636925`, green on this branch.** This closes the round-2 P1 proof gap. All existing commits through `3d8e77f7d` are retained.
+
+Admission retries now get a separate **2,000 ms ceiling**, counting both native waits and JavaScript backoff. The absolute retry deadline is clamped to the caller's surviving operation/overall deadline. Each attempt also clamps to the surviving pin deadline and keeps SQLite's individual busy-handler wait at **at most 100 ms**, including the initial constructor before a native guard exists. Backoff remains 1, 2, 4, 8, then at most 16 ms, clamped to the same deadlines. An expired window cannot start another attempt. Exhaustion preserves `calibration_db_busy`; a run/pin deadline preserves `calibration_preparation_timeout`.
+
+Only the retry window changed. The default 15 s operation deadline, 5 s pin deadline, native guard, thresholds, read-only connection, pinned snapshot, and D8 guarantees remain unchanged. Exhaustion assertions now require 1,950–2,250 ms, replacing the old window's under-250 ms assertion; this checks both that the larger budget buys time and that refusal follows promptly after it is spent. The corruption test and its assertions are unchanged.
+
+### Saved red-on-base proof
+
+Reused the isolated detached checkout at `build/calibration-busy-proof/round2-base`, at exactly `9a563692551c405f11754838b4f8dd94de3d99f3`. Its `src`, `native`, and `scripts` still match that commit (`git diff --exit-code 9a5636925 -- src native scripts` exits 0). Its guarded adapter was built from base sources. Overlaid only the round-3 admission test as `test/helpers/round3BudgetProof.test.js` and its test worker.
+
+From that base checkout:
+
+```sh
+node --import tsx --test --test-reporter=tap --test-name-pattern='150 ms transient write lock' test/helpers/round3BudgetProof.test.js
+```
+
+Exit **1**. Saved full output: `build/calibration-busy-proof/round3-red-base-150ms.tap`. Key actual output:
+
+```text
+not ok 1 - D8 preparation waits for a 150 ms transient write lock on the live WAL database
+  error: 'The database is busy; retry calibration'
+  code: 'calibration_db_busy'
+# tests 1
+# pass 0
+# fail 1
+# cancelled 0
+# skipped 0
+# duration_ms 1359.52253
+```
+
+The identical test also failed on this branch **before** the round-3 implementation, using:
+
+```sh
+node --import tsx --test --test-reporter=tap --test-name-pattern='150 ms transient write lock' test/helpers/calibrationReadonlyAdmission.test.js
+```
+
+Exit **1**; `tests 1`, `pass 0`, `fail 1`, `skipped 0`, `duration_ms 1316.555383`, same `calibration_db_busy`. Output: `build/calibration-busy-proof/round3-red-before-fix-150ms.tap`.
+
+The fixture uses a real writer connection in exclusive WAL locking mode with an active write transaction. A second connection first proves the read is blocked with `SQLITE_BUSY`. Only then does the parent schedule release 150 ms later. No BUSY errors are injected. Success must complete full preparation, return the selected row and fingerprint, copy zero database bytes, close the reader, and allow a truncating checkpoint.
+
+### Green, exhaustion, corruption, and deadline bounds
+
+```sh
+node --import tsx --test --test-reporter=tap test/helpers/calibrationReadonlyAdmission.test.js
+```
+
+Exit **0**; `tests 3`, `pass 3`, `fail 0`, `cancelled 0`, `skipped 0`, `todo 0`, `duration_ms 5029.587851`. Output: `build/calibration-busy-proof/round3-green-admission.tap`. The 150 ms lock succeeds in 248.421 ms; continuously held contention refuses in 2,005.688 ms with `calibration_db_busy` / `SQLITE_BUSY`; the remaining-180 ms overall budget refuses in 182.960 ms with `calibration_preparation_timeout`.
+
+```sh
+node --import tsx --test --test-reporter=tap test/helpers/calibrationNativeReader.test.js test/helpers/calibrationReadonlyAdmission.test.js test/d8/preparation.test.cjs test/d8/readonlyRecovery.test.cjs test/d8/lifecycle.test.cjs
+```
+
+Exit **0**. Full output: `build/calibration-busy-proof/round3-green-d8.tap`.
+
+```text
+# tests 33
+# suites 0
+# pass 33
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 16343.25297
+```
+
+Results from that combined run:
+
+| Case | Actual result |
+| --- | --- |
+| Exclusive WAL lock released after 150 ms | Full preparation succeeds in **229.607 ms**; one row, fingerprint, zero copy bytes, closed connection, successful checkpoint |
+| Exclusive WAL lock held beyond retry window | **2,005.089 ms**, `calibration_db_busy`, `SQLITE_BUSY`, retryable; no copy |
+| Existing native-reader exhaustion case | **2,002.419 ms**, `calibration_db_busy`, `SQLITE_BUSY`; no fallback |
+| Overall deadline with 180 ms surviving | Preparation **180.077 ms**, worker result **182.077 ms** including surrounding overhead, `calibration_preparation_timeout`; abort-to-close **0.118 ms** |
+| Pin deadline with about 200 ms surviving | **5,001.255 ms** from pin start, `calibration_preparation_timeout`; abort-to-close **0.331 ms** |
+| Genuine corruption, unchanged test | Pass, whole fixture/test **10.800 ms**; `calibration_db_unavailable` / `SQLITE_CORRUPT`, non-retryable, exactly one schema-read attempt, refusal under 250 ms, database bytes identical |
+
+The overall-deadline test uses the existing `control.deadlineNs` seam to simulate only 180 ms remaining from the unchanged 15 s budget. The real exclusive WAL lock stays held until the worker has refused and closed. It asserts timeout at that remaining budget (allowing under 50 ms for scheduling/cleanup, less than one native busy wait), rather than at the 2 s retry ceiling. The pin test spends 4,800 ms inside the real deferred-BEGIN call's test wrapper, before the schema-read retry starts; the writer lock stays held. It asserts timeout near the original 5 s pin deadline rather than a new 2 s window ending near 6.8 s. The existing native SQL deadline, pin deadline, cancellation, WAL pressure/identity, snapshot, recovery refusal, fingerprints, closure, and no-copy tests also pass.
+
+Additional checks exited **0**:
+
+```sh
+node_modules/.bin/prettier --check src/helpers/calibrationNativeReader.js test/helpers/calibrationNativeReader.test.js test/helpers/calibrationReadonlyAdmission.test.js test/lib/calibrationReadonlyWorker.js
+node_modules/.bin/eslint test/helpers/calibrationNativeReader.test.js test/helpers/calibrationReadonlyAdmission.test.js test/lib/calibrationReadonlyWorker.js --max-warnings=0
+node --check src/helpers/calibrationNativeReader.js
+git diff --check
+```
+
+Prettier: `All matched files use Prettier code style!` (`build/calibration-busy-proof/round3-prettier.log`). ESLint has no diagnostics (`build/calibration-busy-proof/round3-eslint.log`); syntax and whitespace checks have no diagnostics.
+
+Round-3 changed ranges relative to `3d8e77f7d`:
+
+| File | Changed lines in final file |
+| --- | --- |
+| `src/helpers/calibrationNativeReader.js` | 90–113 |
+| `test/helpers/calibrationNativeReader.test.js` | 349–351, 383–412 |
+| `test/helpers/calibrationReadonlyAdmission.test.js` | 9–99, multiple hunks |
+| `test/lib/calibrationReadonlyWorker.js` | 7, 40–57, 68 |
+| `builder-report.md` | Appended round-3 evidence, starting at line 204 |
+
+Local verification remains Node `v26.7.0` / Linux arm64. No remote workflows or other platforms were rerun in this focused round. Real contention exercised `SQLITE_BUSY`; `SQLITE_LOCKED` remains covered by the same classifier without a separate real reproduction. Full logs and the base proof checkout remain under the ignored `build/calibration-busy-proof/` directory; the critical red output is preserved above as well.

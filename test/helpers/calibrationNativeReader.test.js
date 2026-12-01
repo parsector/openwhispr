@@ -346,7 +346,9 @@ test("D8 live database busy beyond reader timeout fails without fallback", () =>
     const start = performance.now();
     reader = openCalibrationReader(f.filename);
     assert.throws(() => reader.pin(), { code: "calibration_db_busy", sqliteCode: "SQLITE_BUSY" });
-    assert.ok(performance.now() - start < 250, "reader lock wait must remain bounded");
+    const elapsedMs = performance.now() - start;
+    assert.ok(elapsedMs >= 1950 && elapsedMs < 2250, String(elapsedMs));
+    console.log(JSON.stringify({ test: "native-lock-exhaustion", elapsedMs }));
     reader.close();
     f.writer.exec("ROLLBACK");
   } finally {
@@ -374,6 +376,36 @@ test("D8 native pin deadline remains fixed without event-loop progress", () => {
     console.log(JSON.stringify({ test: "native-pin-deadline", elapsedMs, ...diagnostics }));
   } finally {
     reader?.close();
+    f.close();
+  }
+});
+
+test("D8 lock retries cannot extend the surviving pin deadline", (t) => {
+  const f = fixture();
+  let reader;
+  const exec = SQLite.prototype.exec;
+  try {
+    f.writer.pragma("locking_mode=EXCLUSIVE");
+    f.writer.exec("BEGIN EXCLUSIVE; UPDATE evidence SET value='locked'");
+    reader = openCalibrationReader(f.filename);
+    t.mock.method(SQLite.prototype, "exec", function (sql, ...args) {
+      const result = exec.call(this, sql, ...args);
+      // Spend most of the unchanged 5 s pin budget before the real schema read
+      // starts its retry window. Keep the writer's exclusive WAL lock held.
+      if (sql === "BEGIN DEFERRED")
+        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 4800);
+      return result;
+    });
+    const started = performance.now();
+    assert.throws(() => reader.pin(), { code: "calibration_preparation_timeout" });
+    const elapsedMs = performance.now() - started;
+    assert.ok(elapsedMs >= 4900 && elapsedMs < 5250, String(elapsedMs));
+    const diagnostics = reader.close();
+    assert.ok(diagnostics.abortToCloseMs < 250, JSON.stringify(diagnostics));
+    console.log(JSON.stringify({ test: "lock-pin-deadline", elapsedMs, ...diagnostics }));
+  } finally {
+    reader?.close();
+    if (f.writer.inTransaction) f.writer.exec("ROLLBACK");
     f.close();
   }
 });

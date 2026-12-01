@@ -4,6 +4,7 @@ const SQLite = require("better-sqlite3");
 const { bindingPath } = require("../../src/helpers/calibrationNativeReader");
 const { MeetingAudioStore } = require("../../src/helpers/meetingAudioStore");
 const { prepareCalibrationInputs } = require("../../src/helpers/calibrationPreparation");
+let started;
 
 async function main() {
   const probe = new SQLite(data.databasePath, {
@@ -36,14 +37,19 @@ async function main() {
         },
       },
     });
-    const started = performance.now();
-    const prepared = await prepareCalibrationInputs({
-      databasePath: data.databasePath,
-      activeAccountId: data.activeAccountId,
-      scope: { kind: "all" },
-      budget: { notes: 1, rows: 1 },
-      store,
-    });
+    started = performance.now();
+    const prepared = await prepareCalibrationInputs(
+      {
+        databasePath: data.databasePath,
+        activeAccountId: data.activeAccountId,
+        scope: { kind: "all" },
+        budget: { notes: 1, rows: 1 },
+        store,
+      },
+      data.remainingBudgetMs
+        ? { deadlineNs: process.hrtime.bigint() + BigInt(data.remainingBudgetMs) * 1000000n }
+        : {}
+    );
     parentPort.postMessage({
       type: "prepared",
       elapsedMs: performance.now() - started,
@@ -59,6 +65,7 @@ async function main() {
 main().catch((error) => {
   parentPort.postMessage({
     type: "failed",
+    elapsedMs: performance.now() - started,
     code: error.code,
     sqliteCode: error.sqliteCode,
     message: error.message,
