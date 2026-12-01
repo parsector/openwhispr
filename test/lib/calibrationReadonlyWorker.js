@@ -57,5 +57,12 @@ async function main() {
 }
 
 main().catch((error) => {
-  parentPort.postMessage({ type: "failed", code: error.code, message: error.message });
+  parentPort.postMessage({
+    type: "failed",
+    code: error.code,
+    sqliteCode: error.sqliteCode,
+    message: error.message,
+    retryable: error.retryable,
+    preparation: error.preparation,
+  });
 });

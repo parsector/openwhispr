@@ -23,6 +23,8 @@ const enrollment = require("../../src/helpers/voiceEnrollment");
 const { MeetingAudioStore, RATE } = require("../../src/helpers/meetingAudioStore");
 const codec = require("../lib/fakeAudioCodec");
 
+test.before(() => require("../../scripts/build-calibration-sqlite").build({ runtime: "node" }));
+
 function fixture(t, options = {}) {
   let storeOptions = options;
   directory = createTempDir(path.join(os.tmpdir(), "exemplar-"));

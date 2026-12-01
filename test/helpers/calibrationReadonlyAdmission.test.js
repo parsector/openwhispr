@@ -6,7 +6,7 @@ const { fixture } = require("../lib/calibrationLivenessFixture");
 
 test.before(() => require("../../scripts/build-calibration-sqlite").build({ runtime: "node" }));
 
-test("D8 preparation waits for a transient write lock on the live WAL database", async () => {
+async function assertAdmission(transient) {
   const f = await fixture(34, 0);
   let worker, release;
   try {
@@ -30,22 +30,39 @@ test("D8 preparation waits for a transient write lock on the live WAL database",
       key.fill(0);
     }
     let lockObserved = false;
-    const prepared = await new Promise((resolve, reject) => {
+    const preparation = new Promise((resolve, reject) => {
       worker.on("error", reject);
       worker.on("exit", (code) => reject(Error(`Preparation worker exited early (${code})`)));
       worker.on("message", (message) => {
         if (message.type === "locked") {
           lockObserved = true;
           assert.match(message.sqliteCode, /^SQLITE_(BUSY|LOCKED)/);
-          release = setTimeout(() => {
-            f.database.db.exec("COMMIT");
-            f.database.db.pragma("locking_mode=NORMAL");
-            f.database.db.prepare("SELECT id FROM notes LIMIT 1").get();
-          }, 50);
+          if (transient)
+            release = setTimeout(() => {
+              try {
+                f.database.db.exec("COMMIT");
+                f.database.db.pragma("locking_mode=NORMAL");
+                f.database.db.prepare("SELECT id FROM notes LIMIT 1").get();
+              } catch (error) {
+                reject(error);
+              }
+            }, 50);
         } else if (message.type === "prepared") resolve(message);
         else if (message.type === "failed") reject(Object.assign(Error(message.message), message));
       });
     });
+    if (!transient) {
+      await assert.rejects(preparation, (error) => {
+        assert.equal(error.code, "calibration_db_busy");
+        assert.match(error.sqliteCode, /^SQLITE_(BUSY|LOCKED)/);
+        assert.equal(error.retryable, true);
+        assert.ok(error.preparation.preparationMs < 250, JSON.stringify(error.preparation));
+        return true;
+      });
+      assert.equal(lockObserved, true);
+      return;
+    }
+    const prepared = await preparation;
     assert.equal(lockObserved, true, "the second connection must actually block the reader");
     assert.ok(prepared.elapsedMs >= 50, String(prepared.elapsedMs));
     assert.equal(prepared.rows, 1);
@@ -59,4 +76,9 @@ test("D8 preparation waits for a transient write lock on the live WAL database",
     if (f.database.db.inTransaction) f.database.db.exec("ROLLBACK");
     f.close();
   }
-});
+}
+
+test("D8 preparation waits for a transient write lock on the live WAL database", () =>
+  assertAdmission(true));
+test("D8 preparation reports an exhausted lock wait honestly on the live WAL database", () =>
+  assertAdmission(false));

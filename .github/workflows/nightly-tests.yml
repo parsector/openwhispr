@@ -35,6 +35,8 @@ jobs:
           exit 1
       - name: Rebuild native modules for the runner's Node
         run: npm rebuild better-sqlite3
+      - name: Build guarded calibration reader for the runner's Node
+        run: node scripts/build-calibration-sqlite.js node
       - name: Run full test suite shard
         shell: bash
         run: |

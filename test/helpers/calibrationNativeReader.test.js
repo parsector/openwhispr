@@ -111,7 +111,8 @@ test("D8 genuine database corruption refuses immediately without retry or writes
   const bytes = fs.readFileSync(filename);
   bytes[100] = 0; // Invalid sqlite_schema b-tree page type, with an intact SQLite file header.
   fs.writeFileSync(filename, bytes);
-  let reader, schemaReads = 0;
+  let reader,
+    schemaReads = 0;
   const prepare = SQLite.prototype.prepare;
   t.mock.method(SQLite.prototype, "prepare", function (sql, ...args) {
     if (sql === "SELECT rootpage FROM sqlite_schema LIMIT 1") schemaReads++;

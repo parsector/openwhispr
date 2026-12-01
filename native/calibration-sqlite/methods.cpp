@@ -36,7 +36,8 @@ NODE_METHOD(Database::JS_calibrationCheck) {
   if (!reason) {
     const uint64_t deadline = guard.pinned ? std::min(guard.overall_deadline, guard.pin_deadline) : guard.overall_deadline;
     const uint64_t now = uv_hrtime();
-    const int wait_ms = deadline > now ? static_cast<int>(std::min(100ull, (deadline - now) / 1000000ull)) : 0;
+    int wait_ms = deadline > now ? static_cast<int>(std::min(100ull, (deadline - now) / 1000000ull)) : 0;
+    if (info[0]->IsInt32()) wait_ms = std::min(wait_ms, std::max(0, info[0].As<v8::Int32>()->Value()));
     // Configure the busy handler without issuing a PRAGMA while an inventory
     // iterator is active. This method runs only between SQLite operations.
     sqlite3_busy_timeout(db->db_handle, wait_ms);

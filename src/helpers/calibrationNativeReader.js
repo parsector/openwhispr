@@ -17,6 +17,8 @@ const messages = {
   calibration_evidence_changed: "Calibration evidence changed; run calibration again",
   calibration_model_changed: "Calibration model generation changed; run calibration again",
   calibration_db_busy: "The database is busy; retry calibration",
+  calibration_db_adapter_unavailable:
+    "The calibration database reader is unavailable; restart the app and retry",
   calibration_db_readonly_unavailable:
     "The database needs recovery or readable sidecars; restart the app and retry",
   calibration_db_unavailable: "The database is unavailable or unreadable",
@@ -73,11 +75,45 @@ function openCalibrationReader(
 ) {
   let db, native, lastDiagnostics;
   const iterators = new Set();
-  const check = () => {
-    lastDiagnostics = native.calibrationCheck();
+  const check = (busyWaitMs = 100) => {
+    lastDiagnostics = native.calibrationCheck(busyWaitMs);
     if (lastDiagnostics.reason)
       throw refusal(reasons[lastDiagnostics.reason], null, lastDiagnostics);
     return lastDiagnostics;
+  };
+  const checkAdmission = () => {
+    const reason = Atomics.load(new Int32Array(flag), 0);
+    if (reason) throw refusal(reasons[reason] || "calibration_cancelled");
+    if (process.hrtime.bigint() >= deadlineNs) throw refusal("calibration_preparation_timeout");
+  };
+  const retryTransient = (operation) => {
+    // Include SQLite's own busy-handler waits in the existing 100 ms budget.
+    // Some BUSY/LOCKED paths bypass that handler, so retry those with backoff.
+    const lockDeadlineNs = process.hrtime.bigint() + 100n * 1000000n;
+    let backoffMs = 1;
+    for (;;) {
+      checkAdmission();
+      const remainingMs = Math.max(0, Number(lockDeadlineNs - process.hrtime.bigint()) / 1e6);
+      try {
+        return operation(Math.floor(remainingMs));
+      } catch (error) {
+        if (!/^SQLITE_(BUSY|LOCKED)/.test(error.code || "")) throw error;
+        checkAdmission();
+        if (native) check();
+        const nowNs = process.hrtime.bigint();
+        const waitMs = Math.min(
+          backoffMs,
+          Number(lockDeadlineNs - nowNs) / 1e6,
+          Number(deadlineNs - nowNs) / 1e6,
+          lastDiagnostics?.pinDeadlineMonotonicMs
+            ? lastDiagnostics.pinDeadlineMonotonicMs - Number(nowNs) / 1e6
+            : Infinity
+        );
+        if (waitMs <= 0) throw error;
+        Atomics.wait(new Int32Array(flag), 0, 0, waitMs);
+        backoffMs = Math.min(backoffMs * 2, 16);
+      }
+    }
   };
   const translate = (error) => {
     if (error.code?.startsWith("calibration_")) return error;
@@ -96,35 +132,42 @@ function openCalibrationReader(
       lastDiagnostics
     );
   };
-  const guarded = (operation) => {
-    let result;
+  // Restart only admission operations. better-sqlite3 finalizes an iterator on
+  // errors; retrying next() could silently turn a failed inventory into EOF.
+  const guarded = (operation, retry = false) => {
+    const attempt = (busyWaitMs = 100) => {
+      let result;
+      try {
+        check(busyWaitMs);
+        // Clamp without SQL, including while an inventory iterator is active.
+        // Lock waits do not run the progress hook.
+        result = operation();
+        check();
+        return result;
+      } catch (error) {
+        result?.return?.();
+        throw error;
+      }
+    };
     try {
-      check();
-      // Native check clamps the busy handler without SQL, including when an
-      // inventory iterator is active. Lock waits do not run the progress hook.
-      result = operation();
-      check();
-      return result;
+      return retry ? retryTransient(attempt) : attempt();
     } catch (error) {
-      result?.return?.();
       throw translate(error);
     }
   };
   try {
     if (!(flag instanceof SharedArrayBuffer) || flag.byteLength !== 4)
       throw new TypeError("Expected a per-job shared cancellation flag");
-    const initialReason = Atomics.load(new Int32Array(flag), 0);
-    if (initialReason) throw refusal(reasons[initialReason] || "calibration_cancelled");
-    if (process.hrtime.bigint() >= deadlineNs) throw refusal("calibration_preparation_timeout");
+    checkAdmission();
     let addon;
     try {
       addon = require(nativeBinding);
     } catch (cause) {
-      throw refusal("calibration_db_readonly_unavailable", cause);
+      throw refusal("calibration_db_adapter_unavailable", cause);
     }
     if (typeof addon.Database?.prototype.calibrationGuard !== "function")
       throw refusal(
-        "calibration_db_readonly_unavailable",
+        "calibration_db_adapter_unavailable",
         new Error("Guarded SQLite adapter unavailable")
       );
     const canonical = fs.realpathSync(filename);
@@ -137,21 +180,24 @@ function openCalibrationReader(
     }
     const uri = pathToFileURL(canonical);
     uri.searchParams.set("mode", "ro");
-    db = new SQLite(uri.href, {
-      readonly: true,
-      fileMustExist: true,
-      timeout: 100,
-      nativeBinding: addon,
-    });
+    db = retryTransient(
+      (busyWaitMs) =>
+        new SQLite(uri.href, {
+          readonly: true,
+          fileMustExist: true,
+          timeout: busyWaitMs,
+          nativeBinding: addon,
+        })
+    );
     native = db[cppdb];
     if (typeof native.calibrationGuard !== "function")
       throw refusal(
-        "calibration_db_readonly_unavailable",
+        "calibration_db_adapter_unavailable",
         new Error("Guarded SQLite adapter unavailable")
       );
     native.calibrationGuard(flag, deadlineNs, `${canonical}-wal`);
-    guarded(() => db.pragma("query_only=ON"));
-    if (guarded(() => db.pragma("query_only", { simple: true })) !== 1 || !db.readonly)
+    guarded(() => db.pragma("query_only=ON"), true);
+    if (guarded(() => db.pragma("query_only", { simple: true }), true) !== 1 || !db.readonly)
       throw refusal("calibration_db_readonly_unavailable");
     const prepare = (sql) => {
       const statement = guarded(() => db.prepare(sql));
@@ -208,10 +254,10 @@ function openCalibrationReader(
         check();
         native.calibrationPin();
         check();
-        guarded(() => db.exec("BEGIN DEFERRED"));
+        guarded(() => db.exec("BEGIN DEFERRED"), true);
         // BEGIN alone has no read mark. This real read pins the snapshot.
-        guarded(() => db.prepare("SELECT rootpage FROM sqlite_schema LIMIT 1").get());
-        if (guarded(() => db.pragma("journal_mode", { simple: true })) !== "wal")
+        guarded(() => db.prepare("SELECT rootpage FROM sqlite_schema LIMIT 1").get(), true);
+        if (guarded(() => db.pragma("journal_mode", { simple: true }), true) !== "wal")
           throw refusal("calibration_db_readonly_unavailable", new Error("WAL database required"));
       },
       close() {
