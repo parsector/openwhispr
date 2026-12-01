@@ -137,6 +137,8 @@ jobs:
         run: npm rebuild better-sqlite3
       - name: Build guarded calibration reader for the runner's Node
         run: node scripts/build-calibration-sqlite.js node
+      - name: Install Playwright Chromium
+        run: npx playwright install chromium
       - name: Run full test suite shard
         shell: bash
         run: |
