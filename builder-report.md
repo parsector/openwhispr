@@ -105,3 +105,98 @@ Ranges below refer to added/changed lines compared with `9a5636925`; the reader 
 ## Limits
 
 No release workflow or complete four-shard suite was rerun remotely. Local verification uses Node 26/Linux arm64; the failing release gate used Node 24/Ubuntu. The updated native adapter was compiled and exercised for local Node only, not Electron, macOS, or Windows. Real contention produced `SQLITE_BUSY`, not `SQLITE_LOCKED`; the latter shares the retry classification but was not separately reproduced. Generated logs remain in the ignored `build/calibration-busy-proof/` directory and are not committed. No tests were skipped, assertions weakened, or timeouts raised.
+
+## Round 2 — 2026-12-01
+
+Read `/opt/data/dev/plans/openwhispr/readonly/astra-review-readonly-busy.md` in full. The three original commits remain intact. Added implementation commit `e70f0aa1c`. **P1 remains unresolved; this is not the requested complete admission proof or a ship approval.** The adapter classification, CI provisioning, and cold concurrent build checks below are proved locally.
+
+### Changes per finding
+
+- **CI provisioning:** retained the explicit guarded Node adapter build in every `release-fork.yml` gate shard (lines 138–139), and the corresponding nightly prebuild. Added an explicit guarded Electron adapter build to both packaged compatibility workflows, before their tests. Each matrix job builds its own artifact. The packaged probe's existing `beforePack` hook subsequently rechecks that cache under the same lock.
+- **Packaging classification:** retained the non-retryable `calibration_db_adapter_unavailable` code from round 1 and changed its message to “The app's guarded database reader is missing or could not load; reinstall or rebuild the app”. Added real missing-library and unloadable-library tests, and strengthened the upstream/unguarded-addon test to require that message. They exercise the pre-open classification without creating a database. The corruption fixture still creates and corrupts a real SQLite database.
+- **P2 serialization/publication:** the builder acquires `build/calibration-sqlite/build.lock` using exclusive creation before checking the cache, preparing the Windows toolchain, staging sources, or compiling. This also serializes different runtime/architecture builds sharing that toolchain. Waiters recheck the signature after acquiring the lock. Each cache miss patches a unique temporary source directory. The binary and signature are written to temporary files beside their destinations, the old signature is removed, and the complete binary is renamed into place before the new signature is renamed. Normal success/failure releases the lock and removes temporary sources/publications. A killed builder can leave a stale lock: it is deliberately never stolen from a potentially live compiler; the separate build-lock wait fails after ten minutes with a cleanup diagnostic. No reader timeout changed.
+- **P1 proof gap:** a 150 ms release delay was tested against both revisions. Both refuse with `calibration_db_busy`. The branch's retry budget includes SQLite's handler time in the same 100 ms allowance (`retryTransient`); a continuously held lock exceeding that allowance cannot be admitted without extending it. The original 50 ms test remains ordinary contention coverage, not proof of JavaScript retries. No real handler-bypassing admission case was proved. Clarification was requested about this conflict with “No raised timeouts”; no timeout extension or synthetic error injection was applied.
+
+The historical CI explanation remains the pre-open missing-capability branch, not a reproduced CI lock. The historical log lacks the original worker cause/SQLite code, so that branch remains an evidence-backed causal reconstruction rather than a directly logged branch identifier.
+
+### Fresh red-on-base runs
+
+Created an isolated detached worktree at `build/calibration-busy-proof/round2-base`, at exactly `9a563692551c405f11754838b4f8dd94de3d99f3`. Its `src`, `native`, and `scripts` have no changes; its adapter was compiled using the base builder/native sources. Only regression test files were overlaid. Dependencies resolve to this checkout's installed Node dependencies.
+
+From that base worktree:
+
+```sh
+node --import tsx --test --test-reporter=tap --test-name-pattern='unguarded adapter|missing guarded adapter|unloadable guarded adapter|genuine database corruption' test/helpers/round2NativeReader.test.js
+```
+
+Exit **1**; `tests 4`, `pass 1`, `fail 3`, `skipped 0`, `duration_ms 157469.545272` (includes native compilation). All three adapter tests failed specifically with:
+
+```text
++ code: 'calibration_db_readonly_unavailable'
++ message: 'The database needs recovery or readable sidecars; restart the app and retry'
+- code: 'calibration_db_adapter_unavailable'
+- message: /guarded database reader is missing or could not load; reinstall or rebuild the app/
+ok 4 - D8 genuine database corruption refuses immediately without retry or writes
+```
+
+Full failing output: `build/calibration-busy-proof/round2-red-adapter-corruption.tap`. The missing guarded adapter is therefore independently red on base. Corruption passed there, with the original single-attempt, prompt-refusal, and unchanged-bytes assertions.
+
+For the longer-lock experiment, copied the admission test, changed the release delay and elapsed lower bound from 50 to 150 ms, and used the already-built adapter. From the base worktree:
+
+```sh
+node --import tsx --test --test-reporter=tap --test-name-pattern='transient write lock' test/helpers/round2BudgetProof.test.js
+```
+
+Exit **1**; `tests 1`, `pass 0`, `fail 1`, `skipped 0`, `duration_ms 1583.35129`; refusal `calibration_db_busy`. Saved output: `build/calibration-busy-proof/round2-150ms-base.tap`.
+
+The same experiment on this branch also exited **1** with `calibration_db_busy`, `tests 1`, `pass 0`, `fail 1`, `skipped 0`, `duration_ms 1199.131245`. Saved output: `build/calibration-busy-proof/round2-150ms-branch.tap`. The exploratory test was moved out of the suite into `build/calibration-busy-proof/round2-150ms-repro.test.cjs`, with fixture/worker paths adjusted for that location. Its replay command is:
+
+```sh
+node --test --test-reporter=tap --test-name-pattern='transient write lock' build/calibration-busy-proof/round2-150ms-repro.test.cjs
+```
+
+Replay also exited **1**: `tests 1`, `pass 0`, `fail 1`, `skipped 0`, `duration_ms 1345.327044`. Output: `build/calibration-busy-proof/round2-150ms-branch-replay.tap`. These are saved counterexamples to the requested green result under the current cap, not claimed regression proof. No failing exploratory test was left in the normal test suite.
+
+### Cold concurrent and D8 checks
+
+Deleted the staged Node binary and its signature before starting the required concurrent command:
+
+```sh
+node -e 'const fs = require("node:fs"); const p = "resources/bin/calibration-sqlite/node/" + process.arch + "/better_sqlite3.node"; for (const suffix of ["", ".sha256"]) fs.rmSync(p + suffix, {force:true}); console.log("Removed staged Node adapter and signature:", p);'
+node --import tsx --test --test-reporter=tap --test-concurrency=2 test/helpers/voiceExemplarAudio.test.js test/helpers/calibrationNativeReader.test.js test/helpers/calibrationReadonlyAdmission.test.js test/helpers/speakerEmbeddingVersionDatabase.test.js
+```
+
+Exit **0**; `tests 98`, `pass 98`, `fail 0`, `cancelled 0`, `skipped 0`, `todo 0`, `duration_ms 200260.961407`. Full output: `build/calibration-busy-proof/round2-green-cold-concurrent.tap`. It contains exactly one `Calibration SQLite (node ...)` build completion and one `Waiting for calibration SQLite build lock` message. This includes all 77 voice tests, both admission tests, genuine corruption, and all three packaging-fault assertions.
+
+During compilation, `round2-cold-build-state.json` recorded a lock owner with both `binaryPublished:false` and `signaturePublished:false`. After completion, `round2-published-state.json` recorded `lockExists:false`, a 64-byte signature, all three native guard methods, and no temporary publication files. Both files are under `build/calibration-busy-proof/`.
+
+```sh
+node --import tsx --test --test-reporter=tap test/d8/preparation.test.cjs test/d8/readonlyRecovery.test.cjs test/d8/lifecycle.test.cjs
+```
+
+Exit **0**; `tests 15`, `pass 15`, `fail 0`, `cancelled 0`, `skipped 0`, `todo 0`, `duration_ms 16101.763154`. Output: `build/calibration-busy-proof/round2-green-d8.tap`. The pinned transaction, transaction-local fingerprints, no-copy behavior, hot-journal/unreadable-sidecar refusal, and closure checks remain green. Native deadline, WAL-growth/identity, cancellation, and snapshot tests passed in the cold concurrent run. Thresholds remain `0.65 / 0.08 / 1.6`.
+
+Additional checks exited **0**:
+
+```sh
+node_modules/.bin/eslint scripts/build-calibration-sqlite.js test/helpers/calibrationNativeReader.test.js --max-warnings=0
+node_modules/.bin/prettier --check scripts/build-calibration-sqlite.js src/helpers/calibrationNativeReader.js test/helpers/calibrationNativeReader.test.js .github/workflows/release-fork.yml .github/workflows/packaged-compatibility.yml .github/workflows/packaged-compatibility-arm64.yml
+node --check scripts/build-calibration-sqlite.js
+node --check src/helpers/calibrationNativeReader.js
+git diff --check
+```
+
+ESLint/syntax/whitespace checks produced no diagnostics; Prettier reported `All matched files use Prettier code style!`. Captured lint/format output: `build/calibration-busy-proof/round2-eslint.log` and `round2-prettier.log`. An earlier ESLint invocation included the configured-ignored reader file and correctly failed on its ignore warning; the final invocation checks the lintable changed files, with reader syntax and formatting checked separately.
+
+Round-2 changed ranges relative to `ff809904e`:
+
+| File                                                 | Changed lines                                  |
+| ---------------------------------------------------- | ---------------------------------------------- |
+| `.github/workflows/packaged-compatibility.yml`       | +35–36                                         |
+| `.github/workflows/packaged-compatibility-arm64.yml` | +36–37                                         |
+| `scripts/build-calibration-sqlite.js`                | +11–47, +112–238 (wrapped existing build body) |
+| `src/helpers/calibrationNativeReader.js`             | 21                                             |
+| `test/helpers/calibrationNativeReader.test.js`       | +96–101, +109–129                              |
+| `builder-report.md`                                  | Appended round-2 evidence                      |
+
+Remaining limits: **no base-red/branch-green lock regression**, no real `SQLITE_LOCKED` reproduction, no remote workflow rerun, no Electron/macOS/Windows execution, and no forced-crash/stale-lock recovery test. Local verification is Node `v26.7.0`, Linux arm64, `better-sqlite3@12.11.1`. The normal suite has no added skips, weakened assertions, raised reader timeouts, copy fallback, or fake database. Evidence and isolated proof checkout remain in the ignored `build/calibration-busy-proof/` directory; key red output is also preserved above.
