@@ -34,7 +34,24 @@ jobs:
       - name: Install the target Electron runtime
         run: node node_modules/electron/install.js
       - name: Build guarded calibration reader for the target Electron runtime
-        run: node scripts/build-calibration-sqlite.js electron
+        shell: bash
+        run: |
+          # chromium.googlesource.com intermittently answers 503 while the LLVM
+          # libc++ archive is being fetched (seen 2026-12-01). That is upstream
+          # transience, not a product defect, so retry from a clean toolchain
+          # dir instead of failing the gate on the first bad response.
+          for attempt in 1 2 3 4; do
+            if node scripts/build-calibration-sqlite.js electron; then
+              exit 0
+            fi
+            if [ "$attempt" -eq 4 ]; then
+              break
+            fi
+            echo "::warning::calibration toolchain build failed (attempt $attempt/4); retrying in 45s"
+            sleep 45
+            rm -rf build/calibration-toolchain
+          done
+          exit 1
       - name: Prove the packaged worker native guard
         shell: bash
         run: |
