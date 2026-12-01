@@ -93,13 +93,39 @@ test("D8 an unguarded adapter is not reported as database damage", () => {
             "build/Release/better_sqlite3.node"
           ),
         }),
-      { code: "calibration_db_adapter_unavailable", retryable: false }
+      {
+        code: "calibration_db_adapter_unavailable",
+        retryable: false,
+        message:
+          /guarded database reader is missing or could not load; reinstall or rebuild the app/,
+      }
     );
     assert.equal(f.writer.prepare("SELECT value FROM evidence").get().value, "old");
   } finally {
     f.close();
   }
 });
+
+for (const state of ["missing", "unloadable"]) {
+  test(`D8 a ${state} guarded adapter reports a build fault without opening the database`, () => {
+    const directory = createTempDir("d8-adapter-");
+    const nativeBinding = path.join(directory, "better_sqlite3.node");
+    if (state === "unloadable") fs.writeFileSync(nativeBinding, "not a native library");
+    const filename = path.join(directory, "must-not-be-created.db");
+    try {
+      assert.throws(() => openCalibrationReader(filename, { nativeBinding }), {
+        code: "calibration_db_adapter_unavailable",
+        retryable: false,
+        sqliteCode: undefined,
+        message:
+          /guarded database reader is missing or could not load; reinstall or rebuild the app/,
+      });
+      assert.equal(fs.existsSync(filename), false);
+    } finally {
+      fs.rmSync(directory, { recursive: true, force: true });
+    }
+  });
+}
 
 test("D8 genuine database corruption refuses immediately without retry or writes", (t) => {
   const directory = createTempDir("d8-corrupt-");

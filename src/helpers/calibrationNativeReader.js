@@ -18,7 +18,7 @@ const messages = {
   calibration_model_changed: "Calibration model generation changed; run calibration again",
   calibration_db_busy: "The database is busy; retry calibration",
   calibration_db_adapter_unavailable:
-    "The calibration database reader is unavailable; restart the app and retry",
+    "The app's guarded database reader is missing or could not load; reinstall or rebuild the app",
   calibration_db_readonly_unavailable:
     "The database needs recovery or readable sidecars; restart the app and retry",
   calibration_db_unavailable: "The database is unavailable or unreadable",

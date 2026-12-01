@@ -33,6 +33,8 @@ jobs:
       - run: npm ci --ignore-scripts
       - name: Install the target Electron runtime
         run: node node_modules/electron/install.js
+      - name: Build guarded calibration reader for the target Electron runtime
+        run: node scripts/build-calibration-sqlite.js electron
       - name: Prove the packaged worker native guard
         shell: bash
         run: |
