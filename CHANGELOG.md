@@ -7,6 +7,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.15.0] - 2026-12-01
+
+### Added
+
+- **Calibration reads the live database instead of a copy of it.** The worker no longer clones the whole database before every run. It opens one guarded read transaction, marks the connection read-only, bounds wall-clock time and WAL growth, and takes its fingerprint inside that same transaction so the reported state cannot drift from what it read. Refusals are typed and never reported as a partial success.
+- **Packaged compatibility gates.** The packaged worker's native guard is now proven on Windows x64, macOS Intel and macOS arm64 in CI, on the same artifact that ships.
+
+### Changed
+
+- **A span offered for enrolment is a span that can be approved.** Listing and saving now share one suitability check, so the review list can no longer offer a clip the save path would reject seconds later. Comparison audio is required before a span is offered, and clips still being prepared stay out of the list until they are ready.
+- **Uncalibrated runner-up margins reset to 0.08.** Retiring the old area-style guess now also replaces the stored value, while an applied calibration's own margin is left alone.
+
+### Fixed
+
+- **A stale offer lookup no longer starts analysis.** Opening a person you had not touched could begin preparing audio in the background; lookups are read-only now.
+- **Erasure cannot be outrun.** Starting an erasure invalidates the application handoff, and decrypted intermediates are wiped on every authentication exit, including refusals.
+- **A failed final write leaves settings as they were**, and preparation diagnostics survive the cleanup that follows them.
+- **Calibration freshness is invalidated when audio-store files change on disk**, and unreadable sidecars are classified before the reader admits them.
+- **The suite is green again:** harness and locale failures, the routine tool assembly drifting from its TypeScript source, calibration fixtures written against the old model generation, and test temp directories that skipped the shared helper.
+
+
 ## [1.14.1] - 2026-11-27
 
 ### Fixed
