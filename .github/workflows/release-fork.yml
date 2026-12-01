@@ -104,7 +104,9 @@ jobs:
 
   gate:
     needs: prepare
-    runs-on: ubuntu-latest
+    # Playwright's browser builds do not support ubuntu-26.04 yet, and the
+    # real-tab-transition tests need Chromium. Pin the gate to a supported image.
+    runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
       matrix:
