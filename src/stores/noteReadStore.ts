@@ -44,6 +44,12 @@ export function subscribeNoteReads(): () => void {
   const refresh = () => void refreshNoteReads();
   const api = window.electronAPI;
   const disposers = [
+    // Main broadcasts this after changing the database's visible account.
+    // Invalidate pending responses before querying the newly applied scope.
+    api.onDatabaseAccountScopeChanged?.(() => {
+      resetNoteReads();
+      refresh();
+    }),
     api.onRoutinesUpdated?.(refresh),
     api.onNoteAdded?.(refresh),
     api.onNoteDeleted?.(refresh),
@@ -55,6 +61,9 @@ export function subscribeNoteReads(): () => void {
       if (useNoteReadStore.getState().noteIds.has(note.id)) refresh();
     }),
     api.onFolderSynced?.(refresh),
+    api.onFolderDeleted?.(refresh),
+    api.onSpaceSynced?.(refresh),
+    api.onSpacePurged?.(refresh),
   ];
   return () => disposers.forEach((dispose) => dispose?.());
 }

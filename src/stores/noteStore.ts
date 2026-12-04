@@ -1,7 +1,6 @@
 import { forgetHeldSpaces, isSpaceHeld } from "../lib/heldSpaceDeletes";
 import { forgetHeldTeams } from "../lib/heldTeamDeletes";
 import { create } from "zustand";
-import { refreshNoteReads, resetNoteReads } from "./noteReadStore";
 import logger from "../utils/logger";
 import { syncService } from "../services/SyncService.js";
 import {
@@ -651,7 +650,6 @@ export async function loadSpaces(): Promise<SpaceItem[]> {
 }
 
 export async function loadFolders(): Promise<FolderItem[]> {
-  void refreshNoteReads();
   const gen = ++foldersLoadGeneration;
   const [items, counts] = await Promise.all([
     window.electronAPI.getFolders(),
@@ -696,7 +694,6 @@ const containerLoadsInFlight = new Map<string, Promise<NoteItem[]>>();
  * IPC listeners stay bound; the next mounted notes view reloads clean state.
  */
 export function resetForAccountChange(): void {
-  resetNoteReads();
   currentLimit = DEFAULT_LIMIT;
   loadGeneration += 1;
   treeLoadGeneration += 1;

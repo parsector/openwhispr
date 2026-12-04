@@ -62,6 +62,10 @@ test("data notifications refresh once; reading the cache and editing read notes 
     "onNoteUpdated",
     "onNoteSynced",
     "onFolderSynced",
+    "onFolderDeleted",
+    "onSpaceSynced",
+    "onSpacePurged",
+    "onDatabaseAccountScopeChanged",
   ]) {
     globalThis.window.electronAPI[name] = (listener) => {
       listeners[name] = listener;
@@ -88,5 +92,47 @@ test("data notifications refresh once; reading the cache and editing read notes 
   await store.refreshNoteReads();
   assert.equal(queries, 2);
   unsubscribe();
-  assert.equal(disposed, 6);
+  assert.equal(disposed, 10);
+});
+
+test("database scope changes invalidate pending reads; folder changes refresh all rollups together", async (t) => {
+  const store = await fixture(t);
+  let scopeChanged;
+  let folderDeleted;
+  globalThis.window.electronAPI.onDatabaseAccountScopeChanged = (listener) => {
+    scopeChanged = listener;
+    return () => {};
+  };
+  globalThis.window.electronAPI.onFolderDeleted = (listener) => {
+    folderDeleted = listener;
+    return () => {};
+  };
+  let queries = 0;
+  globalThis.window.electronAPI.noteUnreadState = async () => {
+    queries++;
+    return snapshot(1);
+  };
+  const unsubscribe = store.subscribeNoteReads();
+  await store.refreshNoteReads();
+  assert.equal(queries, 1);
+  const old = Promise.withResolvers();
+  globalThis.window.electronAPI.noteUnreadState = () => old.promise;
+  const pending = store.refreshNoteReads();
+  await Promise.resolve();
+  globalThis.window.electronAPI.noteUnreadState = async () => {
+    queries++;
+    return snapshot(2);
+  };
+  scopeChanged({ accountId: "new", visibleAccountId: "new" });
+  assert.equal(store.useNoteReadStore.getState().notes, 0);
+  await store.refreshNoteReads();
+  assert.equal(queries, 2);
+  old.resolve(snapshot(1));
+  await pending;
+  assert.deepEqual([...store.useNoteReadStore.getState().noteIds], [2]);
+  folderDeleted({ id: 10 });
+  await store.refreshNoteReads();
+  assert.equal(queries, 3);
+  assert.equal(store.useNoteReadStore.getState().byFolder[10], 1);
+  unsubscribe();
 });
