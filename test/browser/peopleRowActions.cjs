@@ -105,17 +105,26 @@ test(
       await row.evaluate((element) => element.getBoundingClientRect().height),
       originalHeight
     );
-    assert.equal(await trigger.evaluate((element) => document.activeElement === element), true);
+    await assert.doesNotReject(
+      page.waitForFunction(
+        (element) => document.activeElement === element,
+        await trigger.elementHandle(),
+        { timeout: 3000 }
+      ),
+      "Person menu trigger should regain focus within 3 seconds after Cancel"
+    );
 
     await trigger.click();
     await page.getByRole("menuitem", { name: "Merge into…" }).click();
-    assert.equal(await row.locator('[role="alertdialog"]').count(), 1);
-    assert.equal(
-      await row
-        .getByRole("combobox", { name: "Keep this person" })
-        .evaluate((element) => document.activeElement === element),
-      true
+    await assert.doesNotReject(
+      page.waitForFunction(
+        (element) => document.activeElement === element,
+        await row.getByRole("combobox", { name: "Keep this person" }).elementHandle(),
+        { timeout: 3000 }
+      ),
+      "Keep this person combobox should receive focus within 3 seconds"
     );
+    assert.equal(await row.locator('[role="alertdialog"]').count(), 1);
     await row.getByRole("combobox", { name: "Keep this person" }).click();
     await page.getByRole("option", { name: "Maya Chen" }).click();
     assert.match(
@@ -130,13 +139,15 @@ test(
     await page.keyboard.press("Escape");
     assert.equal(await other.locator('[role="alertdialog"]').count(), 0);
     await row.getByRole("button", { name: /Rename/ }).click();
-    assert.equal(await row.locator('[role="alertdialog"]').count(), 1);
-    assert.equal(
-      await row
-        .getByRole("textbox", { name: "New name" })
-        .evaluate((element) => document.activeElement === element),
-      true
+    await assert.doesNotReject(
+      page.waitForFunction(
+        (element) => document.activeElement === element,
+        await row.getByRole("textbox", { name: "New name" }).elementHandle(),
+        { timeout: 3000 }
+      ),
+      "New name textbox should receive focus within 3 seconds"
     );
+    assert.equal(await row.locator('[role="alertdialog"]').count(), 1);
     await page.keyboard.press("Escape");
     assert.equal(await row.textContent(), originalText);
     // Rename returns focus on the next animation frame, after restoring the row.
@@ -180,11 +191,13 @@ test(
     await enrolDialog.waitFor();
     assert.equal(await page.getByRole("dialog", { name: /Enrol voice/ }).count(), 1);
     assert.equal(await enrolRow.locator("[data-enroll-trigger]").count(), 0);
-    assert.equal(
-      await enrolDialog
-        .getByRole("button", { name: "Cancel" })
-        .evaluate((element) => document.activeElement === element),
-      true
+    await assert.doesNotReject(
+      page.waitForFunction(
+        (element) => document.activeElement === element,
+        await enrolDialog.getByRole("button", { name: "Cancel" }).elementHandle(),
+        { timeout: 3000 }
+      ),
+      "Enrol voice Cancel button should receive focus within 3 seconds"
     );
     assert.match(await enrolDialog.textContent(), /Alexndra Rivera/);
     assert.match(await enrolDialog.textContent(), /Clean spans: 0 \/ 3 · recordings: 0 \/ 2/);
@@ -193,17 +206,25 @@ test(
     assert.match(await enrolDialog.textContent(), /Marked as two people or uncertain: 1/);
     await enrolDialog.getByRole("button", { name: "Cancel" }).click();
     assert.equal(await enrolRow.textContent(), enrolOriginal);
-    assert.equal(
-      await enrolTrigger.evaluate((element) => document.activeElement === element),
-      true
+    await assert.doesNotReject(
+      page.waitForFunction(
+        (element) => document.activeElement === element,
+        await enrolTrigger.elementHandle(),
+        { timeout: 3000 }
+      ),
+      "Enrol voice trigger should regain focus within 3 seconds after Cancel"
     );
     await enrolTrigger.click();
     await enrolRow.getByRole("dialog", { name: /Enrol voice/ }).waitFor();
     await page.keyboard.press("Escape");
     assert.equal(await enrolRow.textContent(), enrolOriginal);
-    assert.equal(
-      await enrolTrigger.evaluate((element) => document.activeElement === element),
-      true
+    await assert.doesNotReject(
+      page.waitForFunction(
+        (element) => document.activeElement === element,
+        await enrolTrigger.elementHandle(),
+        { timeout: 3000 }
+      ),
+      "Enrol voice trigger should regain focus within 3 seconds after Escape"
     );
 
     if (process.env.PEOPLE_SCREENSHOT_DIR) {

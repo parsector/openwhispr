@@ -182,9 +182,13 @@ test(
     await page.getByRole("button", { name: "Clear all voice data" }).click();
     const clear = page.getByRole("dialog", { name: "Clear all voice data" });
     await clear.waitFor();
-    assert.equal(
-      await clear.getByRole("textbox").evaluate((el) => el === document.activeElement),
-      true
+    await assert.doesNotReject(
+      page.waitForFunction(
+        (el) => el === document.activeElement,
+        await clear.getByRole("textbox").elementHandle(),
+        { timeout: 3000 }
+      ),
+      "Clear all voice data textbox should receive focus within 3 seconds"
     );
     assert.match(await clear.textContent(), /20 people/);
     assert.match(await clear.textContent(), /2.*embeddings/);
@@ -335,11 +339,14 @@ test(
         await tabUntil('[data-rename-trigger="1"]');
         await page.keyboard.press("Enter");
         assert.equal(await page.getByRole("alertdialog").getAttribute("aria-modal"), null);
-        assert.equal(
-          await page
-            .getByRole("textbox", { name: "New name" })
-            .evaluate((el) => el === document.activeElement),
-          true
+        // The rename form mounts before its effect hands focus to the input.
+        await assert.doesNotReject(
+          page.waitForFunction(
+            (el) => el === document.activeElement,
+            await page.getByRole("textbox", { name: "New name" }).elementHandle(),
+            { timeout: 3000 }
+          ),
+          "New name textbox should receive focus within 3 seconds"
         );
         await page.keyboard.press("Escape");
         await tabUntil('[data-enroll-trigger="1"]');
