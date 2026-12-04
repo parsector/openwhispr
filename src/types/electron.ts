@@ -2118,6 +2118,7 @@ declare global {
         title_pattern: string;
       }) => Promise<number>;
       routineNoteLinks: (noteId: number) => Promise<{
+        routineName: string;
         source: { id: number; title: string } | null;
         event: { id: string; title: string; url: string | null } | null;
       } | null>;
@@ -2139,6 +2140,13 @@ declare global {
         }>
       >;
       routineUnread: () => Promise<number>;
+      noteUnreadState: () => Promise<{
+        noteIds: number[];
+        notes: number;
+        routines: number;
+        byRoutine: Record<string, number>;
+        byFolder: Record<number, number>;
+      }>;
       markRoutineSeen: (noteId: number) => Promise<void>;
       setRoutineModelChoice: (choice: {
         mode: string;

@@ -1516,12 +1516,16 @@ class IPCHandlers {
     ipcMain.handle("routines-note-links", (_event, noteId) => {
       if (!Number.isSafeInteger(noteId) || !this.databaseManager.getNote(noteId)) return null;
       const run = this.databaseManager.db
-        .prepare("SELECT source_note_id,event_id FROM routine_runs WHERE note_id=?")
+        .prepare(
+          `SELECT rr.source_note_id, rr.event_id, routines.name AS routine_name
+          FROM routine_runs rr JOIN routines ON routines.id = rr.routine_id WHERE rr.note_id=?`
+        )
         .get(noteId);
       if (!run) return null;
       const source = run.source_note_id ? this.databaseManager.getNote(run.source_note_id) : null;
       const event = run.event_id ? this.databaseManager.getCalendarEventById(run.event_id) : null;
       return {
+        routineName: run.routine_name,
         source: source ? { id: source.id, title: source.title } : null,
         event: event
           ? {
@@ -1625,9 +1629,9 @@ class IPCHandlers {
     });
     ipcMain.handle("routines-history", (_event, id) => this.databaseManager.getRoutineRuns(id));
     ipcMain.handle("routines-unread", () => this.databaseManager.routineUnreadCount());
+    ipcMain.handle("notes-unread-state", () => this.databaseManager.getNoteUnreadState());
     ipcMain.handle("routines-seen", (_event, noteId) => {
-      this.databaseManager.markRoutineNoteSeen(noteId);
-      broadcastToWindows("routines-updated");
+      if (this.databaseManager.markRoutineNoteSeen(noteId)) broadcastToWindows("routines-updated");
     });
     ipcMain.handle("routines-model-choice", (_event, choice) => {
       const {

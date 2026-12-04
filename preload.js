@@ -339,6 +339,7 @@ contextBridge.exposeInMainWorld("electronAPI", {
   runRoutineNow: (id) => ipcRenderer.invoke("routines-run-now", id),
   routineHistory: (id) => ipcRenderer.invoke("routines-history", id),
   routineUnread: () => ipcRenderer.invoke("routines-unread"),
+  noteUnreadState: () => ipcRenderer.invoke("notes-unread-state"),
   markRoutineSeen: (noteId) => ipcRenderer.invoke("routines-seen", noteId),
   setRoutineModelChoice: (choice) => ipcRenderer.invoke("routines-model-choice", choice),
   setRoutineRecording: (source, active) => ipcRenderer.send("routines-recording", source, active),
