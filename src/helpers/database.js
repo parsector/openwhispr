@@ -11266,7 +11266,8 @@ class DatabaseManager {
           .prepare(
             `SELECT n.* FROM notes n JOIN spaces s ON s.id = n.space_id
              WHERE n.sync_status IN ('pending', 'error') AND n.deleted_at IS NULL
-               AND ${accountScope.sql} AND (s.kind = ?${leftTeam}${shared})`
+               AND ${accountScope.sql} AND (s.kind = ?${leftTeam}${shared})
+             ORDER BY n.id`
           )
           .all(...accountScope.params, syncScope ? "team" : spaceKind)
           .map((note) => this._withSpeakerDisplayNames(note));
@@ -11277,7 +11278,7 @@ class DatabaseManager {
         .prepare(
           `SELECT n.* FROM notes n
            WHERE n.sync_status IN ('pending', 'error') AND n.deleted_at IS NULL
-             AND ${accountScope.sql}`
+             AND ${accountScope.sql} ORDER BY n.id`
         )
         .all(...accountScope.params)
         .map((note) => this._withSpeakerDisplayNames(note));
