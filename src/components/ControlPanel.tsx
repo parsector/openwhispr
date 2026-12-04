@@ -94,7 +94,6 @@ import {
   setActiveFolderId,
   navigateToContainer,
   useActiveNoteId,
-  useActiveNote,
   initializeNotes,
   subscribeMeetingNotificationFolders,
 } from "../stores/noteStore";
@@ -212,7 +211,6 @@ export default function ControlPanel({ initialSettingsSection }: ControlPanelPro
   const isMeetingMode = useIsMeetingMode();
   const isNarrowWindow = useIsNarrowWindow();
   const activeNoteId = useActiveNoteId();
-  const activeNote = useActiveNote();
   const isSidePanelLayout =
     isMeetingMode || (isNarrowWindow && activeView === "personal-notes" && activeNoteId != null);
   const recordingNoteId = useMeetingRecordingStore((s) => s.recordingNoteId);
@@ -354,10 +352,6 @@ export default function ControlPanel({ initialSettingsSection }: ControlPanelPro
       chatChoice: chatModel,
     });
   }, [routineModel, chatModel, routineOverride]);
-  useEffect(() => {
-    if (activeView === "personal-notes" && activeNote?.id === activeNoteId && activeNoteId != null)
-      void window.electronAPI?.markRoutineSeen?.(activeNoteId);
-  }, [activeView, activeNote?.id, activeNoteId]);
   const gpuBannerSettings = useSettingsStore(
     useShallow((settings) => {
       const effective = selectPolicyEffectiveSettings(settings, policySnapshot);

@@ -8,6 +8,7 @@ import { defaultFolderDisplayName } from "./shared";
 import { formatRelativeTime, normalizeDbDate } from "../../utils/dateFormatting";
 import { folderContainerKey, loadContainerNotes } from "../../stores/noteStore";
 import { cn } from "../lib/utils";
+import { UnreadDot, UNREAD_TITLE_CLASS } from "./UnreadDot";
 import type { FolderItem, NoteItem } from "../../types/electron";
 import type { RowA11yProps } from "./SpacesTree";
 
@@ -278,8 +279,13 @@ export function FolderNotesPopover({
                 )}
               >
                 <FileText size={13} aria-hidden="true" className="shrink-0" />
-                <span dir="auto" className="truncate flex-1">
-                  {highlightTitle(note.title || t("notes.list.untitled"))}
+                <span className="min-w-0 flex-1">
+                  <span className={UNREAD_TITLE_CLASS}>
+                    <span dir="auto" className="truncate">
+                      {highlightTitle(note.title || t("notes.list.untitled"))}
+                    </span>
+                    <UnreadDot noteId={note.id} />
+                  </span>
                 </span>
                 <time
                   dateTime={note.updated_at}

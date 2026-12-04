@@ -3302,6 +3302,7 @@
     }
   },
   "notes": {
+    "unread": "未讀",
     "mutationErrors": {
       "folderNameRequired": "請輸入資料夾名稱。",
       "folderAlreadyExists": "已存在同名資料夾。",

@@ -1514,13 +1514,7 @@ class IPCHandlers {
       return meetingEndedPreview(this.databaseManager, config);
     });
     ipcMain.handle("routines-note-links", (_event, noteId) => {
-      if (!Number.isSafeInteger(noteId) || !this.databaseManager.getNote(noteId)) return null;
-      const run = this.databaseManager.db
-        .prepare(
-          `SELECT rr.source_note_id, rr.event_id, routines.name AS routine_name
-          FROM routine_runs rr JOIN routines ON routines.id = rr.routine_id WHERE rr.note_id=?`
-        )
-        .get(noteId);
+      const run = this.databaseManager.getRoutineNoteProvenance(noteId);
       if (!run) return null;
       const source = run.source_note_id ? this.databaseManager.getNote(run.source_note_id) : null;
       const event = run.event_id ? this.databaseManager.getCalendarEventById(run.event_id) : null;
@@ -5313,9 +5307,11 @@ class IPCHandlers {
     ipcMain.handle("db-mark-note-sync-error", (_, id) =>
       this.databaseManager.markNoteSyncError(id)
     );
-    ipcMain.handle("db-restore-note-after-denied-delete", (_, id) =>
-      this.databaseManager.restoreNoteAfterDeniedDelete(id)
-    );
+    ipcMain.handle("db-restore-note-after-denied-delete", (_, id) => {
+      const result = this.databaseManager.restoreNoteAfterDeniedDelete(id);
+      if (result.success) broadcastToWindows("note-restored", { id });
+      return result;
+    });
     ipcMain.handle("db-hard-delete-note", (_, id, expectedAuthGeneration) => {
       if (expectedAuthGeneration !== undefined && isStaleSyncAck(expectedAuthGeneration))
         return STALE_SYNC_ACK;

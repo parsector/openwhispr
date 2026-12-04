@@ -3308,6 +3308,7 @@
     }
   },
   "notes": {
+    "unread": "Não lida",
     "mutationErrors": {
       "folderNameRequired": "Insira um nome para a pasta.",
       "folderAlreadyExists": "Já existe uma pasta com esse nome.",

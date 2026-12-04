@@ -316,6 +316,11 @@ export default function NoteEditor({
   onCancelPendingSaves,
   onFlushPendingSaves,
 }: NoteEditorProps) {
+  // Effects run only after this editor commits. Onboarding, suspended renders
+  // and abandoned note selections cannot acknowledge an unseen document.
+  useEffect(() => {
+    void window.electronAPI?.markRoutineSeen?.(note.id);
+  }, [note.id]);
   const { t } = useTranslation();
   const toast = useContext(ToastContext)?.toast;
   const [routineLinks, setRoutineLinks] =

@@ -12,25 +12,37 @@ const empty = (): ReadState => ({
 
 export const useNoteReadStore = create<ReadState>(() => empty());
 let generation = 0;
-let scheduled: Promise<void> | null = null;
+let scheduled: { promise: Promise<void>; started: boolean; dirty: boolean } | null = null;
 
 // Folder/list mutations and routine notifications can arrive in the same
 // turn. Coalesce them, and reject responses from before an account change.
 export function refreshNoteReads(): Promise<void> {
   if (!window.electronAPI?.noteUnreadState) return Promise.resolve();
-  if (scheduled) return scheduled;
+  if (scheduled) {
+    if (scheduled.started) scheduled.dirty = true;
+    return scheduled.promise;
+  }
   const request = ++generation;
-  scheduled = Promise.resolve().then(async () => {
-    scheduled = null;
-    try {
-      const snapshot = await window.electronAPI.noteUnreadState();
-      if (request === generation)
-        useNoteReadStore.setState({ ...snapshot, noteIds: new Set(snapshot.noteIds) });
-    } catch (error) {
-      console.error("Could not refresh note read state", error);
-    }
-  });
-  return scheduled;
+  const batch = { promise: Promise.resolve(), started: false, dirty: false };
+  scheduled = batch;
+  batch.promise = Promise.resolve()
+    .then(async () => {
+      do {
+        batch.started = true;
+        batch.dirty = false;
+        try {
+          const snapshot = await window.electronAPI.noteUnreadState();
+          if (request === generation && !batch.dirty)
+            useNoteReadStore.setState({ ...snapshot, noteIds: new Set(snapshot.noteIds) });
+        } catch (error) {
+          console.error("Could not refresh note read state", error);
+        }
+      } while (batch.dirty && request === generation);
+    })
+    .finally(() => {
+      if (scheduled === batch) scheduled = null;
+    });
+  return batch.promise;
 }
 
 export function resetNoteReads(): void {
@@ -53,13 +65,14 @@ export function subscribeNoteReads(): () => void {
     api.onRoutinesUpdated?.(refresh),
     api.onNoteAdded?.(refresh),
     api.onNoteDeleted?.(refresh),
+    api.onNoteRestored?.(refresh),
     // Editing an already-read note cannot affect any unread count.
     api.onNoteUpdated?.((note) => {
       if (useNoteReadStore.getState().noteIds.has(note.id)) refresh();
     }),
-    api.onNoteSynced?.((note) => {
-      if (useNoteReadStore.getState().noteIds.has(note.id)) refresh();
-    }),
+    // An uncached ID can be an unread row made visible again by a cloud
+    // update. Absence from the snapshot never establishes a read receipt.
+    api.onNoteSynced?.(refresh),
     api.onFolderSynced?.(refresh),
     api.onFolderDeleted?.(refresh),
     api.onSpaceSynced?.(refresh),

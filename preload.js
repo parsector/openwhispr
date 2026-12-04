@@ -503,6 +503,11 @@ contextBridge.exposeInMainWorld("electronAPI", {
     ipcRenderer.on("note-synced", listener);
     return () => ipcRenderer.removeListener("note-synced", listener);
   },
+  onNoteRestored: (callback) => {
+    const listener = (_event, note) => callback(note);
+    ipcRenderer.on("note-restored", listener);
+    return () => ipcRenderer.removeListener("note-restored", listener);
+  },
   onFolderSynced: (callback) => {
     const listener = (_event, folder) => callback?.(folder);
     ipcRenderer.on("folder-synced", listener);

@@ -109,12 +109,12 @@ export default function ControlPanelSidebar({
                 />
               )}
               {item.id === "personal-notes" && notesUnread > 0 && (
-                <span className="ms-auto rounded-full bg-primary px-1.5 text-[10px] text-primary-foreground">
+                <span className="ms-auto rounded-full bg-badge-primary px-1.5 text-[10px] text-badge-primary-foreground">
                   {notesUnread}
                 </span>
               )}
               {item.id === "routines" && routineUnread > 0 && (
-                <span className="ms-auto rounded-full bg-surface-3 px-1.5 text-[10px] text-muted-foreground">
+                <span className="ms-auto rounded-full bg-surface-3 px-1.5 text-[10px] text-badge-muted-foreground">
                   {routineUnread}
                 </span>
               )}

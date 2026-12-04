@@ -3854,6 +3854,7 @@
     }
   },
   "notes": {
+    "unread": "Ungelesen",
     "mutationErrors": {
       "folderNameRequired": "Gib einen Ordnernamen ein.",
       "folderAlreadyExists": "Ein Ordner mit diesem Namen existiert bereits.",

@@ -189,3 +189,126 @@ test("folder rollups count every stored child beyond the five visible, including
   assert.equal(state.byFolder[folder.id], 9);
   assert.equal(state.byFolder[normalFolder.id], 2);
 });
+
+for (const retention of ["90 days", "201 runs"]) {
+  test(`routine provenance survives ${retention} pruning and routine deletion`, (t) => {
+    const db = createDb(t);
+    if (!db) return;
+    const saved = routine(db);
+    const note = unreadNote(db);
+    const first = linkRun(db, saved.id, note.id, "first");
+    db.updateRoutineRun(first.id, { ended_at: "2000-01-01 00:00:00" });
+    if (retention === "201 runs") {
+      // Start again with a recent output so only the row-count policy applies.
+      const recent = linkRun(db, saved.id, note.id, "recent");
+      db.updateRoutineRun(recent.id, { ended_at: new Date().toISOString() });
+      for (let i = 0; i < 200; i++) db.claimRoutineRun(saved.id, `later:${i}`, "manual");
+    }
+    const last = db.claimRoutineRun(saved.id, "last", "manual");
+    db.updateRoutineRun(last.id, { ended_at: new Date().toISOString(), status: "done" });
+    assert.equal(
+      db.db.prepare("SELECT COUNT(*) AS n FROM routine_runs WHERE note_id=?").get(note.id).n,
+      0
+    );
+    assert.equal(db.getNoteUnreadState().routines, 1);
+    assert.equal(db.getNoteUnreadState().byRoutine[saved.id], 1);
+    assert.equal(db.getRoutineNoteProvenance(note.id).routine_name, saved.name);
+    db.deleteRoutine(saved.id);
+    assert.equal(db.getNoteUnreadState().routines, 1);
+    assert.equal(db.getRoutineNoteProvenance(note.id).routine_name, saved.name);
+    reopen(db);
+    assert.equal(db.getRoutineNoteProvenance(note.id).routine_name, saved.name);
+    db.db.prepare("DELETE FROM notes WHERE id=?").run(note.id);
+    assert.equal(
+      db.db
+        .prepare("SELECT COUNT(*) AS n FROM note_routine_provenance WHERE note_id=?")
+        .get(note.id).n,
+      0
+    );
+  });
+}
+
+test("unread snapshots use covering account/space index searches, never a notes scan", (t) => {
+  const db = createDb(t);
+  if (!db) return;
+  const prepare = db.db.prepare.bind(db.db);
+  for (const account of [null, "account-a"]) {
+    db.setActiveAccountId(account);
+    let plan;
+    db.db.prepare = (sql) => {
+      const statement = prepare(sql);
+      if (sql.includes("unread AS MATERIALIZED")) {
+        plan = prepare(`EXPLAIN QUERY PLAN ${sql}`).all(account, account, account, account);
+      }
+      return statement;
+    };
+    db.getNoteUnreadState();
+    db.db.prepare = prepare;
+    assert.ok(plan, "capture the real snapshot query plan");
+    const detail = plan.map((row) => row.detail).join("\n");
+    assert.doesNotMatch(detail, /SCAN notes\b/);
+    assert.match(detail, /SEARCH notes USING COVERING INDEX idx_notes_live_account/);
+    assert.match(detail, /SEARCH notes USING COVERING INDEX idx_notes_live_space/);
+    t.diagnostic(detail);
+  }
+});
+
+test("v7 upgrade retains existing run provenance once, without changing receipts", (t) => {
+  const db = createDb(t);
+  if (!db) return;
+  const saved = routine(db);
+  const note = unreadNote(db);
+  linkRun(db, saved.id, note.id, "existing");
+  db.db.exec("DROP TABLE note_routine_provenance");
+  reopen(db);
+  assert.equal(db.getRoutineNoteProvenance(note.id).routine_name, saved.name);
+  assert.equal(receipt(db, note.id), undefined);
+  assert.equal(db.db.pragma("user_version", { simple: true }), 7);
+  db.db.exec("DELETE FROM routine_runs");
+  reopen(db);
+  assert.equal(db.getNoteUnreadState().routines, 1);
+});
+
+test("indexed snapshot agrees with account scope in a large mostly-read library", (t) => {
+  const db = createDb(t);
+  if (!db) return;
+  const space = db.getPrivateSpaceId();
+  const team = db.db
+    .prepare("INSERT INTO spaces(kind, name) VALUES ('team', 'Shared')")
+    .run().lastInsertRowid;
+  db.db
+    .prepare("INSERT INTO space_accounts(space_id, account_id) VALUES (?, 'account-a')")
+    .run(team);
+  const insert = db.db.prepare(
+    "INSERT INTO notes(title, content, space_id, account_id) VALUES ('Existing', '', ?, ?)"
+  );
+  db.db.transaction(() => {
+    for (let i = 0; i < 25000; i++) {
+      const id = insert.run(i % 3 ? space : team, i % 2 ? "account-a" : null).lastInsertRowid;
+      if (i % 1000) db._insertNoteRead(id);
+    }
+  })();
+  for (const account of [null, "account-a", "account-b"]) {
+    db.setActiveAccountId(account);
+    const scope = db._accountScopeCondition("notes");
+    const expected = db.db
+      .prepare(
+        `SELECT id FROM notes WHERE deleted_at IS NULL AND ${scope.sql}
+      AND NOT EXISTS (SELECT 1 FROM note_reads WHERE note_id=notes.id) ORDER BY id`
+      )
+      .all(...scope.params)
+      .map((row) => row.id);
+    const timings = [];
+    for (let i = 0; i < 5; i++) {
+      const start = performance.now();
+      assert.deepEqual(
+        db.getNoteUnreadState().noteIds.sort((a, b) => a - b),
+        expected
+      );
+      timings.push(performance.now() - start);
+    }
+    t.diagnostic(
+      `25,000 notes, ${account ?? "guest"}, ${expected.length} unread: median ${timings.sort((a, b) => a - b)[2].toFixed(2)} ms`
+    );
+  }
+});

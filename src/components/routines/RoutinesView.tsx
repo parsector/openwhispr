@@ -1239,6 +1239,9 @@ export default function RoutinesView({ onOpenNote }: { onOpenNote: (id: number) 
                     className={`me-1.5 inline-block size-1.5 rounded-full ${run.note_id != null && unreadNoteIds.has(run.note_id) ? "bg-primary" : "bg-transparent"}`}
                   />
                   {run.started_at ? new Date(run.started_at).toLocaleString() : t("routines.never")}{" "}
+                  {run.note_id != null && unreadNoteIds.has(run.note_id) && (
+                    <span className="sr-only">{t("notes.unread")} </span>
+                  )}
                   · {t(`routines.status.${run.status}`)} {run.error && `· ${run.error}`}
                 </button>
               ))}

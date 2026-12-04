@@ -44,7 +44,7 @@ const MOCKS = {
   `,
   "/stores/actionStore": `export const getActionName = (action) => action.name;`,
   "/hooks/useNotesOnboarding": `
-    export const useNotesOnboarding = () => ({ isComplete: true, complete() {} });
+    export const useNotesOnboarding = () => ({ isComplete: !globalThis.__onboarding, complete() {} });
   `,
   "/hooks/useTeamSpacesCapability": `export const useTeamSpacesCapability = () => false;`,
   "/useAuth": `export const useAuth = () => ({ isLoaded: true, isSignedIn: false, user: globalThis.__user ?? null });`,
@@ -117,6 +117,23 @@ async function mountView(t, updateNote) {
 
 const settle = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const saves = (calls) => calls.filter(([kind]) => kind === "save");
+
+test("onboarding with a loaded active output cannot mount or acknowledge the editor", async (t) => {
+  globalThis.__onboarding = true;
+  t.after(() => delete globalThis.__onboarding);
+  const calls = await mountView(t);
+  const acknowledgements = [];
+  globalThis.window.electronAPI.markRoutineSeen = async (id) => acknowledgements.push(id);
+  await calls.rerender();
+  assert.equal(globalThis.__editorProps, undefined);
+  assert.deepEqual(acknowledgements, []);
+  // The parent must not independently acknowledge the cached active identity.
+  const fs = require("node:fs");
+  assert.doesNotMatch(
+    fs.readFileSync(require.resolve("../../src/components/ControlPanel.tsx"), "utf8"),
+    /markRoutineSeen/
+  );
+});
 
 // Typing in the open note retires the assistant's Undo at once, before the
 // editor's delayed save: an Undo clicked in that second would restore the

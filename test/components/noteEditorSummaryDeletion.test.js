@@ -434,13 +434,19 @@ export function useSpaceRoster(cloudSpaceId) {
     // mounting host elements (the harness DOM has no layout), then assert on
     // the tree it returned.
     renders.push(NoteEditor({ ...baseProps(enhancement), ...overrides }));
+    if (options.suspension?.pending) throw options.suspension.promise;
     return null;
   }
 
   const root = createRoot(container);
   const render = (enhancement, overrides) =>
     React.act(async () => {
-      root.render(React.createElement(Harness, { enhancement, overrides }));
+      const editor = React.createElement(Harness, { enhancement, overrides });
+      root.render(
+        options.suspension
+          ? React.createElement(React.Suspense, { fallback: null }, editor)
+          : editor
+      );
     });
   // The AI Summary tab wraps its label button and the template chevron.
   const click = (value) =>
@@ -455,6 +461,30 @@ export function useSpaceRoster(cloudSpaceId) {
   const unmount = () => React.act(async () => root.unmount());
   return { render, click, latest, unmount, resizeCallbacks, vite };
 }
+
+test("only a committed editor acknowledges its note; suspended and unmounted editors cannot", async (t) => {
+  const suspension = { pending: true, ...Promise.withResolvers() };
+  const { render, unmount } = await loadNoteEditor(t, undefined, { suspension });
+  window.requestAnimationFrame = () => 1;
+  window.cancelAnimationFrame = () => {};
+  const acknowledged = [];
+  window.electronAPI.markRoutineSeen = async (id) => acknowledged.push(id);
+  await render();
+  assert.deepEqual(acknowledged, [], "rendering hooks before suspension is not a commit");
+  suspension.pending = false;
+  suspension.resolve();
+  await render();
+  assert.deepEqual(acknowledged, [NOTE.id]);
+  await render(undefined, { note: { ...NOTE, id: 2 } });
+  assert.deepEqual(acknowledged, [NOTE.id, 2]);
+  await render(undefined, { note: { ...NOTE, id: 2, title: "Typing" } });
+  assert.deepEqual(acknowledged, [NOTE.id, 2], "edits do not acknowledge again");
+  suspension.pending = true;
+  suspension.promise = new Promise(() => {});
+  await render(undefined, { note: { ...NOTE, id: 3 } });
+  await unmount();
+  assert.deepEqual(acknowledged, [NOTE.id, 2], "an abandoned editor cannot acknowledge");
+});
 
 test("deleting the AI summary moves the selection to Your notes", async (t) => {
   const { render, latest, unmount } = await loadNoteEditor(t);

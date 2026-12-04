@@ -4006,6 +4006,7 @@
     }
   },
   "notes": {
+    "unread": "Unread",
     "mutationErrors": {
       "folderNameRequired": "Enter a folder name.",
       "folderAlreadyExists": "A folder with that name already exists.",

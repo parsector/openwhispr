@@ -1,16 +1,21 @@
 import { useNoteUnread } from "../../stores/noteReadStore";
+import { useTranslation } from "react-i18next";
 
 // Anchor just beyond the text, without a gutter or an in-flow dot slot. The
 // title's maximum width leaves the dot clear of the row's trailing controls in
 // either state, so marking read never moves the title or those controls.
 export function UnreadDot({ noteId }: { noteId: number }) {
   const unread = useNoteUnread(noteId);
+  const { t } = useTranslation();
   return unread ? (
-    <span
-      aria-hidden="true"
-      data-unread="true"
-      className="absolute start-full ms-1.5 top-1/2 size-1.5 -translate-y-1/2 rounded-full bg-primary"
-    />
+    <>
+      <span
+        aria-hidden="true"
+        data-unread="true"
+        className="absolute start-full ms-1.5 top-1/2 size-1.5 -translate-y-1/2 rounded-full bg-primary"
+      />
+      <span className="sr-only"> {t("notes.unread")}</span>
+    </>
   ) : null;
 }
 
