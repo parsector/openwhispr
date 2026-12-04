@@ -21,6 +21,7 @@ import { openProviderSettings } from "../../utils/describeProviderError";
 import { meetingRecordingRefusal } from "../../stores/policyRules";
 import {
   Loader2,
+  Clock,
   FileText,
   Sparkles,
   AlignLeft,
@@ -1555,6 +1556,12 @@ export default function NoteEditor({
             aria-label={t("notes.editor.noteTitle")}
           />
           <div className="mt-3 flex flex-wrap items-center gap-2 [&>*]:max-w-full">
+            {routineLinks?.routineName && (
+              <span className={NOTE_META_CHIP_CLASS} title={routineLinks.routineName}>
+                <Clock size={12} className="shrink-0" />
+                <span className="truncate">{routineLinks.routineName}</span>
+              </span>
+            )}
             {routineLinks?.source && (
               <button
                 type="button"

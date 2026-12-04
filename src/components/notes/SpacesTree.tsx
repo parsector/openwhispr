@@ -23,6 +23,8 @@ import {
 } from "../icons";
 import { FolderNotesPopover } from "./FolderNotesPopover";
 import { sidebarFolderNotes } from "./sidebarFolderNotes";
+import { UnreadCount, UnreadDot, UNREAD_TITLE_CLASS } from "./UnreadDot";
+import { useNoteReadStore } from "../../stores/noteReadStore";
 import { Button } from "../ui/button";
 import ThemedEmptyIllustration from "../ui/ThemedEmptyIllustration";
 import sharedSpaceEmptyLight from "../../assets/empty-states/notes-shared-space-light.svg";
@@ -641,6 +643,7 @@ function FolderRow({
   isExpanded,
   isActive,
   count,
+  unreadCount,
   isDragOver,
   isDropSuccess,
   dropHandlers,
@@ -664,6 +667,7 @@ function FolderRow({
   isExpanded: boolean;
   isActive: boolean;
   count: number;
+  unreadCount: number;
   isDragOver: boolean;
   isDropSuccess: boolean;
   dropHandlers: DropHandlers;
@@ -751,6 +755,7 @@ function FolderRow({
       >
         {displayName}
       </span>
+      <UnreadCount count={unreadCount} />
       <DropSuccessCheck isDropSuccess={isDropSuccess} />
       <span className="absolute end-1.5 flex items-center gap-px">
         <Button
@@ -1033,13 +1038,18 @@ function NoteLeaf({
       <span
         dir="auto"
         className={cn(
-          "text-[13px] truncate flex-1 transition-colors duration-150",
+          "text-[13px] min-w-0 flex-1 transition-colors duration-150",
           isActive
             ? "text-foreground font-medium"
             : "text-foreground/85 group-hover:text-foreground"
         )}
       >
-        {title}
+        <span className={UNREAD_TITLE_CLASS}>
+          <span dir="auto" className="truncate">
+            {title}
+          </span>
+          <UnreadDot noteId={note.id} />
+        </span>
       </span>
       {Boolean(note.is_shared) && (
         <Share2
@@ -1662,6 +1672,7 @@ export default function SpacesTree({
 
   const allSpaces = useSpaces();
   const folders = useFolders();
+  const unreadByFolder = useNoteReadStore((state) => state.byFolder);
   const folderCounts = useFolderCounts();
   const spaceRootCounts = useSpaceRootCounts();
   const notesByContainer = useNotesByContainer();
@@ -2632,6 +2643,7 @@ export default function SpacesTree({
             activeNoteId == null && members.some((member) => member.id === activeContext?.folderId)
           }
           count={count}
+          unreadCount={members.reduce((sum, member) => sum + (unreadByFolder[member.id] ?? 0), 0)}
           isDragOver={dragState.dragOverKey === folderKey}
           isDropSuccess={dragState.dropSuccessKey === folderKey}
           dropHandlers={dropTargetHandlers({

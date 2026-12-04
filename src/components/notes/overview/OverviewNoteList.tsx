@@ -9,6 +9,7 @@ import { useSpaceRoster } from "../../../hooks/useSpaceRoster";
 import { useAuth } from "../../../hooks/useAuth";
 import type { NoteItem, SpaceItem } from "../../../types/electron";
 import { Button } from "../../ui/button";
+import { UnreadDot, UNREAD_TITLE_CLASS } from "../UnreadDot";
 import ThemedEmptyIllustration from "../../ui/ThemedEmptyIllustration";
 import notesEmptyLight from "../../../assets/empty-states/notes-empty-light.svg";
 import notesEmptyDark from "../../../assets/empty-states/notes-empty-dark.svg";
@@ -89,8 +90,11 @@ export function OverviewNoteList({
                   size={14}
                   className="text-foreground/45 dark:text-foreground/45 shrink-0"
                 />
-                <span className="text-[13px] text-foreground/85 truncate flex-1">
-                  {note.title || t("notes.list.untitled")}
+                <span className="text-[13px] text-foreground/85 min-w-0 flex-1">
+                  <span className={UNREAD_TITLE_CLASS}>
+                    <span className="truncate">{note.title || t("notes.list.untitled")}</span>
+                    <UnreadDot noteId={note.id} />
+                  </span>
                 </span>
                 {authorName && (
                   <span className="flex items-center gap-1.5 shrink-0">
