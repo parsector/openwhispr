@@ -140,7 +140,7 @@ for (const corrupt of [false, true]) {
     }
     original.close();
     db.initDatabase();
-    assert.equal(db.db.pragma("user_version", { simple: true }), 6);
+    assert.equal(db.db.pragma("user_version", { simple: true }), 7);
     assertIndex(db, 1, ["upgradecanary", "searchcanary", "summarycanary"]);
     const rows = require("../../src/helpers/transcriptDocument").readTranscriptDocument(
       db.getNote(1).transcript

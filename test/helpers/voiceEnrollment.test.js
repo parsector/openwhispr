@@ -447,7 +447,7 @@ test('voice query indexes exist on a fresh database and return after a version 3
   f.db.db.close();
   const reopened = new DatabaseManager();
   f.db.db = reopened.db;
-  assert.equal(f.db.db.pragma('user_version', { simple: true }), 6);
+  assert.equal(f.db.db.pragma('user_version', { simple: true }), 7);
   assert.deepEqual(sql.map((query, i) => f.db.db.prepare(query).all(...args[i])), before);
   for (const name of indexNames)
     assert.ok(f.db.db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'index' AND name = ?")
