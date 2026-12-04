@@ -5641,7 +5641,7 @@ class DatabaseManager {
     folderId = null,
     spaceId = null,
     transcript = null,
-    { unread = false } = {}
+    { unread = false, routineProvenance = null } = {}
   ) {
     try {
       if (!this.db) {
@@ -5690,7 +5690,23 @@ class DatabaseManager {
           accountId,
           null
         );
-        if (!unread) this._insertNoteRead(Number(inserted.lastInsertRowid));
+        const noteId = Number(inserted.lastInsertRowid);
+        if (!unread) this._insertNoteRead(noteId);
+        if (routineProvenance) {
+          this.db
+            .prepare(
+              `INSERT INTO note_routine_provenance
+                (note_id, routine_id, routine_name, source_note_id, event_id)
+              VALUES (?, ?, ?, ?, ?)`
+            )
+            .run(
+              noteId,
+              routineProvenance.routineId,
+              routineProvenance.routineName,
+              routineProvenance.sourceNoteId ?? null,
+              routineProvenance.eventId ?? null
+            );
+        }
         return inserted;
       })();
 
@@ -14773,16 +14789,17 @@ class DatabaseManager {
     this.db
       .prepare(`UPDATE routine_runs SET ${entries.map(([key]) => `${key}=?`).join(",")} WHERE id=?`)
       .run(...entries.map(([, value]) => value), id);
+    // Older callers attach notes through run updates. New runner outputs already
+    // have provenance from saveNote; leave their committed snapshot untouched.
     this.db
       .prepare(
-        `INSERT INTO note_routine_provenance
+        `INSERT OR IGNORE INTO note_routine_provenance
           (note_id, routine_id, routine_name, source_note_id, event_id)
         SELECT rr.note_id, rr.routine_id, r.name, rr.source_note_id, rr.event_id
         FROM routine_runs rr JOIN routines r ON r.id=rr.routine_id
         JOIN notes n ON n.id=rr.note_id WHERE rr.id=?
-        ON CONFLICT(note_id, routine_id) DO UPDATE SET
-          routine_name=excluded.routine_name, source_note_id=excluded.source_note_id,
-          event_id=excluded.event_id`
+          AND NOT EXISTS (SELECT 1 FROM note_routine_provenance p
+            WHERE p.note_id=rr.note_id AND p.routine_id=rr.routine_id)`
       )
       .run(id);
     if (fields.ended_at) {

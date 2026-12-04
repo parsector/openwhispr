@@ -14,6 +14,11 @@ export const useNoteReadStore = create<ReadState>(() => empty());
 let generation = 0;
 let scheduled: { promise: Promise<void>; started: boolean; dirty: boolean } | null = null;
 
+// The parent supplies this callback; the editor only reports committed content.
+export function acknowledgeNoteContentCommitted(noteId: number): void {
+  void window.electronAPI?.markRoutineSeen?.(noteId);
+}
+
 // Folder/list mutations and routine notifications can arrive in the same
 // turn. Coalesce them, and reject responses from before an account change.
 export function refreshNoteReads(): Promise<void> {

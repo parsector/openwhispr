@@ -59,6 +59,7 @@ import {
   updateShareCache,
 } from "../../stores/noteStore";
 import { NoteSharingService } from "../../services/NoteSharingService";
+import { acknowledgeNoteContentCommitted } from "../../stores/noteReadStore";
 import { fetchSpaceRoster, useSpaceRoster } from "../../hooks/useSpaceRoster";
 import { useAuth } from "../../hooks/useAuth";
 import { RichTextEditor } from "../ui/RichTextEditor";
@@ -245,6 +246,8 @@ function LiveMeetingTranscriptChat({
 
 interface NoteEditorProps {
   note: NoteItem;
+  /** Reports the note only after its editor commits, including standalone mounts. */
+  onNoteContentCommitted?: (noteId: number) => void;
   onTitleChange: (sourceNoteId: number, title: string) => void;
   onContentChange: (sourceNoteId: number, content: string) => void;
   isSaving: boolean;
@@ -284,6 +287,7 @@ interface NoteEditorProps {
 
 export default function NoteEditor({
   note,
+  onNoteContentCommitted = acknowledgeNoteContentCommitted,
   onTitleChange,
   onContentChange,
   isSaving,
@@ -319,8 +323,8 @@ export default function NoteEditor({
   // Effects run only after this editor commits. Onboarding, suspended renders
   // and abandoned note selections cannot acknowledge an unseen document.
   useEffect(() => {
-    void window.electronAPI?.markRoutineSeen?.(note.id);
-  }, [note.id]);
+    onNoteContentCommitted(note.id);
+  }, [note.id, onNoteContentCommitted]);
   const { t } = useTranslation();
   const toast = useContext(ToastContext)?.toast;
   const [routineLinks, setRoutineLinks] =

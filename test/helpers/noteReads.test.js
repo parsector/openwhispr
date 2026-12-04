@@ -312,3 +312,19 @@ test("indexed snapshot agrees with account scope in a large mostly-read library"
     );
   }
 });
+
+
+test("routine output provenance is committed atomically with note creation", (t) => {
+  const db = createDb(t);
+  if (!db) return;
+  const saved = routine(db);
+  const note = db.saveNote("Output", "Body", "personal", null, null, null, null, null, {
+    unread: true,
+    routineProvenance: { routineId: saved.id, routineName: saved.name },
+  }).note;
+  // No run update has happened yet. A crash here must leave an attributed note.
+  assert.equal(db.getNoteUnreadState().routines, 1);
+  assert.equal(db.getRoutineNoteProvenance(note.id).routine_name, saved.name);
+  db.deleteRoutine(saved.id);
+  assert.equal(db.getRoutineNoteProvenance(note.id).routine_name, saved.name);
+});

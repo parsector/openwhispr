@@ -118,6 +118,17 @@ async function mountView(t, updateNote) {
 const settle = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const saves = (calls) => calls.filter(([kind]) => kind === "save");
 
+test("the parent supplies acknowledgement only for an editor content commit", async (t) => {
+  const calls = await mountView(t);
+  const acknowledgements = [];
+  globalThis.window.electronAPI.markRoutineSeen = async (id) => acknowledgements.push(id);
+  await calls.rerender();
+  assert.deepEqual(acknowledgements, []);
+  assert.equal(typeof globalThis.__editorProps.onNoteContentCommitted, "function");
+  globalThis.__editorProps.onNoteContentCommitted(NOTE.id);
+  assert.deepEqual(acknowledgements, [NOTE.id]);
+});
+
 test("onboarding with a loaded active output cannot mount or acknowledge the editor", async (t) => {
   globalThis.__onboarding = true;
   t.after(() => delete globalThis.__onboarding);

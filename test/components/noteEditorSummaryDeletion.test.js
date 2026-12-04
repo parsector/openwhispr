@@ -2267,3 +2267,39 @@ test("a 2000-row editor projection resolves the declared roster once per render"
     await unmount();
   }
 });
+
+
+test("editor commit goes through its parent callback and A→B→A writes each receipt once", async (t) => {
+  const { createDb } = require("../helpers/harness/db");
+  const db = createDb(t);
+  if (!db) return;
+  const notes = ["A", "B"].map(title => db.saveNote(title, "Body", "personal", null, null, null, null, null, { unread: true }).note);
+  const suspension = { pending: true, ...Promise.withResolvers() };
+  const { render, unmount } = await loadNoteEditor(t, undefined, { suspension });
+  window.requestAnimationFrame = () => 1;
+  window.cancelAnimationFrame = () => {};
+  let writes = 0;
+  const commits = [];
+  const onNoteContentCommitted = (id) => {
+    commits.push(id);
+    if (db.markRoutineNoteSeen(id)) writes++;
+  };
+  window.electronAPI.markRoutineSeen = () => { throw new Error("editor bypassed parent callback"); };
+  const show = note => render(undefined, { note, onNoteContentCommitted });
+  await show(notes[0]);
+  assert.deepEqual(commits, []);
+  suspension.pending = false;
+  suspension.resolve();
+  await show(notes[0]);
+  assert.deepEqual(commits, [notes[0].id]);
+  const firstReceipt = db.db.prepare("SELECT read_at FROM note_reads WHERE note_id=?").get(notes[0].id);
+  await show(notes[0]);
+  assert.equal(commits.length, 1, "same content commit acknowledges once");
+  await show(notes[1]);
+  await show(notes[0]);
+  assert.deepEqual(commits, [notes[0].id, notes[1].id, notes[0].id]);
+  assert.equal(writes, 2, "returning to A cannot write another receipt");
+  assert.deepEqual(db.db.prepare("SELECT read_at FROM note_reads WHERE note_id=?").get(notes[0].id), firstReceipt);
+  assert.equal(db.getNoteUnreadState().notes, 0);
+  await unmount();
+});
