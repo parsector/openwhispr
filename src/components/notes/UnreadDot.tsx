@@ -24,7 +24,7 @@ export const UNREAD_TITLE_CLASS =
 
 export function UnreadCount({ count }: { count: number }) {
   return count > 0 ? (
-    <span className="shrink-0 rounded-full bg-primary/10 px-1.5 text-[10px] text-primary tabular-nums">
+    <span className="shrink-0 rounded-full bg-primary/10 px-1.5 text-[10px] text-badge-tinted-foreground tabular-nums">
       {count}
     </span>
   ) : null;
