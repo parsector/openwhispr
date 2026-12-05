@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect } from "react";
 import { Gift, Settings, HelpCircle } from "./icons";
 import logoIcon from "../assets/icon.png";
 import { useTranslation } from "react-i18next";
@@ -7,6 +7,7 @@ import SupportDropdown from "./ui/SupportDropdown";
 import WorkspaceSwitcher from "./WorkspaceSwitcher";
 import { useControlPanelNavItems, type ControlPanelView } from "./controlPanelNav";
 import { useTodosStore } from "../stores/todosStore";
+import { subscribeNoteReads, useNoteReadStore } from "../stores/noteReadStore";
 
 export type { ControlPanelView };
 
@@ -46,20 +47,15 @@ export default function ControlPanelSidebar({
   const showLimitBanner = Boolean(isSignedIn) && Boolean(isOverLimit);
 
   const navItems = useControlPanelNavItems();
-  const [routineUnread, setRoutineUnread] = useState(0);
+  const routineUnread = useNoteReadStore((state) => state.routines);
+  const notesUnread = useNoteReadStore((state) => state.notes);
   const overdueCount = useTodosStore((state) => state.overdueCount);
   const refreshTodos = useTodosStore((state) => state.refresh);
   useEffect(() => {
     void refreshTodos();
     return window.electronAPI?.onCommitmentsUpdated?.(refreshTodos);
   }, [refreshTodos]);
-  useEffect(() => {
-    const refresh = () => {
-      void window.electronAPI?.routineUnread?.().then(setRoutineUnread);
-    };
-    refresh();
-    return window.electronAPI?.onRoutinesUpdated?.(refresh);
-  }, []);
+  useEffect(subscribeNoteReads, []);
 
   return (
     <div className="w-48 h-full shrink-0 flex flex-col bg-surface-window">
@@ -112,8 +108,13 @@ export default function ControlPanelSidebar({
                   className="ms-auto size-1.5 shrink-0 rounded-full bg-primary"
                 />
               )}
+              {item.id === "personal-notes" && notesUnread > 0 && (
+                <span className="ms-auto rounded-full bg-badge-primary px-1.5 text-[10px] text-badge-primary-foreground">
+                  {notesUnread}
+                </span>
+              )}
               {item.id === "routines" && routineUnread > 0 && (
-                <span className="ms-auto rounded-full bg-primary px-1.5 text-[10px] text-primary-foreground">
+                <span className="ms-auto rounded-full bg-surface-3 px-1.5 text-[10px] text-badge-muted-foreground">
                   {routineUnread}
                 </span>
               )}

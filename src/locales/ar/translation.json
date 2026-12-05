@@ -2713,6 +2713,7 @@
     "connectCalendarButton": "ربط التقويم"
   },
   "notes": {
+    "unread": "غير مقروءة",
     "mutationErrors": {
       "folderNameRequired": "أدخل اسم مجلد.",
       "folderAlreadyExists": "يوجد مجلد بهذا الاسم بالفعل.",

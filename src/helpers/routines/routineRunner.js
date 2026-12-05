@@ -371,7 +371,17 @@ class RoutineRunner {
         null,
         null,
         folder.id,
-        routine.space_id
+        routine.space_id,
+        null,
+        {
+          unread: true,
+          routineProvenance: {
+            routineId: routine.id,
+            routineName: routine.name,
+            sourceNoteId: job.sourceNoteId,
+            eventId: job.eventId,
+          },
+        }
       ).note;
       const status = unavailable.length > 0 || result.status === "partial" ? "partial" : "done";
       database.updateRoutineRun(job.id, {

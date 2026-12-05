@@ -3354,6 +3354,7 @@
     }
   },
   "notes": {
+    "unread": "Sin leer",
     "mutationErrors": {
       "folderNameRequired": "Introduce un nombre para la carpeta.",
       "folderAlreadyExists": "Ya existe una carpeta con ese nombre.",

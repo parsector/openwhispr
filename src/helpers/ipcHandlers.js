@@ -1514,14 +1514,12 @@ class IPCHandlers {
       return meetingEndedPreview(this.databaseManager, config);
     });
     ipcMain.handle("routines-note-links", (_event, noteId) => {
-      if (!Number.isSafeInteger(noteId) || !this.databaseManager.getNote(noteId)) return null;
-      const run = this.databaseManager.db
-        .prepare("SELECT source_note_id,event_id FROM routine_runs WHERE note_id=?")
-        .get(noteId);
+      const run = this.databaseManager.getRoutineNoteProvenance(noteId);
       if (!run) return null;
       const source = run.source_note_id ? this.databaseManager.getNote(run.source_note_id) : null;
       const event = run.event_id ? this.databaseManager.getCalendarEventById(run.event_id) : null;
       return {
+        routineName: run.routine_name,
         source: source ? { id: source.id, title: source.title } : null,
         event: event
           ? {
@@ -1625,9 +1623,9 @@ class IPCHandlers {
     });
     ipcMain.handle("routines-history", (_event, id) => this.databaseManager.getRoutineRuns(id));
     ipcMain.handle("routines-unread", () => this.databaseManager.routineUnreadCount());
+    ipcMain.handle("notes-unread-state", () => this.databaseManager.getNoteUnreadState());
     ipcMain.handle("routines-seen", (_event, noteId) => {
-      this.databaseManager.markRoutineNoteSeen(noteId);
-      broadcastToWindows("routines-updated");
+      if (this.databaseManager.markRoutineNoteSeen(noteId)) broadcastToWindows("routines-updated");
     });
     ipcMain.handle("routines-model-choice", (_event, choice) => {
       const {
@@ -5309,9 +5307,11 @@ class IPCHandlers {
     ipcMain.handle("db-mark-note-sync-error", (_, id) =>
       this.databaseManager.markNoteSyncError(id)
     );
-    ipcMain.handle("db-restore-note-after-denied-delete", (_, id) =>
-      this.databaseManager.restoreNoteAfterDeniedDelete(id)
-    );
+    ipcMain.handle("db-restore-note-after-denied-delete", (_, id) => {
+      const result = this.databaseManager.restoreNoteAfterDeniedDelete(id);
+      if (result.success) broadcastToWindows("note-restored", { id });
+      return result;
+    });
     ipcMain.handle("db-hard-delete-note", (_, id, expectedAuthGeneration) => {
       if (expectedAuthGeneration !== undefined && isStaleSyncAck(expectedAuthGeneration))
         return STALE_SYNC_ACK;

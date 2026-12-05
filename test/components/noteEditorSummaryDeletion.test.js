@@ -434,13 +434,19 @@ export function useSpaceRoster(cloudSpaceId) {
     // mounting host elements (the harness DOM has no layout), then assert on
     // the tree it returned.
     renders.push(NoteEditor({ ...baseProps(enhancement), ...overrides }));
+    if (options.suspension?.pending) throw options.suspension.promise;
     return null;
   }
 
   const root = createRoot(container);
   const render = (enhancement, overrides) =>
     React.act(async () => {
-      root.render(React.createElement(Harness, { enhancement, overrides }));
+      const editor = React.createElement(Harness, { enhancement, overrides });
+      root.render(
+        options.suspension
+          ? React.createElement(React.Suspense, { fallback: null }, editor)
+          : editor
+      );
     });
   // The AI Summary tab wraps its label button and the template chevron.
   const click = (value) =>
@@ -455,6 +461,30 @@ export function useSpaceRoster(cloudSpaceId) {
   const unmount = () => React.act(async () => root.unmount());
   return { render, click, latest, unmount, resizeCallbacks, vite };
 }
+
+test("only a committed editor acknowledges its note; suspended and unmounted editors cannot", async (t) => {
+  const suspension = { pending: true, ...Promise.withResolvers() };
+  const { render, unmount } = await loadNoteEditor(t, undefined, { suspension });
+  window.requestAnimationFrame = () => 1;
+  window.cancelAnimationFrame = () => {};
+  const acknowledged = [];
+  window.electronAPI.markRoutineSeen = async (id) => acknowledged.push(id);
+  await render();
+  assert.deepEqual(acknowledged, [], "rendering hooks before suspension is not a commit");
+  suspension.pending = false;
+  suspension.resolve();
+  await render();
+  assert.deepEqual(acknowledged, [NOTE.id]);
+  await render(undefined, { note: { ...NOTE, id: 2 } });
+  assert.deepEqual(acknowledged, [NOTE.id, 2]);
+  await render(undefined, { note: { ...NOTE, id: 2, title: "Typing" } });
+  assert.deepEqual(acknowledged, [NOTE.id, 2], "edits do not acknowledge again");
+  suspension.pending = true;
+  suspension.promise = new Promise(() => {});
+  await render(undefined, { note: { ...NOTE, id: 3 } });
+  await unmount();
+  assert.deepEqual(acknowledged, [NOTE.id, 2], "an abandoned editor cannot acknowledge");
+});
 
 test("deleting the AI summary moves the selection to Your notes", async (t) => {
   const { render, latest, unmount } = await loadNoteEditor(t);
@@ -2236,4 +2266,40 @@ test("a 2000-row editor projection resolves the declared roster once per render"
   } finally {
     await unmount();
   }
+});
+
+
+test("editor commit goes through its parent callback and A→B→A writes each receipt once", async (t) => {
+  const { createDb } = require("../helpers/harness/db");
+  const db = createDb(t);
+  if (!db) return;
+  const notes = ["A", "B"].map(title => db.saveNote(title, "Body", "personal", null, null, null, null, null, { unread: true }).note);
+  const suspension = { pending: true, ...Promise.withResolvers() };
+  const { render, unmount } = await loadNoteEditor(t, undefined, { suspension });
+  window.requestAnimationFrame = () => 1;
+  window.cancelAnimationFrame = () => {};
+  let writes = 0;
+  const commits = [];
+  const onNoteContentCommitted = (id) => {
+    commits.push(id);
+    if (db.markRoutineNoteSeen(id)) writes++;
+  };
+  window.electronAPI.markRoutineSeen = () => { throw new Error("editor bypassed parent callback"); };
+  const show = note => render(undefined, { note, onNoteContentCommitted });
+  await show(notes[0]);
+  assert.deepEqual(commits, []);
+  suspension.pending = false;
+  suspension.resolve();
+  await show(notes[0]);
+  assert.deepEqual(commits, [notes[0].id]);
+  const firstReceipt = db.db.prepare("SELECT read_at FROM note_reads WHERE note_id=?").get(notes[0].id);
+  await show(notes[0]);
+  assert.equal(commits.length, 1, "same content commit acknowledges once");
+  await show(notes[1]);
+  await show(notes[0]);
+  assert.deepEqual(commits, [notes[0].id, notes[1].id, notes[0].id]);
+  assert.equal(writes, 2, "returning to A cannot write another receipt");
+  assert.deepEqual(db.db.prepare("SELECT read_at FROM note_reads WHERE note_id=?").get(notes[0].id), firstReceipt);
+  assert.equal(db.getNoteUnreadState().notes, 0);
+  await unmount();
 });

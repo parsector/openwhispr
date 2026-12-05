@@ -74,6 +74,10 @@ function createDatabaseManager() {
       updated_at TEXT DEFAULT CURRENT_TIMESTAMP
     );
     CREATE UNIQUE INDEX idx_notes_client_note_id ON notes(client_note_id);
+    CREATE TABLE note_reads (
+      note_id INTEGER PRIMARY KEY REFERENCES notes(id) ON DELETE CASCADE,
+      read_at TEXT NOT NULL
+    );
     CREATE TABLE agent_conversations (
       id INTEGER PRIMARY KEY,
       note_id INTEGER,
@@ -142,6 +146,7 @@ function createDatabaseManager() {
   `);
 
   const manager = Object.create(DatabaseManager.prototype);
+  installTransactionShim(sqlite);
   manager.db = sqlite;
   manager.activeAccountId = null;
   manager._accountChanges = [];
@@ -152,8 +157,7 @@ function createDatabaseManager() {
   return { manager, sqlite };
 }
 
-// node:sqlite has no better-sqlite3-style transaction(); the folder deletion
-// paths require one.
+// Match better-sqlite3's transaction API for note creation and folder deletion.
 function installTransactionShim(sqlite) {
   sqlite.transaction =
     (fn) =>

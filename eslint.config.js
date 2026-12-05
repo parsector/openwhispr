@@ -42,7 +42,10 @@ module.exports = [
     },
   },
   {
-    files: ["test/components/noteEditorSummaryDeletion.test.js"],
+    files: [
+      "test/components/noteEditorSummaryDeletion.test.js",
+      "test/components/unreadBadgeContrast.test.js",
+    ],
     languageOptions: { globals: globals.browser },
   },
 ];

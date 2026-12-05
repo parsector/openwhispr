@@ -3860,6 +3860,7 @@
     }
   },
   "notes": {
+    "unread": "Non lue",
     "mutationErrors": {
       "folderNameRequired": "Saisissez un nom de dossier.",
       "folderAlreadyExists": "Un dossier portant ce nom existe déjà.",

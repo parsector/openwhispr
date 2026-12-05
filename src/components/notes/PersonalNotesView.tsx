@@ -71,6 +71,7 @@ import {
   markNoteEdited,
 } from "../../stores/noteStore";
 import { useDeviceNotesStore } from "../../stores/deviceNotesStore";
+import { acknowledgeNoteContentCommitted } from "../../stores/noteReadStore";
 import { useWorkspaceStore } from "../../stores/workspaceStore";
 import { isSpaceInWorkspaceScope } from "../../lib/workspaceSelection";
 import {
@@ -998,6 +999,7 @@ export default function PersonalNotesView({
             <NoteEditor
               key={editorNote.id}
               note={editorNote}
+              onNoteContentCommitted={acknowledgeNoteContentCommitted}
               onTitleChange={handleTitleChange}
               onContentChange={handleContentChange}
               isSaving={isSaving}

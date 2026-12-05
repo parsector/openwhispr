@@ -352,9 +352,6 @@ export default function ControlPanel({ initialSettingsSection }: ControlPanelPro
       chatChoice: chatModel,
     });
   }, [routineModel, chatModel, routineOverride]);
-  useEffect(() => {
-    if (activeNoteId != null) void window.electronAPI?.markRoutineSeen?.(activeNoteId);
-  }, [activeNoteId]);
   const gpuBannerSettings = useSettingsStore(
     useShallow((settings) => {
       const effective = selectPolicyEffectiveSettings(settings, policySnapshot);

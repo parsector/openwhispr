@@ -2830,6 +2830,60 @@ class DatabaseManager {
         }
       }
 
+      // Device-local read receipts never enter a note's sync payload. Keep the
+      // schema usable even if the private-space split needs another attempt.
+      const hadNoteReads = Boolean(
+        this.db
+          .prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'note_reads'")
+          .get()
+      );
+      this.db.transaction(() => {
+        this.db.exec(`
+        CREATE TABLE IF NOT EXISTS note_reads (
+          note_id INTEGER PRIMARY KEY REFERENCES notes(id) ON DELETE CASCADE,
+          read_at TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS routine_runs_note ON routine_runs(note_id, routine_id);
+      `);
+        // Backfill exactly once, including when the preceding private-space
+        // split failed. Retrying that split must not mark later routine notes read.
+        if (!hadNoteReads) {
+          this.db.exec(`INSERT OR IGNORE INTO note_reads (note_id, read_at)
+            SELECT id, strftime('%Y-%m-%dT%H:%M:%fZ', 'now') FROM notes`);
+        }
+        const readSchemaVersion = this.db.pragma("user_version", { simple: true });
+        if (readSchemaVersion >= 6 && readSchemaVersion < 7) this.db.pragma("user_version = 7");
+      })();
+
+      // Local provenance outlives the bounded run history and the routine.
+      // Table existence gates the upgrade backfill, just as for receipts.
+      this.db.transaction(() => {
+        const hadProvenance = this.db
+          .prepare(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='note_routine_provenance'"
+          )
+          .get();
+        this.db.exec(`
+          CREATE TABLE IF NOT EXISTS note_routine_provenance (
+            note_id INTEGER NOT NULL REFERENCES notes(id) ON DELETE CASCADE,
+            routine_id TEXT NOT NULL, routine_name TEXT NOT NULL,
+            source_note_id INTEGER, event_id TEXT,
+            PRIMARY KEY (note_id, routine_id)
+          );
+          CREATE INDEX IF NOT EXISTS idx_notes_live_account
+            ON notes(account_id, deleted_at, id, folder_id, space_id) WHERE deleted_at IS NULL;
+          CREATE INDEX IF NOT EXISTS idx_notes_live_space
+            ON notes(space_id, account_id, deleted_at, id, folder_id) WHERE deleted_at IS NULL;
+        `);
+        if (!hadProvenance) {
+          this.db.exec(`INSERT OR IGNORE INTO note_routine_provenance
+            (note_id, routine_id, routine_name, source_note_id, event_id)
+            SELECT rr.note_id, rr.routine_id, r.name, rr.source_note_id, rr.event_id
+            FROM routine_runs rr JOIN routines r ON r.id=rr.routine_id
+            JOIN notes n ON n.id=rr.note_id ORDER BY rr.rowid DESC`);
+        }
+      })();
+
       // Historical root chats predate note provenance. Keep their saved history
       // on this device once; newly created root chats remain backupable.
       this.db.transaction(() => {
@@ -5586,7 +5640,8 @@ class DatabaseManager {
     audioDuration = null,
     folderId = null,
     spaceId = null,
-    transcript = null
+    transcript = null,
+    { unread = false, routineProvenance = null } = {}
   ) {
     try {
       if (!this.db) {
@@ -5621,19 +5676,39 @@ class DatabaseManager {
       const stmt = this.db.prepare(
         "INSERT INTO notes (title, content, content_sync_operation, note_type, source_file, audio_duration_seconds, folder_id, space_id, client_note_id, account_id, transcript) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
       );
-      const result = stmt.run(
-        title,
-        content,
-        typedTextOperation(content),
-        noteType,
-        sourceFile,
-        audioDuration,
-        folderId,
-        spaceId,
-        clientNoteId,
-        accountId,
-        null
-      );
+      const result = this.db.transaction(() => {
+        const inserted = stmt.run(
+          title,
+          content,
+          typedTextOperation(content),
+          noteType,
+          sourceFile,
+          audioDuration,
+          folderId,
+          spaceId,
+          clientNoteId,
+          accountId,
+          null
+        );
+        const noteId = Number(inserted.lastInsertRowid);
+        if (!unread) this._insertNoteRead(noteId);
+        if (routineProvenance) {
+          this.db
+            .prepare(
+              `INSERT INTO note_routine_provenance
+                (note_id, routine_id, routine_name, source_note_id, event_id)
+              VALUES (?, ?, ?, ?, ?)`
+            )
+            .run(
+              noteId,
+              routineProvenance.routineId,
+              routineProvenance.routineName,
+              routineProvenance.sourceNoteId ?? null,
+              routineProvenance.eventId ?? null
+            );
+        }
+        return inserted;
+      })();
 
       if (transcript != null)
         this.db
@@ -5729,6 +5804,7 @@ class DatabaseManager {
               row.createdAt
             );
             if (result.changes === 1) {
+              this._insertNoteRead(Number(result.lastInsertRowid));
               this.db
                 .prepare("UPDATE notes SET transcript = ? WHERE id = ?")
                 .run(
@@ -7362,6 +7438,7 @@ class DatabaseManager {
               source.created_at
             ).lastInsertRowid
         );
+        this._insertNoteRead(id);
         this.db
           .prepare(
             `INSERT INTO speaker_mappings (note_id, speaker_id, profile_id, display_name)
@@ -11205,7 +11282,8 @@ class DatabaseManager {
           .prepare(
             `SELECT n.* FROM notes n JOIN spaces s ON s.id = n.space_id
              WHERE n.sync_status IN ('pending', 'error') AND n.deleted_at IS NULL
-               AND ${accountScope.sql} AND (s.kind = ?${leftTeam}${shared})`
+               AND ${accountScope.sql} AND (s.kind = ?${leftTeam}${shared})
+             ORDER BY n.id`
           )
           .all(...accountScope.params, syncScope ? "team" : spaceKind)
           .map((note) => this._withSpeakerDisplayNames(note));
@@ -11216,7 +11294,7 @@ class DatabaseManager {
         .prepare(
           `SELECT n.* FROM notes n
            WHERE n.sync_status IN ('pending', 'error') AND n.deleted_at IS NULL
-             AND ${accountScope.sql}`
+             AND ${accountScope.sql} ORDER BY n.id`
         )
         .all(...accountScope.params)
         .map((note) => this._withSpeakerDisplayNames(note));
@@ -11791,6 +11869,7 @@ class DatabaseManager {
       const storedNote = this.db
         .prepare("SELECT * FROM notes WHERE client_note_id = ?")
         .get(cloudNote.client_note_id);
+      if (!existing) this._insertNoteRead(storedNote.id);
       if (!existing && cloudNote.transcript) {
         const transcript = require("./noteSpeakerScope").enforceTranscript(
           this,
@@ -14710,6 +14789,19 @@ class DatabaseManager {
     this.db
       .prepare(`UPDATE routine_runs SET ${entries.map(([key]) => `${key}=?`).join(",")} WHERE id=?`)
       .run(...entries.map(([, value]) => value), id);
+    // Older callers attach notes through run updates. New runner outputs already
+    // have provenance from saveNote; leave their committed snapshot untouched.
+    this.db
+      .prepare(
+        `INSERT OR IGNORE INTO note_routine_provenance
+          (note_id, routine_id, routine_name, source_note_id, event_id)
+        SELECT rr.note_id, rr.routine_id, r.name, rr.source_note_id, rr.event_id
+        FROM routine_runs rr JOIN routines r ON r.id=rr.routine_id
+        JOIN notes n ON n.id=rr.note_id WHERE rr.id=?
+          AND NOT EXISTS (SELECT 1 FROM note_routine_provenance p
+            WHERE p.note_id=rr.note_id AND p.routine_id=rr.routine_id)`
+      )
+      .run(id);
     if (fields.ended_at) {
       const row = this.db.prepare("SELECT routine_id FROM routine_runs WHERE id=?").get(id);
       if (row) {
@@ -14725,24 +14817,107 @@ class DatabaseManager {
   }
 
   markRoutineNoteSeen(noteId) {
+    const changed = this.markNoteRead(noteId);
+    if (!changed) return false;
     const scope = this._accountScopeCondition("routines");
     this.db
       .prepare(
-        `UPDATE routine_runs SET seen_at=? WHERE note_id=? AND routine_id IN
+        `UPDATE routine_runs SET seen_at=? WHERE note_id=? AND seen_at IS NULL AND routine_id IN
         (SELECT id FROM routines WHERE ${scope.sql})`
       )
       .run(new Date().toISOString(), noteId, ...scope.params);
+    return true;
+  }
+
+  getRoutineNoteProvenance(noteId) {
+    if (!Number.isSafeInteger(noteId) || !this.getNote(noteId)) return null;
+    return (
+      this.db
+        .prepare(
+          `SELECT p.source_note_id, p.event_id, COALESCE(r.name, p.routine_name) AS routine_name
+        FROM note_routine_provenance p LEFT JOIN routines r ON r.id=p.routine_id
+        WHERE p.note_id=? ORDER BY p.routine_id LIMIT 1`
+        )
+        .get(noteId) || null
+    );
+  }
+
+  _insertNoteRead(noteId) {
+    return (
+      this.db
+        .prepare(
+          `INSERT INTO note_reads (note_id, read_at)
+        SELECT ?, ? WHERE NOT EXISTS (SELECT 1 FROM note_reads WHERE note_id = ?)`
+        )
+        .run(noteId, new Date().toISOString(), noteId).changes > 0
+    );
+  }
+
+  markNoteRead(noteId) {
+    if (!Number.isSafeInteger(noteId) || noteId < 1) return false;
+    const scope = this._accountScopeCondition("notes");
+    return (
+      this.db
+        .prepare(
+          `INSERT INTO note_reads (note_id, read_at)
+        SELECT notes.id, ? FROM notes
+        WHERE notes.id = ? AND notes.deleted_at IS NULL AND ${scope.sql}
+          AND NOT EXISTS (SELECT 1 FROM note_reads WHERE note_id = notes.id)`
+        )
+        .run(new Date().toISOString(), noteId, ...scope.params).changes > 0
+    );
+  }
+
+  // One snapshot for every surface. Only data changes refresh it; rendering a
+  // row reads the renderer cache. DISTINCT note ids keep Notes >= Routines
+  // even if more than one historical run references the same note.
+  getNoteUnreadState() {
+    const rows = this.db
+      .prepare(
+        `WITH visible AS MATERIALIZED (
+          SELECT notes.id, notes.folder_id FROM notes
+          WHERE notes.deleted_at IS NULL AND notes.account_id = ?
+          UNION
+          SELECT notes.id, notes.folder_id FROM notes INDEXED BY idx_notes_live_space
+          WHERE notes.deleted_at IS NULL AND notes.account_id IS NULL
+            AND notes.space_id IN (
+              SELECT id FROM spaces WHERE kind='private'
+                AND ((? IS NULL AND account_id IS NULL AND workspace_id IS NULL) OR account_id=?)
+            )
+          UNION
+          SELECT notes.id, notes.folder_id FROM notes
+          WHERE notes.deleted_at IS NULL AND notes.space_id IN (
+            SELECT s.id FROM space_accounts sa JOIN spaces s ON s.id=sa.space_id
+            WHERE sa.account_id=? AND s.kind='team'
+          )
+        ), unread AS MATERIALIZED (
+          SELECT id, folder_id FROM visible
+          WHERE NOT EXISTS (SELECT 1 FROM note_reads WHERE note_id = visible.id)
+        ), routine_notes AS MATERIALIZED (
+          SELECT DISTINCT unread.id, rr.routine_id FROM unread
+          JOIN note_routine_provenance rr ON rr.note_id = unread.id
+        )
+        SELECT 'note' AS kind, id AS key, 1 AS count FROM unread
+        UNION ALL SELECT 'total', NULL, COUNT(*) FROM unread
+        UNION ALL SELECT 'routines', NULL, COUNT(DISTINCT id) FROM routine_notes
+        UNION ALL SELECT 'routine', routine_id, COUNT(*) FROM routine_notes GROUP BY routine_id
+        UNION ALL SELECT 'folder', folder_id, COUNT(*) FROM unread
+          WHERE folder_id IS NOT NULL GROUP BY folder_id`
+      )
+      .all(this.activeAccountId, this.activeAccountId, this.activeAccountId, this.activeAccountId);
+    const state = { noteIds: [], notes: 0, routines: 0, byRoutine: {}, byFolder: {} };
+    for (const row of rows) {
+      if (row.kind === "note") state.noteIds.push(row.key);
+      else if (row.kind === "total") state.notes = row.count;
+      else if (row.kind === "routines") state.routines = row.count;
+      else if (row.kind === "routine") state.byRoutine[row.key] = row.count;
+      else if (row.kind === "folder") state.byFolder[row.key] = row.count;
+    }
+    return state;
   }
 
   routineUnreadCount() {
-    const scope = this._accountScopeCondition("routines");
-    return this.db
-      .prepare(
-        `SELECT COUNT(*) AS count FROM routine_runs rr JOIN routines ON routines.id=rr.routine_id
-      JOIN notes ON notes.id=rr.note_id AND notes.deleted_at IS NULL
-      WHERE rr.seen_at IS NULL AND ${scope.sql}`
-      )
-      .get(...scope.params).count;
+    return this.getNoteUnreadState().routines;
   }
 }
 

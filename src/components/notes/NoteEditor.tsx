@@ -21,6 +21,7 @@ import { openProviderSettings } from "../../utils/describeProviderError";
 import { meetingRecordingRefusal } from "../../stores/policyRules";
 import {
   Loader2,
+  Clock,
   FileText,
   Sparkles,
   AlignLeft,
@@ -58,6 +59,7 @@ import {
   updateShareCache,
 } from "../../stores/noteStore";
 import { NoteSharingService } from "../../services/NoteSharingService";
+import { acknowledgeNoteContentCommitted } from "../../stores/noteReadStore";
 import { fetchSpaceRoster, useSpaceRoster } from "../../hooks/useSpaceRoster";
 import { useAuth } from "../../hooks/useAuth";
 import { RichTextEditor } from "../ui/RichTextEditor";
@@ -244,6 +246,8 @@ function LiveMeetingTranscriptChat({
 
 interface NoteEditorProps {
   note: NoteItem;
+  /** Reports the note only after its editor commits, including standalone mounts. */
+  onNoteContentCommitted?: (noteId: number) => void;
   onTitleChange: (sourceNoteId: number, title: string) => void;
   onContentChange: (sourceNoteId: number, content: string) => void;
   isSaving: boolean;
@@ -283,6 +287,7 @@ interface NoteEditorProps {
 
 export default function NoteEditor({
   note,
+  onNoteContentCommitted = acknowledgeNoteContentCommitted,
   onTitleChange,
   onContentChange,
   isSaving,
@@ -315,6 +320,11 @@ export default function NoteEditor({
   onCancelPendingSaves,
   onFlushPendingSaves,
 }: NoteEditorProps) {
+  // Effects run only after this editor commits. Onboarding, suspended renders
+  // and abandoned note selections cannot acknowledge an unseen document.
+  useEffect(() => {
+    onNoteContentCommitted(note.id);
+  }, [note.id, onNoteContentCommitted]);
   const { t } = useTranslation();
   const toast = useContext(ToastContext)?.toast;
   const [routineLinks, setRoutineLinks] =
@@ -1555,6 +1565,12 @@ export default function NoteEditor({
             aria-label={t("notes.editor.noteTitle")}
           />
           <div className="mt-3 flex flex-wrap items-center gap-2 [&>*]:max-w-full">
+            {routineLinks?.routineName && (
+              <span className={NOTE_META_CHIP_CLASS} title={routineLinks.routineName}>
+                <Clock size={12} className="shrink-0" />
+                <span className="truncate">{routineLinks.routineName}</span>
+              </span>
+            )}
             {routineLinks?.source && (
               <button
                 type="button"

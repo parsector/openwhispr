@@ -2,6 +2,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "../ui/button";
 import { loadFolders, useFolders } from "../../stores/noteStore";
+import { useNoteReadStore } from "../../stores/noteReadStore";
+import { UnreadCount } from "../notes/UnreadDot";
 import { routineEndpointSupportsTools } from "../../utils/modelCapability";
 import {
   defaultTitleTemplate,
@@ -124,6 +126,8 @@ function newDraft(preset?: Preset, translatedName = ""): Draft {
 
 export default function RoutinesView({ onOpenNote }: { onOpenNote: (id: number) => void }) {
   const { t, i18n } = useTranslation();
+  const unreadByRoutine = useNoteReadStore((state) => state.byRoutine);
+  const unreadNoteIds = useNoteReadStore((state) => state.noteIds);
   const [routines, setRoutines] = useState<Routine[]>([]);
   const [presets, setPresets] = useState<Preset[]>([]);
   const [draft, setDraft] = useState<Draft | null>(null);
@@ -1173,6 +1177,7 @@ export default function RoutinesView({ onOpenNote }: { onOpenNote: (id: number) 
                   </Button>
                   <Button size="sm" variant="ghost" onClick={() => void showHistory(routine.id)}>
                     {t("routines.history")}
+                    <UnreadCount count={unreadByRoutine[routine.id] ?? 0} />
                   </Button>
                   <Button size="sm" variant="ghost" onClick={() => setDeleteTarget(routine)}>
                     {t("routines.delete")}
@@ -1226,10 +1231,17 @@ export default function RoutinesView({ onOpenNote }: { onOpenNote: (id: number) 
               {history.map((run) => (
                 <button
                   key={run.id}
-                  className="block w-full rounded-md border border-border p-2 text-left text-sm"
+                  className="block w-full rounded-md border border-border bg-transparent p-2 text-left text-sm"
                   onClick={() => run.note_id && onOpenNote(run.note_id)}
                 >
+                  <span
+                    aria-hidden="true"
+                    className={`me-1.5 inline-block size-1.5 rounded-full ${run.note_id != null && unreadNoteIds.has(run.note_id) ? "bg-primary" : "bg-transparent"}`}
+                  />
                   {run.started_at ? new Date(run.started_at).toLocaleString() : t("routines.never")}{" "}
+                  {run.note_id != null && unreadNoteIds.has(run.note_id) && (
+                    <span className="sr-only">{t("notes.unread")} </span>
+                  )}
                   · {t(`routines.status.${run.status}`)} {run.error && `· ${run.error}`}
                 </button>
               ))}

@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from "react";
+import { UnreadDot, UNREAD_TITLE_CLASS } from "./notes/UnreadDot";
 import { useTranslation } from "react-i18next";
 import { useUiLocale } from "../hooks/useUiLocale";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
@@ -766,11 +767,14 @@ function NoteRow({
         <p
           dir="auto"
           className={cn(
-            "text-xs font-medium truncate",
+            "text-xs font-medium",
             note.title ? "text-foreground" : "italic text-muted-foreground/70"
           )}
         >
-          {note.title || t("notes.list.untitled")}
+          <span className={UNREAD_TITLE_CLASS}>
+            <span className="truncate">{note.title || t("notes.list.untitled")}</span>
+            <UnreadDot noteId={note.id} />
+          </span>
         </p>
         {(breadcrumb || preview) && (
           <p className="text-[10px] truncate mt-px">

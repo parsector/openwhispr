@@ -147,6 +147,25 @@ function setup(t) {
 
 const invoke = (channel, ...args) => handlers.get(channel)({}, ...args);
 
+test("denied note deletion broadcasts restoration without creating a receipt", async (t) => {
+  const db = setup(t);
+  if (!db) return;
+  const note = db.saveNote("Output", "", "personal", null, null, null, null, null, {
+    unread: true,
+  }).note;
+  db.db.prepare("UPDATE notes SET deleted_at=CURRENT_TIMESTAMP WHERE id=?").run(note.id);
+  broadcasts.length = 0;
+  assert.deepEqual(await invoke("db-restore-note-after-denied-delete", note.id), {
+    success: true,
+    id: note.id,
+  });
+  assert.deepEqual(broadcasts, [["note-restored", { id: note.id }]]);
+  assert.equal(db.db.prepare("SELECT * FROM note_reads WHERE note_id=?").get(note.id), undefined);
+  broadcasts.length = 0;
+  assert.equal((await invoke("db-restore-note-after-denied-delete", note.id)).success, false);
+  assert.deepEqual(broadcasts, [], "unchanged rows do not notify");
+});
+
 for (const stage of ["before headers", "response body"]) {
   for (const boundary of ["account switch", "sign-out"]) {
     for (const row of ["unattributed", "reassigned", "deleted"]) {

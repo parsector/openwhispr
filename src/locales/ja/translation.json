@@ -3230,6 +3230,7 @@
     }
   },
   "notes": {
+    "unread": "未読",
     "mutationErrors": {
       "folderNameRequired": "フォルダ名を入力してください。",
       "folderAlreadyExists": "同じ名前のフォルダが既に存在します。",

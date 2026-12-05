@@ -3302,6 +3302,7 @@
     }
   },
   "notes": {
+    "unread": "未读",
     "mutationErrors": {
       "folderNameRequired": "请输入文件夹名称。",
       "folderAlreadyExists": "已存在同名文件夹。",

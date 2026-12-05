@@ -3390,6 +3390,7 @@
     }
   },
   "notes": {
+    "unread": "Не прочитано",
     "mutationErrors": {
       "folderNameRequired": "Введите название папки.",
       "folderAlreadyExists": "Папка с таким названием уже существует.",
