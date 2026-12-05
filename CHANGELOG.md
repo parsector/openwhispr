@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.15.2] - 2026-12-05
+
+### Added
+
+- **Unread state, on every note.** A note now records whether you have opened it on this device, stored locally and nowhere else. A routine that produces a note no longer just bumps an anonymous counter: the note carries a dot next to its title, its folder shows a rollup count, the overflow list for a busy folder marks the unread rows, and the routine's `Run history` chip shows how many of its own notes you have not read yet.
+- **The rail separates human from machine.** `Notes` counts every unread note in blue; `Routines` counts only the notes routines produced, in grey. Notes is always greater than or equal to Routines, because a routine note is still a note.
+- **Attribution survives pruning.** A routine's note keeps its link to the routine after the run history is trimmed, and after the routine itself is deleted, so the count keeps falling as you read rather than jumping when old runs are cleaned up.
+
+### Changed
+
+- Existing notes are marked read once, by the migration that adds the read receipts; nothing is flagged as unread retroactively.
+
+
+
 ## [1.15.1] - 2026-12-01
 
 ### Fixed
