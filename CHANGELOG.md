@@ -7,6 +7,35 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.16.0] - 2026-12-08
+
+This release brings upstream's December work into the fork — 229 commits, from `434e20600` to `d43415f35` — with the fork's privacy and local-first behaviour kept intact.
+
+### Added
+
+- **Local speech models that use the Apple Neural Engine.** OpenWhispr Ribbon 1 and a Core ML/ANE build of Parakeet Unified EN, so offline dictation is faster and cooler on Apple Silicon.
+- **More providers**, on-device and hosted: Cohere Transcribe 2 Nano locally through ONNX Runtime, plus Cohere Transcribe 2, ElevenLabs Scribe v2 and v3 realtime, AssemblyAI, Sarvam Saaras and Fourier 2B by API key. LFM3 1.7B, VL 2B and Omni 2B join the local model list.
+- **Local cleanup models** that tidy a transcript on your machine instead of sending it away.
+- **Answer a waiting assistant card by voice**, and post into the Slack conversation you already have open.
+- **Subfolders** in the notes sidebar.
+- **Snippet variables** — date, time, datetime and locale — with a redesigned composer.
+- **Mute the microphone** during a note recording, and a local audit log of when recordings start and stop.
+- **Connect a calendar from the Home screen**, without opening settings first.
+- **Insights** gains leaderboard periods and a time-saved card.
+
+### Changed
+
+- **Settings opens faster.** The page is split into sections that subscribe only to what they display.
+- **The theme moved to colour tokens**, so light and dark surfaces stay consistent instead of drifting file by file.
+- **Dictation starts sooner**: the cleanup model is pre-warmed while you speak, the microphone opens without waiting for the pill to paint, and local generation uses prompt-lookup speculation.
+
+### Fixed
+
+- Distinct voices stay distinct when no speaker count is set; naming still requires enrolment, a correction or calibration evidence, never a guess from the count.
+- The meeting prompt ignores an app that is not a meeting.
+- Gemini 3.5 Live latency traps and regional routing.
+- AirPods cue caching, and pill menus staying clickable on Linux.
+
 ## [1.15.2] - 2026-12-05
 
 ### Added
