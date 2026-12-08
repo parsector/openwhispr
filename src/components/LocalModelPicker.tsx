@@ -201,7 +201,7 @@ export default function LocalModelPicker({
   return (
     <div className={className}>
       {selectedModel && !knownModelIds.has(selectedModel) && (
-        <p role="status" className="text-sm text-muted-foreground">
+        <p role="status" className="text-sm text-secondary">
           {t("models.savedUnavailable", { model: selectedModel })}
         </p>
       )}

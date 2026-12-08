@@ -1,4 +1,4 @@
-import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
+import React, { createContext, useContext, useEffect, useMemo, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
 import {
   useSettingsStore,
@@ -6,6 +6,11 @@ import {
   selectLocalServerPrefs,
 } from "../stores/settingsStore";
 import logger from "../utils/logger";
+import { subscribeAgentNameChanges } from "../utils/agentName";
+import { appendCleanupSuffixes, getCleanupSystemPrompt } from "../config/prompts";
+import { getCleanupPromptProfile } from "../config/cleanupPromptProfiles";
+import { getCleanupLanguageContext } from "../utils/chineseScript";
+import { getLlmDictionaryWords, type Snippet } from "../utils/snippets";
 import { useLocalStorage } from "./useLocalStorage";
 import type {
   ChineseScriptPreference,
@@ -13,7 +18,6 @@ import type {
   InferenceMode,
   SelfHostedType,
 } from "../types/electron";
-import type { Snippet } from "../utils/snippets";
 import type { SharedHintWords } from "../utils/sharedDictionaryHints";
 import {
   effectiveAudioRetentionDays,
@@ -21,6 +25,7 @@ import {
   isLocalHistoryPolicyResolved,
   isPolicySettled,
 } from "../stores/policyRules";
+import { useEnterpriseIdentityStore } from "../stores/enterpriseIdentityStore";
 import { usePolicyStore } from "../stores/policyStore";
 import { usePolicySnapshot } from "./usePolicy";
 
@@ -97,6 +102,7 @@ export interface ApiKeySettings {
   groqApiKey: string;
   xaiApiKey: string;
   mistralApiKey: string;
+  sarvamApiKey: string;
   openrouterApiKey: string;
   cortiClientId: string;
   cortiClientSecret: string;
@@ -104,6 +110,9 @@ export interface ApiKeySettings {
   tinfoilApiKey: string;
   deepgramApiKey: string;
   assemblyaiApiKey: string;
+  zoomScribeApiKey: string;
+  elevenlabsApiKey: string;
+  cohereApiKey: string;
   customTranscriptionApiKey: string;
   cleanupCustomApiKey: string;
 }
@@ -131,16 +140,24 @@ export interface ChatAgentSettings {
   chatAgentCustomApiKey: string;
 }
 
-function useSettingsInternal() {
-  const store = useSettingsStore();
-  const { applyCustomDictionaryFromExternal, applySnippetsFromExternal } = store;
+interface AutoLearnCorrectionsValue {
+  autoLearnCorrections: boolean;
+  setAutoLearnCorrections: (enabled: boolean) => void;
+}
+
+const AutoLearnCorrectionsContext = createContext<AutoLearnCorrectionsValue | null>(null);
+
+function useSettingsLifecycle(): AutoLearnCorrectionsValue {
+  const applyCustomDictionaryFromExternal = useSettingsStore(
+    (settings) => settings.applyCustomDictionaryFromExternal
+  );
+  const applySnippetsFromExternal = useSettingsStore(
+    (settings) => settings.applySnippetsFromExternal
+  );
 
   // One-time initialization: sync API keys, dictation key, activation mode,
   // UI language, and dictionary from the main process / SQLite.
-  const hasInitialized = useRef(false);
   useEffect(() => {
-    if (hasInitialized.current) return;
-    hasInitialized.current = true;
     initializeSettings().catch((err) => {
       logger.warn(
         "Failed to initialize settings store",
@@ -150,27 +167,23 @@ function useSettingsInternal() {
     });
   }, []);
 
+  useEffect(subscribeAgentNameChanges, []);
+
   // Refresh the in-memory store from main-process broadcasts (auto-learn, sync
   // pulls) without re-triggering a sync — that would loop, since pulls emit the
   // broadcast. Writes that must sync go through setCustomDictionary instead.
   useEffect(() => {
     if (typeof window === "undefined" || !window.electronAPI?.onDictionaryUpdated) return;
-    const unsubscribe = window.electronAPI.onDictionaryUpdated((words: string[]) => {
-      if (Array.isArray(words)) {
-        applyCustomDictionaryFromExternal(words);
-      }
+    return window.electronAPI.onDictionaryUpdated((words: string[]) => {
+      if (Array.isArray(words)) applyCustomDictionaryFromExternal(words);
     });
-    return unsubscribe;
   }, [applyCustomDictionaryFromExternal]);
 
   useEffect(() => {
     if (typeof window === "undefined" || !window.electronAPI?.onSnippetsUpdated) return;
-    const unsubscribe = window.electronAPI.onSnippetsUpdated((snippets: Snippet[]) => {
-      if (Array.isArray(snippets)) {
-        applySnippetsFromExternal(snippets);
-      }
+    return window.electronAPI.onSnippetsUpdated((snippets: Snippet[]) => {
+      if (Array.isArray(snippets)) applySnippetsFromExternal(snippets);
     });
-    return unsubscribe;
   }, [applySnippetsFromExternal]);
 
   // Auto-learn corrections from user edits in external apps
@@ -182,23 +195,14 @@ function useSettingsInternal() {
       deserialize: (value: string) => value !== "false",
     }
   );
-
-  const setAutoLearnCorrections = useCallback(
-    (enabled: boolean) => {
-      setAutoLearnCorrectionsRaw(enabled);
-      window.electronAPI?.setAutoLearnEnabled?.(enabled);
-    },
-    [setAutoLearnCorrectionsRaw]
-  );
-
-  // Sync auto-learn state to main process on mount
   useEffect(() => {
     window.electronAPI?.setAutoLearnEnabled?.(autoLearnCorrections);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [autoLearnCorrections]);
 
   // Retention periods are enforced by the main process cleanup sweep
-  const { audioRetentionDays, transcriptRetentionDays, dataRetentionEnabled } = store;
+  const audioRetentionDays = useSettingsStore((settings) => settings.audioRetentionDays);
+  const transcriptRetentionDays = useSettingsStore((settings) => settings.transcriptRetentionDays);
+  const dataRetentionEnabled = useSettingsStore((settings) => settings.dataRetentionEnabled);
   const enforcedAudioRetentionDays = usePolicyStore((policyState) =>
     effectiveAudioRetentionDays(policyState, audioRetentionDays)
   );
@@ -224,22 +228,68 @@ function useSettingsInternal() {
     localHistoryPolicyResolved,
   ]);
 
-  // Sync startup pre-warming preferences to main process
-  const {
-    useLocalWhisper,
-    localTranscriptionProvider,
-    whisperModel,
-    parakeetModel,
-    cohereModel,
-    preferredLanguage,
-    keepLocalModelLoaded,
-  } = store;
-  // Every window runs this sync, and the main process stops the shared
-  // llama-server from it, so it must see every scope's resolved local model.
+  // Sync startup pre-warming preferences to main process. Every window sends
+  // policy-effective local models for all scopes before main decides to stop the shared server.
+  const useLocalWhisper = useSettingsStore((settings) => settings.useLocalWhisper);
+  const localTranscriptionProvider = useSettingsStore(
+    (settings) => settings.localTranscriptionProvider
+  );
+  const whisperModel = useSettingsStore((settings) => settings.whisperModel);
+  const parakeetModel = useSettingsStore((settings) => settings.parakeetModel);
+  const cohereModel = useSettingsStore((settings) => settings.cohereModel);
+  const preferredLanguage = useSettingsStore((settings) => settings.preferredLanguage);
+  const keepLocalModelLoaded = useSettingsStore((settings) => settings.keepLocalModelLoaded);
   const policySnapshot = usePolicySnapshot();
   const localServerPrefs = useSettingsStore(
     useShallow((state) => selectLocalServerPrefs(state, policySnapshot))
   );
+  // Also observe managed route changes, which change these prefs without a settings
+  // write, so assigning or removing a managed provider updates the main process.
+  useEnterpriseIdentityStore(
+    useShallow(() => selectLocalServerPrefs(useSettingsStore.getState(), policySnapshot))
+  );
+  const localCleanupPrompt = useSettingsStore((state) => {
+    if (
+      !localServerPrefs.useCleanupModel ||
+      localServerPrefs.cleanupMode !== "local" ||
+      !localServerPrefs.cleanupModel
+    ) {
+      return undefined;
+    }
+    const sourceLanguage =
+      state.useDictationTranslation && state.translationTargetLanguage?.trim()
+        ? state.translationSourceLanguage
+        : state.preferredLanguage;
+    const { language, cleanupScript } = getCleanupLanguageContext(
+      sourceLanguage,
+      state.chineseScriptPreference
+    );
+    const dictionaryWords = getLlmDictionaryWords(state, { includeTriggers: true });
+    const uiLanguage = state.uiLanguage || "en";
+    const profile = getCleanupPromptProfile(localServerPrefs.cleanupModel, {
+      inferenceScope: "dictationCleanup",
+      hasCustomCleanupPrompt: !!state.customPrompts.cleanup,
+    });
+    if (profile) {
+      return profile.appendsCleanupSuffixes
+        ? appendCleanupSuffixes(profile.systemPrompt, {
+            customDictionary: dictionaryWords,
+            language,
+            uiLanguage,
+            toneStyle: null,
+            cleanupScript,
+          })
+        : profile.systemPrompt;
+    }
+    return getCleanupSystemPrompt(
+      state.agentName,
+      dictionaryWords,
+      language,
+      uiLanguage,
+      null,
+      cleanupScript
+    );
+  });
   const policySettled = isPolicySettled(policySnapshot);
   // A sign-out before the policy fetch starts leaves the policy idle, so only
   // the cleared account scope says this window's deferred sync can now apply.
@@ -268,6 +318,7 @@ function useSettingsInternal() {
         model: model || undefined,
         language: preferredLanguage || undefined,
         ...localServerPrefs,
+        localCleanupPrompt,
         keepLocalModelLoaded,
         policySettled,
       })
@@ -286,11 +337,22 @@ function useSettingsInternal() {
     cohereModel,
     preferredLanguage,
     localServerPrefs,
+    localCleanupPrompt,
     keepLocalModelLoaded,
     policySettled,
     signOuts,
   ]);
 
+  return useMemo(
+    () => ({ autoLearnCorrections, setAutoLearnCorrections: setAutoLearnCorrectionsRaw }),
+    [autoLearnCorrections, setAutoLearnCorrectionsRaw]
+  );
+}
+
+// Fork surfaces retain the settings API while upstream consumers use selectors.
+export function useSettings() {
+  const store = useSettingsStore();
+  const { autoLearnCorrections, setAutoLearnCorrections } = useAutoLearnCorrections();
   return {
     useLocalWhisper: store.useLocalWhisper,
     whisperModel: store.whisperModel,
@@ -468,19 +530,19 @@ function useSettingsInternal() {
   };
 }
 
-export type SettingsValue = ReturnType<typeof useSettingsInternal>;
-
-const SettingsContext = createContext<SettingsValue | null>(null);
+export type SettingsValue = ReturnType<typeof useSettings>;
 
 export function SettingsProvider({ children }: { children: React.ReactNode }) {
-  const value = useSettingsInternal();
-  return React.createElement(SettingsContext.Provider, { value }, children);
+  const autoLearnCorrections = useSettingsLifecycle();
+  return React.createElement(
+    AutoLearnCorrectionsContext.Provider,
+    { value: autoLearnCorrections },
+    children
+  );
 }
 
-export function useSettings(): SettingsValue {
-  const ctx = useContext(SettingsContext);
-  if (!ctx) {
-    throw new Error("useSettings must be used within a SettingsProvider");
-  }
-  return ctx;
+export function useAutoLearnCorrections(): AutoLearnCorrectionsValue {
+  const value = useContext(AutoLearnCorrectionsContext);
+  if (!value) throw new Error("useAutoLearnCorrections must be used within SettingsProvider");
+  return value;
 }

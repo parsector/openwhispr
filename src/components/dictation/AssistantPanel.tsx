@@ -529,11 +529,11 @@ export function AssistantPanel({
         onMouseDown={handleMouseDown}
         onMouseUp={handleMouseUp}
       >
-        <BrandMarkIcon size={20} className="shrink-0 text-muted-foreground" />
+        <BrandMarkIcon size={20} className="shrink-0 text-secondary" />
         {messages.length > 0 && (
           <button
             type="button"
-            className="inline-flex size-7 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-foreground/10 hover:text-foreground"
+            className="inline-flex size-7 shrink-0 items-center justify-center rounded-full text-secondary transition-colors hover:bg-text-primary/10 hover:text-primary"
             aria-label={t("assistant.panel.newConversation")}
             onPointerDown={(event) => {
               event.preventDefault();
@@ -548,13 +548,13 @@ export function AssistantPanel({
           </button>
         )}
 
-        <div className="flex min-w-0 flex-1 items-center justify-end text-end text-xs text-muted-foreground/70">
+        <div className="flex min-w-0 flex-1 items-center justify-end text-end text-xs text-secondary/70">
           {selectedContext ? (
-            <div className="inline-flex min-w-0 max-w-full items-center gap-1.5 rounded-full border border-border/55 bg-foreground/[0.06] py-1 ps-2.5 pe-1.5 text-foreground/75">
+            <div className="inline-flex min-w-0 max-w-full items-center gap-1.5 rounded-full border border-default/55 bg-text-primary/[0.06] py-1 ps-2.5 pe-1.5 text-primary/75">
               <span className="truncate">{t("assistant.panel.selectedContext")}</span>
               <button
                 type="button"
-                className="inline-flex size-4 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-foreground/10 hover:text-foreground"
+                className="inline-flex size-4 shrink-0 items-center justify-center rounded-full text-secondary transition-colors hover:bg-text-primary/10 hover:text-primary"
                 aria-label={t("assistant.panel.removeSelectedContext")}
                 onPointerDown={(event) => {
                   event.preventDefault();
@@ -574,7 +574,7 @@ export function AssistantPanel({
               {readableVoiceHotkey && (
                 <kbd
                   dir="ltr"
-                  className="ms-2 inline-flex rounded-md border border-border/40 bg-foreground/5 px-2 py-1 font-mono text-[11px] tracking-normal text-foreground/65 shadow-sm"
+                  className="ms-2 inline-flex rounded-md border border-default/40 bg-text-primary/5 px-2 py-1 font-mono text-[11px] tracking-normal text-primary/65 shadow-sm"
                 >
                   {readableVoiceHotkey}
                 </kbd>
@@ -586,7 +586,7 @@ export function AssistantPanel({
 
       <div
         ref={composerAreaRef}
-        className="relative mx-4 flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl border border-border/40 bg-surface-1 shadow-inner"
+        className="relative mx-4 flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl border border-default/40 bg-surface-secondary shadow-inner"
       >
         <main
           data-panel-scroll-region
@@ -613,11 +613,11 @@ export function AssistantPanel({
                         ? pasteCodeBlock
                         : copyCodeBlock
                     }
-                    className="text-[15px] leading-relaxed text-foreground selection:bg-agent-brand/35 selection:text-foreground [&_p]:text-[15px] [&_li]:text-[15px]"
+                    className="text-[15px] leading-relaxed text-primary selection:bg-agent-brand/35 selection:text-primary [&_p]:text-[15px] [&_li]:text-[15px]"
                   />
                   {latestAssistantMessage?.isStreaming && (
                     <span
-                      className="ms-0.5 inline-block h-4 w-0.5 align-middle bg-foreground/70"
+                      className="ms-0.5 inline-block h-4 w-0.5 align-middle bg-text-primary/70"
                       style={{ animation: "agent-cursor-blink 1s ease-in-out infinite" }}
                     />
                   )}
@@ -631,7 +631,7 @@ export function AssistantPanel({
                     onClick={() =>
                       openProviderSettings(latestAssistantMessage.error!.settingsTarget!)
                     }
-                    className="mt-2 text-[13px] font-medium text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40 rounded-sm"
+                    className="mt-2 text-[13px] font-medium text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus/40 rounded-sm"
                   >
                     {t("providerErrors.openSettings")}
                   </button>
@@ -712,18 +712,18 @@ export function AssistantPanel({
           >
             <span className="sr-only">{streaming.toolStatus}</span>
             <div
-              className="assistant-tool-invocation-status inline-flex max-w-full items-center gap-2.5 rounded-xl border border-border/60 bg-surface-raised/60 px-4 py-2.5 shadow-[var(--shadow-card)] backdrop-blur-md"
+              className="assistant-tool-invocation-status inline-flex max-w-full items-center gap-2.5 rounded-xl border border-default/60 bg-surface-tertiary/60 px-4 py-2.5 shadow-[var(--shadow-card)] backdrop-blur-md"
               aria-hidden="true"
             >
               <span className="assistant-tool-invocation-pulse relative flex size-2 shrink-0 rounded-full bg-agent-brand" />
               <span
                 key={`${streaming.activeToolName}-${toolVerbIndex}`}
-                className="assistant-tool-invocation-verb w-16 text-end text-sm text-muted-foreground"
+                className="assistant-tool-invocation-verb w-16 text-end text-sm text-secondary"
               >
                 {t(AGENT_TOOL_ACTIVITY_VERB_KEYS[toolVerbIndex])}
               </span>
-              <span className="h-4 w-px shrink-0 bg-border/70" />
-              <span className="truncate text-sm font-medium text-foreground">
+              <span className="h-4 w-px shrink-0 bg-border-default/70" />
+              <span className="truncate text-sm font-medium text-primary">
                 {t(`agentMode.tools.${streaming.activeToolName}Name`, {
                   defaultValue: t(AGENT_TOOL_NAME_FALLBACK_KEY),
                 })}
@@ -768,7 +768,7 @@ export function AssistantPanel({
             <Button
               type="button"
               size="sm"
-              className="bg-surface-raised bg-none px-4 font-medium text-foreground shadow-sm hover:bg-surface-3 dark:bg-white dark:text-neutral-950 dark:hover:bg-white/90"
+              className="bg-surface-tertiary bg-none px-4 font-medium text-primary shadow-sm hover:bg-surface-tertiary dark:bg-white dark:text-secondary dark:hover:bg-white/90"
               onClick={() => void handleCopy()}
               aria-live="polite"
               tabIndex={footerPhase === "actions" ? 0 : -1}
@@ -778,7 +778,7 @@ export function AssistantPanel({
               {!copied && (
                 <kbd
                   dir="ltr"
-                  className="ms-1 rounded bg-foreground/10 px-1.5 py-0.5 font-mono text-[10px] font-medium dark:bg-black/10"
+                  className="ms-1 rounded bg-text-primary/10 px-1.5 py-0.5 font-mono text-[10px] font-medium dark:bg-black/10"
                 >
                   C
                 </kbd>

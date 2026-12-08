@@ -59,7 +59,12 @@ test("routine bundle external packages remain in the packaged runtime", () => {
     return segments[0].startsWith("@") ? segments.slice(0, 2).join("/") : segments[0];
   });
 
-  assert.ok(packages.includes("react"));
+  assert.ok(packages.includes("react-i18next"));
+  assert.equal(
+    require.resolve("react", { paths: [path.dirname(require.resolve("react-i18next"))] }),
+    require.resolve("react"),
+    "the routine bundle's external react-i18next resolves the packaged React runtime"
+  );
   assert.ok(packages.includes("clsx"));
   assert.ok(packages.includes("tailwind-merge"));
   assert.ok(isPackaged("node_modules/react/index.js"));

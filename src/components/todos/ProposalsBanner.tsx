@@ -29,35 +29,35 @@ export default function ProposalsBanner({
       className={`${compact ? "max-h-96 overflow-y-auto" : ""}`}
       aria-label={t("todos.proposalsTitle")}
     >
-      <div className="flex min-h-[37px] items-center gap-2 border-y border-border py-[7px] text-xs">
+      <div className="flex min-h-[37px] items-center gap-2 border-y border-default py-[7px] text-xs">
         <span
           aria-hidden="true"
           className="size-[7px] shrink-0 rotate-45 rounded-[2px] bg-agent-brand"
         />
-        <h2 className="font-semibold text-foreground">{t("todos.proposalsTitle")}</h2>
+        <h2 className="font-semibold text-primary">{t("todos.proposalsTitle")}</h2>
       </div>
-      <p className="mt-2 text-xs text-muted-foreground">{t("todos.proposalsDescription")}</p>
+      <p className="mt-2 text-xs text-secondary">{t("todos.proposalsDescription")}</p>
       <div className="mt-3">
         {visible.map((proposal) => (
           <div
             key={proposal.id}
-            className="border-t border-border py-2.5 first:border-0 first:pt-0"
+            className="border-t border-default py-2.5 first:border-0 first:pt-0"
           >
-            <p className="text-xs font-semibold leading-[1.4] text-foreground">
+            <p className="text-xs font-semibold leading-[1.4] text-primary">
               {plainTodoText(proposal.text)}
             </p>
             {proposal.quote && (
-              <blockquote className="mt-1 border-s border-border-hover ps-2.5 text-xs leading-normal text-muted-foreground">
+              <blockquote className="mt-1 border-s border-hover ps-2.5 text-xs leading-normal text-secondary">
                 “{proposal.quote}”
               </blockquote>
             )}
             {proposal.strength === "second_hand" && (
-              <span className="text-xs text-muted-foreground">{t("todos.secondHand")}</span>
+              <span className="text-xs text-secondary">{t("todos.secondHand")}</span>
             )}
             <div className="mt-[7px] flex gap-3 text-xs">
               <button
                 type="button"
-                className="font-semibold text-foreground hover:underline"
+                className="font-semibold text-primary hover:underline"
                 onClick={async () => {
                   await window.electronAPI.commitmentsResolveProposal(proposal.id, true);
                   await refresh();
@@ -67,7 +67,7 @@ export default function ProposalsBanner({
               </button>
               <button
                 type="button"
-                className="text-muted-foreground hover:underline"
+                className="text-secondary hover:underline"
                 onClick={async () => {
                   await window.electronAPI.commitmentsResolveProposal(proposal.id, false);
                   await refresh();

@@ -19,7 +19,7 @@ export function renderTodoText(text: string): ReactNode[] {
       <span
         key={index}
         data-todo-mention
-        className="inline-flex items-center gap-1 rounded-full bg-input px-1.5 py-0.5 align-middle text-foreground"
+        className="inline-flex items-center gap-1 rounded-full bg-surface-primary px-1.5 py-0.5 align-middle text-primary"
       >
         <PersonAvatar email={parseMentionEmail(match[2])} displayName={name} size={16} />@{name}
       </span>

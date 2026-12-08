@@ -38,6 +38,7 @@ test("renderer and main contain no checkout, portal, or plan-switch call site", 
     assert.doesNotMatch(text, /\b(?:cloudCheckout|cloudBillingPortal|cloudSwitchPlan|cloudPreviewSwitch|billingCheckout|billingPortal|upgradeToEnterprise|openCheckout|openBillingPortal|UpsellBar)\b/, file);
     assert.doesNotMatch(text, /\/api\/stripe\/(?:checkout|portal|switch-plan|preview-switch)/, file);
     assert.doesNotMatch(text, /notifyLimitReached|onLimitReached|UpgradePrompt|limit-reached/, file);
+    assert.doesNotMatch(text, /openPlansBilling|onMeetingLimitReached/, file);
   }
   assert.doesNotMatch(source("src/services/WorkspacesService.ts"), /\/billing\//);
 });

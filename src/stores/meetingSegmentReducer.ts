@@ -20,6 +20,8 @@ export interface MeetingSegmentEvent {
   recordingOrigin?: number;
   timebase?: "epoch" | "recording";
   id?: string;
+  /** Speech end of a local-model row; with `timestamp` it bounds the row's audio. */
+  endTimestamp?: number;
 }
 
 export interface MeetingSegmentState {
@@ -32,7 +34,7 @@ export interface MeetingSegmentReducerDeps {
   /** Fallback for a final from an older main process that did not send an id. */
   mintSegmentId: () => string;
   /** Applies speaker identifications, provisional speaker, index reservation, locks. Must be free of store writes — the reducer inserts into the segments snapshot it was handed. */
-  decorateFinal: (segment: TranscriptSegment) => TranscriptSegment;
+  decorateFinal: (segment: TranscriptSegment, event: MeetingSegmentEvent) => TranscriptSegment;
 }
 
 export type MeetingSegmentReduction =
@@ -84,13 +86,14 @@ export function reduceMeetingSegmentEvent(
     text: event.text,
     source: event.source,
     timestamp: event.timestamp,
+    ...(event.endTimestamp == null ? {} : { endTimestamp: event.endTimestamp }),
     speechStart: event.speechStart,
     speechEnd: event.speechEnd,
     recordingId: event.recordingId,
     recordingOrigin: event.recordingOrigin,
     timebase: event.timebase,
   });
-  const inserted = deps.decorateFinal(raw);
+  const inserted = deps.decorateFinal(raw, event);
   const { segments, index } = insertSegmentByTimestamp(state.segments, inserted);
   const partialPatch = event.source === "mic" ? { micPartial: "" } : { systemPartial: "" };
   return { kind: "final", inserted, index, state: { ...state, segments, ...partialPatch } };

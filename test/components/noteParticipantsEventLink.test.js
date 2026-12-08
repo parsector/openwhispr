@@ -1,5 +1,7 @@
 const test = require("node:test");
+
 const assert = require("node:assert/strict");
+
 const { createRendererServer } = require("../lib/rendererTestHarness");
 
 // Opens the real note-header dropdown in happy-dom. Without an i18next
@@ -55,11 +57,15 @@ test.after(async () => {
 });
 
 const dana = { email: "dana@x.com", displayName: "Dana", responseStatus: null, self: false };
+
 const frank = { email: "frank@x.com", displayName: "Frank", responseStatus: null, self: false };
+
 const eve = { email: "eve@x.com", displayName: "Eve", responseStatus: "accepted", self: false };
+
 // The note's created_at in the SQLite UTC form, for 13:45 local time on the
 // Standup's day, so the note's day matches in every time zone.
 const NOTE_CREATED_AT = new Date(2026, 9, 20, 13, 45).toISOString().replace("T", " ").slice(0, 19);
+
 const STANDUP = {
   id: "evt-standup",
   calendar_id: "cal",
@@ -143,7 +149,9 @@ const savedParticipants = (call) => JSON.parse(call[1].participants);
 // runs the test process out of memory.
 const buttonWith = (text) =>
   [...happyWindow.document.querySelectorAll("button")].find((b) => b.textContent.includes(text));
+
 const bodyText = () => happyWindow.document.body.textContent;
+
 // This string has an inline fallback, which t() returns without an instance.
 const attendeeInput = () =>
   !!happyWindow.document.querySelector('input[placeholder="Add attendees..."]');
@@ -168,7 +176,9 @@ test("an editor links an event and its guests merge in one write", async (t) => 
 
 // This user's copy of the event marks them `self`.
 const me = { email: "me@x.com", displayName: "Me", responseStatus: "accepted", self: true };
+
 const owner = { email: "owner@x.com", displayName: "Owner", responseStatus: null, self: true };
+
 const STANDUP_WITH_ME = { ...STANDUP, attendees: JSON.stringify([owner, me, dana]) };
 
 test("linking on the user's own note marks them from their calendar", async (t) => {
@@ -467,10 +477,57 @@ test("speaker explanation renders the supplied declared recognition scope", asyn
   });
   assert.equal(bodyText().includes("notes.participants.recognitionScope"), true);
 });
+
 test("speaker explanation never promises global recognition for a malformed roster", async (t) => {
   await mount(t, {
     participants: [],
     automaticNamingScope: { roster: [], unrestricted: false, failure: "malformed_roster" },
   });
   assert.equal(bodyText().includes("notes.participants.recognitionUnavailable"), true);
+});
+
+test("mobile Google JSON link resolves Google event and never blocks a same-id Microsoft event", async (t) => {
+  const mobileLink = JSON.stringify({
+    provider: "google_calendar",
+    calendarId: "cal",
+    eventId: STANDUP.id,
+    iCalUID: "uid-1",
+  });
+  const msCollision = {
+    ...STANDUP,
+    provider: "microsoft",
+    summary: "Outlook Standup",
+    hangout_link: null,
+  };
+  const { act, calls } = await mount(
+    t,
+    { linkedEventId: mobileLink, linkedEvent: STANDUP },
+    { events: [STANDUP] }
+  );
+  assert.equal(bodyText().includes("Team Standup"), true);
+  await act(() => buttonWith("Team Standup").click());
+  const googleRow = Array.from(happyWindow.document.querySelectorAll("[data-event-row]")).find(
+    (row) => row.textContent.includes("Team Standup")
+  );
+  assert.equal(googleRow.getAttribute("aria-current"), "true");
+  await act(() => googleRow.click());
+  assert.equal(
+    calls.updateNote.length,
+    0,
+    "re-picking the linked Google event preserves mobile JSON"
+  );
+
+  const collision = await mount(
+    t,
+    { linkedEventId: mobileLink, linkedEvent: null },
+    { events: [msCollision] }
+  );
+  await collision.act(() => buttonWith("notes.eventLink.unavailable").click());
+  const msRow = Array.from(happyWindow.document.querySelectorAll("[data-event-row]")).find((row) =>
+    row.textContent.includes("Outlook Standup")
+  );
+  assert.equal(msRow.getAttribute("aria-current"), null);
+  await collision.act(() => msRow.click());
+  assert.equal(collision.calls.updateNote.length, 1);
+  assert.equal(collision.calls.updateNote[0][1].calendar_event_id, msCollision.id);
 });

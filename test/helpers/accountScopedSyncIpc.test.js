@@ -1,26 +1,41 @@
+const { createSessionOwners } = require("./harness/sessionOwners");
+const sessionOwners = createSessionOwners();
 const createTempDir = require("../lib/tempDir");
+
 // The account-scoped sync handlers as main registers them, over a real
 // database: the sign-in fence on push acks and pulled rows, chat acks recorded
 // for the account that sent them, the scoped audio deletes, the seed IPCs, and
 // the dictionary and snippets every window receives when the account changes.
 
 const test = require("node:test");
+
 const assert = require("node:assert/strict");
+
 const fs = require("node:fs");
+
 const os = require("node:os");
+
 const path = require("node:path");
+
 const Module = require("node:module");
 
 // First: its electron stub is what DatabaseManager loads against.
 const { createDb } = require("./harness/db.js");
+
 const { call } = require("./harness/cliBridge.js");
+
 const { withDevicePolicy } = require("./harness/devicePolicy");
 
 const handlersModulePath = require.resolve("../../src/helpers/ipcHandlers");
+
 const originalLoad = Module._load;
+
 const handlers = new Map();
+
 const broadcasts = [];
+
 const userDataDirectory = createTempDir(path.join(os.tmpdir(), "account-scoped-sync-ipc-"));
+
 let tokenState = { token: "token-a", generation: 3 };
 
 const electronStub = {
@@ -33,11 +48,18 @@ const electronStub = {
     requestSingleInstanceLock: () => true,
   },
   ipcMain: {
-    handle: (channel, fn) => handlers.set(channel, fn),
+    handle: (channel, fn) =>
+      handlers.set(
+        channel,
+        sessionOwners.trusting(channel, fn, () => tokenState.token)
+      ),
     on: () => {},
     removeHandler: () => {},
   },
-  net: { fetch: async () => ({ ok: true, status: 200, json: async () => ({}) }) },
+  net: {
+    fetch: async (url, init) =>
+      sessionOwners.answer(url, init) ?? { ok: true, status: 200, json: async () => ({}) },
+  },
   BrowserWindow: class BrowserWindow {
     static getAllWindows() {
       return [];
@@ -59,7 +81,7 @@ const electronStub = {
 };
 
 Module._load = function loadWithMocks(request, parent, isMain) {
-  if (request === "electron") return electronStub;
+  if (request === "electron") return { ...electronStub, net: sessionOwners.net(electronStub.net) };
   if (parent?.filename === handlersModulePath) {
     if (request === "./tokenStore") {
       return {
@@ -87,8 +109,11 @@ function anything() {
 }
 
 const deletedAudio = [];
+
 const readAudio = [];
+
 const revealedAudio = [];
+
 const audioStorageStub = {
   getAudioPath: (id) => {
     readAudio.push(id);
@@ -103,12 +128,14 @@ const audioStorageStub = {
     return { success: true };
   },
 };
+
 const target = {
   sessionId: "test-session",
   // Signed out until a test's database replaces it; setup reads the account scope.
   databaseManager: { activeAccountId: null },
   audioStorageManager: audioStorageStub,
 };
+
 let handleAuthTokenChange;
 
 test.before(() => {
@@ -169,97 +196,106 @@ test("denied note deletion broadcasts restoration without creating a receipt", a
 for (const stage of ["before headers", "response body"]) {
   for (const boundary of ["account switch", "sign-out"]) {
     for (const row of ["unattributed", "reassigned", "deleted"]) {
-      test(`chat create receipt survives ${boundary} during ${stage}: ${row}`, { timeout: 30000 }, async (t) => {
-        const db = setup(t);
-        if (!db) return;
-        const { deferred } = require("./harness/deferred");
-        const entered = deferred(),
-          finish = deferred(),
-          policyReady = deferred();
-        const apiUrl = process.env.OPENWHISPR_API_URL;
-        process.env.OPENWHISPR_API_URL = "https://api.openwhispr.test";
-        t.after(() => {
-          finish.resolve();
-          policyReady.resolve();
-          if (apiUrl === undefined) delete process.env.OPENWHISPR_API_URL;
-          else process.env.OPENWHISPR_API_URL = apiUrl;
-        });
-        t.mock.method(electronStub.net, "fetch", async (url, init) => {
-          if (url.endsWith("/api/workspace-policy")) {
-            if (init.headers.Authorization === "Bearer token-b") await policyReady.promise;
-            return Response.json({ data: { managed: false, policy: null, policyUpdatedAt: null } });
-          }
-          assert.equal(url, "https://api.openwhispr.test/api/conversations/create");
-          assert.equal(init.headers.Authorization, "Bearer token-a");
-          if (stage === "before headers") {
-            entered.resolve();
-            await finish.promise;
-          }
-          return {
-            ok: true,
-            status: 200,
-            json: async () => {
-              if (stage === "response body") {
-                entered.resolve();
-                await finish.promise;
-              }
-              return { id: "cloud-a" };
-            },
+      test(
+        `chat create receipt survives ${boundary} during ${stage}: ${row}`,
+        { timeout: 30000 },
+        async (t) => {
+          const db = setup(t);
+          if (!db) return;
+          const { deferred } = require("./harness/deferred");
+          const entered = deferred(),
+            finish = deferred(),
+            policyReady = deferred();
+          const apiUrl = process.env.OPENWHISPR_API_URL;
+          process.env.OPENWHISPR_API_URL = "https://api.openwhispr.test";
+          t.after(() => {
+            finish.resolve();
+            policyReady.resolve();
+            if (apiUrl === undefined) delete process.env.OPENWHISPR_API_URL;
+            else process.env.OPENWHISPR_API_URL = apiUrl;
+          });
+          t.mock.method(electronStub.net, "fetch", async (url, init) => {
+            if (url.endsWith("/api/workspace-policy")) {
+              if (init.headers.Authorization === "Bearer token-b") await policyReady.promise;
+              return Response.json({
+                data: { managed: false, policy: null, policyUpdatedAt: null },
+              });
+            }
+            assert.equal(url, "https://api.openwhispr.test/api/conversations/create");
+            assert.equal(init.headers.Authorization, "Bearer token-a");
+            if (stage === "before headers") {
+              entered.resolve();
+              await finish.promise;
+            }
+            return {
+              ok: true,
+              status: 200,
+              json: async () => {
+                if (stage === "response body") {
+                  entered.resolve();
+                  await finish.promise;
+                }
+                return { id: "cloud-a" };
+              },
+            };
+          });
+          const chat = db.createAgentConversation("Guest chat");
+          const snapshot = {
+            client_conversation_id: chat.client_conversation_id,
+            title: chat.title,
+            updated_at: chat.updated_at,
+            message_count: 0,
           };
-        });
-        const chat = db.createAgentConversation("Guest chat");
-        const snapshot = {
-          client_conversation_id: chat.client_conversation_id,
-          title: chat.title,
-          updated_at: chat.updated_at,
-          message_count: 0,
-        };
-        await invoke("set-active-account-scope", "account-a", 3);
-        await target.refreshEffectivePolicy();
-        const pending = invoke("cloud-api-request", {
-          path: "/api/conversations/create",
-          method: "POST",
-          expectedAuthGeneration: 3,
-          body: { client_conversation_id: chat.client_conversation_id, messages: [] },
-        });
-        await Promise.race([
-          entered.promise,
-          pending.then((result) => assert.fail(`request returned before the receipt fence: ${JSON.stringify(result)}`)),
-        ]);
-        tokenState = { token: boundary === "sign-out" ? null : "token-b", generation: 4 };
-        handleAuthTokenChange(tokenState);
-        if (boundary === "account switch") await invoke("set-active-account-scope", "account-b", 4);
-        if (row === "reassigned")
-          db.db.prepare("UPDATE agent_conversations SET account_id = 'account-b'").run();
-        if (row === "deleted") db.db.prepare("DELETE FROM agent_conversations").run();
-        if (stage === "response body") {
+          await invoke("set-active-account-scope", "account-a", 3);
+          await target.refreshEffectivePolicy();
+          const pending = invoke("cloud-api-request", {
+            path: "/api/conversations/create",
+            method: "POST",
+            expectedAuthGeneration: 3,
+            body: { client_conversation_id: chat.client_conversation_id, messages: [] },
+          });
+          await Promise.race([
+            entered.promise,
+            pending.then((result) =>
+              assert.fail(`request returned before the receipt fence: ${JSON.stringify(result)}`)
+            ),
+          ]);
+          tokenState = { token: boundary === "sign-out" ? null : "token-b", generation: 4 };
+          handleAuthTokenChange(tokenState);
+          if (boundary === "account switch")
+            await invoke("set-active-account-scope", "account-b", 4);
+          if (row === "reassigned")
+            db.db.prepare("UPDATE agent_conversations SET account_id = 'account-b'").run();
+          if (row === "deleted") db.db.prepare("DELETE FROM agent_conversations").run();
+          if (stage === "response body") {
+            policyReady.resolve();
+            await target.refreshEffectivePolicy();
+          }
+          finish.resolve();
+          const result = await pending;
+          assert.deepEqual(result, { success: true, data: { id: "cloud-a" } });
+          const ack = await invoke(
+            "db-acknowledge-conversation-create",
+            chat.id,
+            snapshot,
+            result.data.id,
+            "account-a",
+            3
+          );
+          assert.equal(ack.outcome, row === "unattributed" ? "synced" : "orphaned");
+          if (row === "unattributed")
+            assert.deepEqual(
+              {
+                ...db.db
+                  .prepare("SELECT account_id, cloud_id FROM agent_conversations WHERE id = ?")
+                  .get(chat.id),
+              },
+              { account_id: "account-a", cloud_id: "cloud-a" }
+            );
           policyReady.resolve();
           await target.refreshEffectivePolicy();
         }
-        finish.resolve();
-        const result = await pending;
-        assert.deepEqual(result, { success: true, data: { id: "cloud-a" } });
-        const ack = await invoke(
-          "db-acknowledge-conversation-create",
-          chat.id,
-          snapshot,
-          result.data.id,
-          "account-a",
-          3
-        );
-        assert.equal(ack.outcome, row === "unattributed" ? "synced" : "orphaned");
-        if (row === "unattributed")
-          assert.deepEqual(
-            {
-              ...db.db
-                .prepare("SELECT account_id, cloud_id FROM agent_conversations WHERE id = ?")
-                .get(chat.id),
-            },
-            { account_id: "account-a", cloud_id: "cloud-a" }
-          );
-        policyReady.resolve();
-        await target.refreshEffectivePolicy();
-      });
+      );
     }
   }
 }
@@ -280,7 +316,9 @@ for (const [path, status, isPublic] of [
       if (apiUrl === undefined) delete process.env.OPENWHISPR_API_URL;
       else process.env.OPENWHISPR_API_URL = apiUrl;
     });
-    t.mock.method(electronStub.net, "fetch", async (url) => {
+    t.mock.method(electronStub.net, "fetch", async (url, init) => {
+      const session = sessionOwners.answer(url, init);
+      if (session) return session;
       if (url.endsWith("/api/workspace-policy"))
         return Response.json({ data: { managed: false, policy: null, policyUpdatedAt: null } });
       if (new URL(url).pathname !== path) return Response.json({});
@@ -328,6 +366,8 @@ for (const stage of ["admission", "active request"]) {
     let createCalls = 0,
       requestSignal;
     t.mock.method(electronStub.net, "fetch", async (url, init) => {
+      const session = sessionOwners.answer(url, init);
+      if (session) return session;
       if (url.endsWith("/api/workspace-policy"))
         return Response.json({ data: { managed: false, policy: null, policyUpdatedAt: null } });
       if (!url.endsWith("/api/conversations/create")) return Response.json({});
@@ -562,6 +602,8 @@ test("a push ack or pulled row from a replaced sign-in is refused", async (t) =>
     await invoke("db-mark-snippet-synced", 1, "snip-1", null, null, null, stale),
     await invoke("db-get-snippet-for-cloud-merge", { trigger: "addr" }, stale),
     await invoke("db-hard-delete-snippet", snippet.id, stale),
+    await invoke("db-get-synced-linked-conversations", stale),
+    await invoke("db-mark-conversation-pending", 1, stale),
     await invoke("db-hard-delete-conversation", 1, stale),
     await invoke("db-hard-delete-transcription", 1, stale),
     await invoke("db-hard-delete-dictionary", 1, stale),
@@ -622,6 +664,7 @@ test("a sync write is refused once its sign-in's scope has dropped, token unchan
       null,
       signIn
     ),
+    await invoke("db-get-synced-linked-conversations", signIn),
     await invoke("db-mark-transcription-synced", pending.id, "t-2", signIn),
   ];
   for (const result of late) assert.equal(result?.stale, true);
@@ -1546,7 +1589,7 @@ for (const operation of ["create", "update"]) {
       );
       const tool = (
         operation === "create" ? module.createCreateNoteTool : module.createUpdateNoteTool
-      )({ spaceIds: [team.id] });
+      )({ spaceIds: [team.id], askApproval: true });
       const { executeTool } = await vite.ssrLoadModule("/services/tools/ToolRegistry.ts");
       const controller = new AbortController();
       const execute = tool.execute;
@@ -1564,7 +1607,7 @@ for (const operation of ["create", "update"]) {
           space: team.name,
           folder: "Target",
         },
-        { signal: controller.signal }
+        noteTurnContext(controller.signal)
       );
       await waiting;
       controller.abort();
@@ -1759,27 +1802,408 @@ test("restored conversation privacy is account-bound and rejects late pulls afte
 // Account changes never create a product-event queue or completion IPC surface.
 // Local transcript ownership and late cloud receipts are covered above.
 for (const [label, initialAccount, nextAccount] of [
-  ['a signed-in recording finishing after an account switch', 'account-a', 'account-b'],
-  ['a guest recording finishing after sign-in', null, 'account-a'],
-  ['an unknown recording origin', null, null],
-  ['a capture with no generation metadata', 'account-a', 'account-a'],
-  ['a delayed completion after account erasure', 'account-a', 'account-b'],
-  ['settled device backup denial', 'account-a', 'account-a'],
-  ['settled workspace backup denial', 'account-a', 'account-a'],
-  ['a loading local policy verdict', null, 'account-a'],
-  ['a failed unmanaged policy lookup', null, null],
-  ['a background refusal from a replacement scope', 'account-a', 'account-b'],
+  ["a signed-in recording finishing after an account switch", "account-a", "account-b"],
+  ["a guest recording finishing after sign-in", null, "account-a"],
+  ["an unknown recording origin", null, null],
+  ["a capture with no generation metadata", "account-a", "account-a"],
+  ["a delayed completion after account erasure", "account-a", "account-b"],
+  ["settled device backup denial", "account-a", "account-a"],
+  ["settled workspace backup denial", "account-a", "account-a"],
+  ["a loading local policy verdict", null, "account-a"],
+  ["a failed unmanaged policy lookup", null, null],
+  ["a background refusal from a replacement scope", "account-a", "account-b"],
 ]) {
   test(`${label} has no product-event store, upload or completion handler`, async (t) => {
     const db = setup(t);
     if (!db) return;
-    await invoke('set-active-account-scope', initialAccount, tokenState.generation);
-    tokenState = { token: nextAccount ? 'next-token' : null, generation: tokenState.generation + 1 };
-    await invoke('set-active-account-scope', nextAccount, tokenState.generation);
-    assert.equal(target.productEvents, undefined, 'no queue is created for either identity');
-    assert.equal(handlers.has('product-events-record-dictation'), false);
-    assert.equal(handlers.has('product-events-record-onboarding-completed'), false);
-    assert.equal(require('node:fs').existsSync(require('node:path').join(__dirname, '../../src/helpers/productEvents.js')), false);
+    await invoke("set-active-account-scope", initialAccount, tokenState.generation);
+    tokenState = {
+      token: nextAccount ? "next-token" : null,
+      generation: tokenState.generation + 1,
+    };
+    await invoke("set-active-account-scope", nextAccount, tokenState.generation);
+    assert.equal(target.productEvents, undefined, "no queue is created for either identity");
+    assert.equal(handlers.has("product-events-record-dictation"), false);
+    assert.equal(handlers.has("product-events-record-onboarding-completed"), false);
+    assert.equal(
+      require("node:fs").existsSync(
+        require("node:path").join(__dirname, "../../src/helpers/productEvents.js")
+      ),
+      false
+    );
     assert.equal(db.activeAccountId, nextAccount);
   });
 }
+// The account-scoped sync handlers as main registers them, over a real
+// database: the sign-in fence on push acks and pulled rows, chat acks recorded
+// for the account that sent them, the scoped audio deletes, the seed IPCs, and
+// the dictionary and snippets every window receives when the account changes.
+
+test("a pulled delete leaves a note saved since the pull read it, and announces nothing", async (t) => {
+  const db = setup(t);
+  if (!db) return;
+  const generation = tokenState.generation;
+  await invoke("set-active-account-scope", "account-a", generation);
+  const note = db.saveNote("Synced", "pushed text", "personal").note;
+  db.markNoteSynced(note.id, "cloud-note");
+  const read = db.getNote(note.id);
+  assert.equal(db.updateNote(note.id, { content: "typed since" }).success, true);
+  await new Promise(setImmediate);
+  broadcasts.length = 0;
+
+  const refused = await invoke("db-hard-delete-note", note.id, generation, { expected: read });
+  await new Promise(setImmediate);
+  assert.deepEqual(refused, { success: false, id: note.id, code: "note_changed" });
+  assert.equal(db.getNote(note.id).content, "typed since");
+  assert.deepEqual(
+    broadcasts.filter(([channel]) => channel.startsWith("note-")),
+    []
+  );
+
+  const current = db.getNote(note.id);
+  const deleted = await invoke("db-hard-delete-note", note.id, generation, { expected: current });
+  await new Promise(setImmediate);
+  assert.equal(deleted.success, true);
+  assert.equal(db.getNote(note.id), null);
+  assert.deepEqual(
+    broadcasts.filter(([channel]) => channel === "note-deleted"),
+    [["note-deleted", { id: note.id }]]
+  );
+});
+
+test("a denied delete announces a note it brings back pending, and leaves a synced one to its pull", async (t) => {
+  const db = setup(t);
+  if (!db) return;
+  await invoke("set-active-account-scope", "account-a", tokenState.generation);
+  const kept = db.saveNote("Recording", "", "meeting").note;
+  db.markNoteSynced(kept.id, "cloud-kept");
+  const untouched = db.saveNote("Untouched", "body", "personal").note;
+  db.markNoteSynced(untouched.id, "cloud-untouched");
+  for (const note of [kept, untouched]) assert.equal(db.deleteNote(note.id).success, true);
+  assert.equal(db.keepTranscriptOnDeletedNote(kept.id, "said after the delete").success, true);
+  const noteEvents = () => broadcasts.filter(([channel]) => channel.startsWith("note-"));
+  broadcasts.length = 0;
+
+  const synced = await invoke("db-restore-note-after-denied-delete", untouched.id);
+  await new Promise(setImmediate);
+  assert.equal(synced.success, true);
+  assert.equal(synced.pending, undefined);
+  assert.deepEqual(noteEvents(), [["note-restored", { id: untouched.id }]]);
+  broadcasts.length = 0;
+
+  const pending = await invoke("db-restore-note-after-denied-delete", kept.id);
+  await new Promise(setImmediate);
+  assert.equal(pending.pending, true);
+  const restored = db.getNote(kept.id);
+  assert.equal(restored.transcript, "said after the delete");
+  assert.deepEqual(noteEvents(), [
+    ["note-restored", { id: kept.id }],
+    ["note-synced", restored],
+  ]);
+});
+
+test("chat repair candidates exclude other accounts, pending, deleted and device-only chats", async (t) => {
+  const db = setup(t);
+  if (!db) return;
+  const generation = tokenState.generation;
+  await invoke("set-active-account-scope", "account-b", generation);
+  const otherAccount = db.createAgentConversation("B's chat");
+  db.markConversationSynced(otherAccount.id, "cloud-b");
+  await invoke("set-active-account-scope", "account-a", generation);
+  const eligible = db.createAgentConversation("A's chat");
+  db.markConversationSynced(eligible.id, "cloud-a");
+  const pending = db.createAgentConversation("Pending");
+  db.markConversationSynced(pending.id, "cloud-pending");
+  db.addAgentMessage(pending.id, "user", "Not sent yet");
+  const deleted = db.createAgentConversation("Deleted");
+  db.markConversationSynced(deleted.id, "cloud-deleted");
+  db.deleteAgentConversation(deleted.id);
+  const privateChat = db.createAgentConversation("Device only");
+  db.markConversationSynced(privateChat.id, "cloud-private");
+  db.protectConversation(privateChat.id, [], true, "account-a");
+
+  assert.deepEqual(await invoke("db-get-synced-linked-conversations", generation), [
+    { id: eligible.id, cloud_id: "cloud-a" },
+  ]);
+});
+
+// A chat turn's context for a note tool call, on a surface that shows note cards.
+let noteToolCalls = 0;
+
+const noteTurnContext = (signal) => ({
+  messageId: "msg-note-write",
+  toolCallId: `call-${++noteToolCalls}`,
+  signal,
+  onApprovalRequested() {},
+  claimTurnSlot: () => true,
+  releaseTurnSlot() {},
+});
+
+for (const operation of ["create", "update"]) {
+  for (const pauseAt of ["folder", "note"]) {
+    for (const boundary of ["account", "generation"]) {
+      test(`${operation}_note main rejects ${pauseAt} writes queued across ${boundary} changes`, async (t) => {
+        const db = setup(t);
+        if (!db) return;
+        const { joinTeamSpace } = require("./harness/teamSpace");
+        const {
+          createRendererServer,
+          installBrowserGlobals,
+        } = require("../lib/rendererTestHarness");
+        const team = joinTeamSpace(db, null, { accountId: "account-a" });
+        const note = db.saveNote(
+          "Original",
+          "original",
+          "personal",
+          null,
+          null,
+          null,
+          team.id
+        ).note;
+        const initialNotes = db.db.prepare("SELECT COUNT(*) AS count FROM notes").get().count;
+        const initialFolders = db.db.prepare("SELECT COUNT(*) AS count FROM folders").get().count;
+        const beforeWrite = async (kind, channel, args) => {
+          if (kind === pauseAt) {
+            if (boundary === "account") joinTeamSpace(db, null, { accountId: "account-b" });
+            else tokenState = { ...tokenState, generation: tokenState.generation + 1 };
+          }
+          return invoke(channel, ...args);
+        };
+        installBrowserGlobals(t, {
+          window: {
+            electronAPI: {
+              getNoteWriteGuard: async () => invoke("get-note-write-guard"),
+              getSpaces: async () => db.getSpaces(),
+              getNote: async (id) => db.getNote(id),
+              getFolders: async (spaceId) => db.getFolders(spaceId),
+              createFolder: async (...args) => beforeWrite("folder", "db-create-folder", args),
+              saveNote: async (...args) => beforeWrite("note", "db-save-note", args),
+              updateNote: async (...args) => beforeWrite("note", "db-update-note", args),
+            },
+          },
+        });
+        const vite = await createRendererServer(t, {
+          mockModules: { "/SyncService.js": "export const syncService = { debouncedPush() {} };" },
+        });
+        const module = await vite.ssrLoadModule(
+          `/services/tools/${operation === "create" ? "createNoteTool" : "updateNoteTool"}.ts`
+        );
+        const tool = (
+          operation === "create" ? module.createCreateNoteTool : module.createUpdateNoteTool
+        )({ spaceIds: [team.id], askApproval: true });
+        // A teamspace write waits on its card; the user approves it, and the write that
+        // follows must still be refused across the change.
+        const approvals = await vite.ssrLoadModule("/stores/noteApprovalStore.ts");
+        t.after(
+          approvals.useNoteApprovalStore.subscribe((state) => {
+            for (const entry of Object.values(state.entries))
+              if (entry.state === "pending") void approvals.saveNoteApproval(entry.key);
+          })
+        );
+        const { executeTool } = await vite.ssrLoadModule("/services/tools/ToolRegistry.ts");
+        const result = await executeTool(
+          tool,
+          {
+            id: note.id,
+            title: "PRIVATE_ACCOUNT_CANARY",
+            content: "PRIVATE_ACCOUNT_CANARY",
+            space: team.name,
+            ...(pauseAt === "folder" ? { folder: "PRIVATE_FOLDER_CANARY" } : {}),
+          },
+          noteTurnContext(new AbortController().signal)
+        );
+        assert.notEqual(result.data?.status, "saved");
+        assert.equal(result.data?.id, undefined);
+        assert.equal(
+          db.db.prepare("SELECT COUNT(*) AS count FROM notes").get().count,
+          initialNotes
+        );
+        assert.equal(
+          db.db.prepare("SELECT COUNT(*) AS count FROM folders").get().count,
+          initialFolders
+        );
+        assert.equal(db.getNote(note.id).content, "original");
+        assert.equal(
+          db.db
+            .prepare(
+              "SELECT COUNT(*) AS count FROM notes WHERE content LIKE '%PRIVATE_ACCOUNT_CANARY%'"
+            )
+            .get().count,
+          0
+        );
+      });
+    }
+  }
+}
+
+test("an approved create refuses a folder moved to another team before the IPC write", async (t) => {
+  const db = setup(t);
+  if (!db) return;
+  const { TEAM_SPACE, joinTeamSpace } = require("./harness/teamSpace");
+  const { createRendererServer, installBrowserGlobals } = require("../lib/rendererTestHarness");
+  const team = joinTeamSpace(db, null);
+  const other = db.upsertSpaceFromCloud({ ...TEAM_SPACE, id: "design", name: "Design" });
+  const folder = db.createFolder("Projects", team.id).folder;
+  installBrowserGlobals(t, {
+    window: {
+      electronAPI: {
+        getNoteWriteGuard: async () => invoke("get-note-write-guard"),
+        getSpaces: async () => db.getSpaces(),
+        getFolders: async (spaceId) => db.getFolders(spaceId),
+        saveNote: async (...args) => {
+          assert.equal(db.moveFolderToSpace(folder.id, other.id).success, true);
+          return invoke("db-save-note", ...args);
+        },
+      },
+    },
+  });
+  const vite = await createRendererServer(t, {
+    mockModules: { "/SyncService.js": "export const syncService = { debouncedPush() {} };" },
+  });
+  const { createCreateNoteTool } = await vite.ssrLoadModule("/services/tools/createNoteTool.ts");
+  const approvals = await vite.ssrLoadModule("/stores/noteApprovalStore.ts");
+  const tool = createCreateNoteTool({ spaceIds: [team.id, other.id], askApproval: true });
+  const context = noteTurnContext(new AbortController().signal);
+  context.onApprovalRequested = () => {
+    const card = Object.values(approvals.useNoteApprovalStore.getState().entries)[0];
+    assert.equal(card.audience.spaceName, team.name);
+    void approvals.saveNoteApproval(card.key);
+  };
+  const result = await tool.execute(
+    { title: "Plan", content: "Draft", space: team.name, folder: folder.name },
+    context
+  );
+  assert.equal(result.data.status, "outdated");
+  assert.equal(db.db.prepare("SELECT COUNT(*) AS n FROM notes").get().n, 0);
+
+  // An ordinary user write still follows the folder.
+  const manual = await invoke(
+    "db-save-note",
+    "Plan",
+    "",
+    "personal",
+    null,
+    null,
+    folder.id,
+    team.id
+  );
+  assert.equal(manual.note.space_id, other.id);
+});
+
+test("renaming a destination between approval and IPC refuses the old label", async (t) => {
+  const db = setup(t);
+  if (!db) return;
+  const { TEAM_SPACE, joinTeamSpace } = require("./harness/teamSpace");
+  const team = joinTeamSpace(db, null);
+  const folder = db.createFolder("Projects", team.id).folder;
+  const note = db.saveNote("Plan", "Before", "personal", null, null, null, team.id).note;
+  const guard = await invoke("get-note-write-guard");
+  const writeGuard = {
+    ...guard,
+    destination: { teamName: team.name, folder: { name: folder.name, parentId: null } },
+  };
+  db.renameFolder(folder.id, "Archive");
+  const create = await invoke(
+    "db-save-note",
+    "New",
+    "",
+    "personal",
+    null,
+    null,
+    folder.id,
+    team.id,
+    null,
+    writeGuard
+  );
+  assert.equal(create.error, "Note destination changed");
+  db.renameFolder(folder.id, folder.name);
+  db.upsertSpaceFromCloud({ ...TEAM_SPACE, name: "Design" });
+  const edit = await invoke(
+    "db-update-note",
+    note.id,
+    { content: "After", folder_id: folder.id },
+    { undoable: true, expected: note, writeGuard }
+  );
+  assert.equal(edit.error, "Note destination changed");
+  assert.equal(db.getNote(note.id).content, "Before");
+  assert.equal(db.getNote(note.id).folder_id, null);
+});
+
+test("a late rename refuses the approved folder itself before creating or moving a note", async (t) => {
+  const db = setup(t);
+  if (!db) return;
+  const { TEAM_SPACE, joinTeamSpace } = require("./harness/teamSpace");
+  const { createRendererServer, installBrowserGlobals } = require("../lib/rendererTestHarness");
+  const team = joinTeamSpace(db, null);
+  const parent = db.createFolder("Projects", team.id).folder;
+  const note = db.saveNote("Plan", "Draft", "personal", null, null, null, team.id).note;
+  installBrowserGlobals(t, {
+    window: {
+      electronAPI: {
+        getNoteWriteGuard: async () => invoke("get-note-write-guard"),
+        getSpaces: async () => db.getSpaces(),
+        getNote: async (id) => db.getNote(id),
+        getFolders: async (spaceId) => db.getFolders(spaceId),
+        createFolder: async (name, spaceId, guard, parentId) => {
+          if (parentId != null) db.renameFolder(parentId, "Archive");
+          else db.upsertSpaceFromCloud({ ...TEAM_SPACE, name: "Design" });
+          return invoke("db-create-folder", name, spaceId, guard, parentId);
+        },
+        saveNote: async (...args) => invoke("db-save-note", ...args),
+        updateNote: async (...args) => invoke("db-update-note", ...args),
+      },
+    },
+  });
+  const vite = await createRendererServer(t, {
+    mockModules: { "/SyncService.js": "export const syncService = { debouncedPush() {} };" },
+  });
+  const { createCreateNoteTool } = await vite.ssrLoadModule("/services/tools/createNoteTool.ts");
+  const { createUpdateNoteTool } = await vite.ssrLoadModule("/services/tools/updateNoteTool.ts");
+  const approvals = await vite.ssrLoadModule("/stores/noteApprovalStore.ts");
+  const scope = { spaceIds: [team.id], askApproval: true };
+  for (const [tool, args] of [
+    [
+      createCreateNoteTool(scope),
+      { title: "Proposal", content: "New", space: team.name, folder: "Projects / Planning" },
+    ],
+    [createUpdateNoteTool(scope), { id: note.id, folder: "Planning" }],
+  ]) {
+    const context = noteTurnContext(new AbortController().signal);
+    context.onApprovalRequested = () => {
+      const card = Object.values(approvals.useNoteApprovalStore.getState().entries).find(
+        (entry) => entry.toolCallId === context.toolCallId
+      );
+      void approvals.saveNoteApproval(card.key);
+    };
+    const { data } = await tool.execute(args, context);
+    assert.equal(data.status, "outdated");
+    assert.equal(data.createdFolder, undefined);
+    assert.deepEqual(
+      db.getFolders(team.id).map((folder) => folder.id),
+      [parent.id]
+    );
+  }
+  assert.equal(db.getNote(note.id).folder_id, null);
+  assert.equal(db.db.prepare("SELECT COUNT(*) AS n FROM notes").get().n, 1);
+});
+
+test("a share confirmed after the assistant read a private note prevents an automatic edit", async (t) => {
+  const db = setup(t);
+  if (!db) return;
+  db.setActiveAccountId("owner");
+  const note = db.saveNote("Plan", "Before").note;
+  const guard = await invoke("get-note-write-guard");
+  const folder = db.createFolder("Projects", note.space_id).folder;
+  db.updateNoteShareState(note.id, { is_shared: 1 });
+  const result = await invoke(
+    "db-update-note",
+    note.id,
+    { content: "After", folder_id: folder.id },
+    { undoable: true, expected: note, writeGuard: guard }
+  );
+  assert.equal(result.success, false);
+  assert.match(result.error, /changed/i);
+  assert.equal(db.getNote(note.id).content, "Before");
+  assert.equal(db.getNote(note.id).folder_id, note.folder_id);
+  assert.deepEqual(db.getNoteUndos(), []);
+});

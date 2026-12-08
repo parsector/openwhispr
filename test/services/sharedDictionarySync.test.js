@@ -4,9 +4,11 @@
 // hint selector run unchanged.
 
 const test = require("node:test");
+
 const assert = require("node:assert/strict");
 
 const harness = require("../helpers/harness/browserGlobals.js");
+
 const {
   WORKSPACE_SCOPE,
   spaceScope,
@@ -15,11 +17,17 @@ const {
 } = require("../helpers/harness/sharedDictionaryFakes.js");
 
 const W1 = "11111111-1111-4111-8111-111111111111";
+
 const W2 = "22222222-2222-4222-8222-222222222222";
+
 const SPACE_B = "33333333-3333-4333-8333-333333333333";
+
 const LIST = "/api/shared-dictionary/list";
+
 const HIDES = "/api/shared-dictionary/hides";
+
 const ENTRIES_CURSOR = `lastSyncedAt.sharedDictionary.${W1}`;
+
 const HIDES_CURSOR = `lastSyncedAt.sharedDictionaryHides.${W1}`;
 
 const flush = () => new Promise((resolve) => setImmediate(resolve));
@@ -1475,6 +1483,54 @@ test("manual personal sync reports successful and skipped passes", async (t) => 
   ctx.service.syncing = true;
   assert.equal(await ctx.service.syncDictionaryNow(), "skipped");
 });
+
+for (const outcome of ["success", "shared failure", "personal failure", "late personal failure"]) {
+  test(`background dictionary sync timestamp reflects ${outcome}`, async (t) => {
+    const ctx = await setupPersonal(t);
+    t.mock.method(console, "error", () => {});
+    // Keep unrelated phases out of this regression; both dictionary phases use real code.
+    t.mock.method(ctx.service, "syncSpaces", async () => true);
+    for (const phase of [
+      "syncFolders",
+      "syncNotes",
+      "syncConversations",
+      "syncTranscriptions",
+      "syncSnippets",
+      "syncSkills",
+      "syncAnalytics",
+    ]) {
+      t.mock.method(ctx.service, phase, async () => {
+        if (phase === "syncAnalytics" && outcome === "late personal failure") {
+          ctx.cloud.failNext("/api/dictionary/list", { status: 503, code: "UNAVAILABLE" });
+          await ctx.service.syncDictionaryNow();
+        }
+      });
+    }
+    const previousSync = "2000-01-01T00:00:00.000Z";
+    ctx.useSharedDictionaryStore.setState({ lastSyncedAt: previousSync });
+    ctx.cloud.add(W1, ["Qdrant"]);
+    if (outcome === "shared failure") {
+      ctx.cloud.failNext(HIDES, { status: 503, code: "UNAVAILABLE" });
+    } else if (outcome === "personal failure") {
+      ctx.cloud.failNext("/api/dictionary/list", { status: 503, code: "UNAVAILABLE" });
+    }
+    const started = Date.now();
+    await ctx.service.syncAll(true);
+    // The changed event can reload partial mirror writes after a failed background pass.
+    await ctx.useSharedDictionaryStore.getState().reload();
+    assert.equal(ctx.cloud.requestsTo(LIST).length, 1);
+    assert.equal(
+      ctx.cloud.requestsTo("/api/dictionary/list").length,
+      outcome === "late personal failure" ? 2 : 1
+    );
+    const finishedAt = ctx.useSharedDictionaryStore.getState().lastSyncedAt;
+    if (outcome === "success") {
+      assert.ok(Date.parse(finishedAt) >= started, "a completed pass publishes its time");
+    } else {
+      assert.equal(finishedAt, previousSync, "an incomplete pass preserves the prior success");
+    }
+  });
+}
 
 // Last: startAutoSync's subscription lives as long as the workspace store, so
 // it would also fire in any test after this one.

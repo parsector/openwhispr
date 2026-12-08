@@ -1,9 +1,15 @@
 const assert = require("node:assert/strict");
+
 const fs = require("node:fs");
+
 const path = require("node:path");
+
 const test = require("node:test");
+
 const React = require("react");
+
 const { renderToStaticMarkup } = require("react-dom/server");
+
 const { createRendererServer } = require("../lib/rendererTestHarness");
 
 const repoRoot = path.join(__dirname, "../..");
@@ -60,11 +66,11 @@ const EXPECTED_SHARED_FIELD_DIRECTIONS = {
   "src/components/AuthenticationStep.tsx": ["ltr", "auto", "ltr", "ltr", "ltr"],
   "src/components/CreateWorkspaceDialog.tsx": ["auto"],
   "src/components/DictionaryView.tsx": ["auto"],
-  "src/components/EnterpriseProviderConfig.tsx": ["ltr", "ltr", "ltr", "ltr", "ltr", "ltr"],
+  "src/components/EnterpriseProviderConfig.tsx": ["ltr", "ltr", "ltr", "ltr", "ltr"],
   "src/components/ForgotPasswordView.tsx": ["ltr"],
   "src/components/LeaderboardSection.tsx": ["ltr"],
-  "src/components/SettingsPage.tsx": ["ltr", "ltr", "ltr", "ltr", "ltr", "ltr"],
-  "src/components/SnippetsView.tsx": ["auto", "auto", "auto", "auto"],
+  "src/components/settings/WhisperVadSettings.tsx": ["ltr", "ltr", "ltr", "ltr", "ltr", "ltr"],
+  "src/components/SnippetsView.tsx": ["auto", "auto", "auto"],
   // A typed answer in any script; an API key, always LTR.
   "src/components/dictionary/DictionaryAddField.tsx": ["auto"],
   "src/components/dictionary/DictionaryToolbar.tsx": ["auto"],
@@ -74,7 +80,8 @@ const EXPECTED_SHARED_FIELD_DIRECTIONS = {
   "src/components/notes/FolderNotesPopover.tsx": ["auto"],
   // Names, emails and teams typed in one field: a name may be in any script.
   "src/components/notes/UploadAudioView.tsx": ["auto"],
-  "src/components/settings/DictationAgentSettings.tsx": ["auto"],
+  "src/components/connectors/ConnectorLoginRow.tsx": ["ltr"],
+  "src/components/dictionary/SnippetsToolbar.tsx": ["auto"],
   "src/components/settings/EnterpriseAudioSettings.tsx": ["ltr"],
   "src/components/settings/ProfileSection.tsx": ["auto", "ltr", "ltr", "ltr"],
   // Search and rename accept any script; dates and numeric calibration budgets stay LTR.
@@ -113,8 +120,11 @@ const EXPECTED_NATIVE_FIELD_DIRECTIONS = {
   // An answer card's title and message: prose in any script.
   "src/components/chat/ApprovalCard.tsx": ["auto", "auto"],
   "src/components/chat/ChatInput.tsx": ["auto"],
-  // To, Cc, Subject: people's names and prose in any script.
-  "src/components/chat/EmailApprovalFields.tsx": ["auto", "auto", "auto"],
+  // Shared recipient textarea parses email addresses; subject accepts prose.
+  "src/components/chat/EmailApprovalFields.tsx": ["ltr", "auto"],
+  "src/components/chat/SalesforceApprovalFields.tsx": ["auto"],
+  "src/components/settings/FeedbackForm.tsx": ["auto", "inherit"],
+  "src/components/settings/WorkspaceGeneralSection.tsx": ["inherit"],
   // Title and description, or a comment: prose in any script.
   "src/components/chat/IssueApprovalFields.tsx": ["auto", "auto"],
   "src/components/chat/LocalApprovalCard.tsx": ["inherit"],

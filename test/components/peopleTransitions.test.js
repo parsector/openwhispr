@@ -68,6 +68,9 @@ async function fixture(t) {
       },
     };
   });
+  await vite.transformRequest('/__round2_entry.tsx');
+  await vite.waitForRequestsIdle();
+  await vite.environments.client.depsOptimizer?.scanProcessing;
   await page.goto(`http://127.0.0.1:${server.address().port}`);
   await page.locator('[data-person-row="1"]').waitFor({ timeout: 15000 }).catch(e => { throw Error(`${e.message}; browser errors: ${errors.join('; ')}`); });
   const voice = () => page.getByRole('tab', { name: 'people.voiceSettings', exact: true }).click();

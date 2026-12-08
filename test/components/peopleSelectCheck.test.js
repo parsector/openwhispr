@@ -37,12 +37,12 @@ test("People headings keep Settings headers while row identities have primary we
   );
   assert.match(
     shared,
-    /function SectionHeader\([\s\S]*?text-xs font-semibold text-foreground tracking-tight/
+    /function SectionHeader\([\s\S]*?text-xs font-semibold text-primary tracking-tight/
   );
   assert.match(shared, /function SectionHeader\([\s\S]*?className="mb-3"/);
   assert.match(people, /import \{ SectionHeader \} from "\.\.\/ui\/SettingsSection"/);
-  assert.match(shared, /SETTINGS_ROW_TITLE_CLASS = "text-xs font-medium text-foreground"/);
-  assert.match(people, /className="min-w-0 truncate text-sm font-semibold text-foreground"/);
+  assert.match(shared, /SETTINGS_ROW_TITLE_CLASS = "text-xs font-medium text-primary"/);
+  assert.match(people, /className="min-w-0 truncate text-sm font-semibold text-primary"/);
   assert.match(people, /<SectionHeader title=\{t\("people\.voiceSettings"\)\}/);
   assert.match(people, /<SectionHeader title=\{t\("people\.voiceData"\)\}/);
   assert.match(people, /<EmptyStateCard[\s\S]*?title=\{t\("people\.emptyTitle"\)\}/);

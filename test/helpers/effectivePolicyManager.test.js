@@ -73,6 +73,7 @@ test("effective merge intersects permissions without granting disjoint modes", (
   workspace.transcription.allowedModes = ["local"];
   device.transcription.allowedByokProviders = [];
   device.features.meetingRecordingEnabled = false;
+  workspace.features.apiAccessEnabled = false;
   device.dataRetention.audioRetentionMaxDays = 7;
   workspace.dataRetention.localHistoryMode = "always_off";
   device.requiredLocalModels = ["tiny"];
@@ -82,6 +83,7 @@ test("effective merge intersects permissions without granting disjoint modes", (
   const result = mergePolicies([device, workspace]);
   assert.deepEqual(result.transcription.allowedByokProviders, []);
   assert.equal(result.features.meetingRecordingEnabled, false);
+  assert.equal(result.features.apiAccessEnabled, false);
   assert.equal(result.dataRetention.audioRetentionMaxDays, 7);
   assert.equal(result.dataRetention.localHistoryMode, "always_off");
   assert.deepEqual(result.requiredLocalModels, ["base", "tiny"]);
@@ -229,6 +231,64 @@ test("network boundary blocks direct renderer, public, WebSocket and credentiale
   );
 });
 
+test("required sign-in permits a path-prefixed auth server base path on control origins", () => {
+  const { getAuthBasePath } = require("../../src/helpers/authSessionUrl");
+  const signIn = {
+    deviceReady: true,
+    deviceManaged: true,
+    success: false,
+    status: "error",
+    code: "POLICY_SIGN_IN_REQUIRED",
+  };
+  const origins = ["https://auth.example"];
+  const authBasePath = getAuthBasePath("https://auth.example/tenant/api/auth/");
+  assert.equal(authBasePath, "/tenant/api/auth");
+  assert.equal(
+    devicePolicyNetworkAllowed(
+      signIn,
+      "https://auth.example/tenant/api/auth/get-session",
+      origins,
+      authBasePath
+    ),
+    true
+  );
+  assert.equal(
+    devicePolicyNetworkAllowed(
+      signIn,
+      "https://auth.example/api/auth/get-session",
+      origins,
+      authBasePath
+    ),
+    true
+  );
+  assert.equal(
+    devicePolicyNetworkAllowed(
+      signIn,
+      "https://auth.example/tenant/api/auth-other/get-session",
+      origins,
+      authBasePath
+    ),
+    false
+  );
+  assert.equal(
+    devicePolicyNetworkAllowed(signIn, "https://auth.example/api/reason", origins, authBasePath),
+    false
+  );
+  assert.equal(
+    devicePolicyNetworkAllowed(
+      signIn,
+      "https://other.example/tenant/api/auth/get-session",
+      origins,
+      authBasePath
+    ),
+    false
+  );
+  assert.equal(
+    devicePolicyNetworkAllowed(signIn, "https://auth.example/api/reason", origins, "/"),
+    false
+  );
+});
+
 test("required sign-in permits email discovery only on configured control origins", () => {
   const pending = {
     deviceReady: true,
@@ -311,7 +371,11 @@ test("a failed lookup holds nothing closed without evidence that the identity is
     assert.equal(productOperationAllowed(loading, "1.11.1", channel), true, channel);
   }
   for (const snapshot of [
-    resolveEffectivePolicy(absentDevice, { success: false, managed: true, code: "POLICY_UNRESOLVABLE" }, member),
+    resolveEffectivePolicy(
+      absentDevice,
+      { success: false, managed: true, code: "POLICY_UNRESOLVABLE" },
+      member
+    ),
     resolveEffectivePolicy(
       normalizeDeviceValues({ RequireSignIn: true }),
       { success: false, code: "POLICY_UNAVAILABLE" },
@@ -373,8 +437,11 @@ test("updates follow the user's choice after a failed lookup, and ignore an unre
   assert.equal(resolveUpdatePolicy(absentDevice, failed, member).success, true);
   assert.equal(resolveUpdatePolicy(absentDevice, failed, member).managed, false);
   assert.equal(
-    resolveUpdatePolicy(absentDevice, { success: false, managed: true, code: "POLICY_UNRESOLVABLE" }, member)
-      .success,
+    resolveUpdatePolicy(
+      absentDevice,
+      { success: false, managed: true, code: "POLICY_UNRESOLVABLE" },
+      member
+    ).success,
     false
   );
   assert.equal(
@@ -457,7 +524,12 @@ test("a later failure doesn't lift a policy the server called unresolvable", () 
     getScope: () => member,
   });
   const identity = { accountId: "member", authGeneration: 1 };
-  manager.updateWorkspace({ ...identity, success: false, managed: true, code: "POLICY_UNRESOLVABLE" });
+  manager.updateWorkspace({
+    ...identity,
+    success: false,
+    managed: true,
+    code: "POLICY_UNRESOLVABLE",
+  });
   manager.updateWorkspace({ ...identity, success: false, code: "AUTH_CONTEXT_UNVALIDATED" });
   assert.equal(manager.getCurrent().code, "POLICY_UNRESOLVABLE");
   assert.equal(manager.getCurrent().managed, true);
@@ -540,4 +612,33 @@ test("pending workspace decisions intersect device changes with held account res
     assert.equal(manager.invalidate().policy, null, "another account inherits no held policy");
     manager.stop();
   }
+});
+
+test("effective attendee policy preserves both sources and reloads legacy cached policy", async () => {
+  const device = defaultDevicePolicy();
+  const workspace = defaultDevicePolicy();
+  device.meetings = { externalAttendees: "future", internalDomains: ["SUB.Example.com"] };
+  workspace.meetings = {
+    externalAttendees: "allowed",
+    internalDomains: ["example.com", "sub.example.com"],
+  };
+  assert.equal(mergePolicies([device]).meetings.externalAttendees, "blocked");
+  assert.equal(mergePolicies([workspace]).meetings.externalAttendees, "allowed");
+  assert.deepEqual(mergePolicies([workspace, device]).meetings, {
+    transcriptionStart: "automatic",
+    externalAttendees: "blocked",
+    internalDomains: ["example.com", "sub.example.com"],
+  });
+  const legacy = defaultDevicePolicy();
+  delete legacy.meetings;
+  const manager = createEffectivePolicyManager({
+    devicePolicy: { getSnapshot: () => absentDevice, subscribe: () => () => {} },
+    workspacePolicyManager: {
+      heldPolicy: () => ({ ...member, success: true, managed: true, policy: legacy }),
+    },
+    getScope: () => member,
+  });
+  const result = await manager.getPolicy({ held: true });
+  assert.equal(result.policy.meetings.externalAttendees, "allowed");
+  assert.deepEqual(result.policy.meetings.internalDomains, []);
 });

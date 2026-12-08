@@ -1,17 +1,29 @@
 const createTempDir = require("../lib/tempDir");
+
 const test = require("node:test");
+
 const assert = require("node:assert/strict");
+
 const fs = require("node:fs");
+
 const os = require("node:os");
+
 const path = require("node:path");
+
 const seed = require("../../src/models/modelRegistryData.json");
 
 const data = structuredClone(seed);
+
 const provider = data.localProviders.find((item) => item.id === "qwen");
+
 const [gguf, keptGguf] = provider.models;
+
 Object.assign(gguf, { retired: true });
+
 Object.assign(data.whisperModels.tiny, { retired: true });
+
 Object.assign(data.parakeetModels["parakeet-tdt-110m-en"], { retired: true });
+
 // A retired entry sharing its file with an offered one.
 Object.assign(data.whisperModels.small, {
   retired: true,
@@ -69,5 +81,9 @@ test("lifecycle flags never mark shipped model files for deletion", async (t) =>
     assert.equal(fs.existsSync(kept), true, kept);
   assert.deepEqual(listRetiredLocalModels(dirs), []);
   const merged = withInstalledModels({ ...seed, whisperModels: {} }, "99.0.0");
-  assert.equal(Object.hasOwn(merged.whisperModels, "tiny"), true, "installed metadata remains available");
+  assert.equal(
+    Object.hasOwn(merged.whisperModels, "tiny"),
+    true,
+    "installed metadata remains available"
+  );
 });

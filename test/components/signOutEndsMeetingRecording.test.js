@@ -1,8 +1,13 @@
 const assert = require("node:assert/strict");
+
 const fs = require("node:fs");
+
 const path = require("node:path");
+
 const test = require("node:test");
+
 const vm = require("node:vm");
+
 const ts = require("typescript");
 
 // Signing out clears main's account scope the moment the token is cleared, so
@@ -44,10 +49,10 @@ function extractFunction(relativePath, name) {
 function createContext(calls) {
   return {
     // Resolves on a later tick, so the order below also proves it is awaited.
-    stopRecording: () =>
+    stopRecording: (_sessionId, reason) =>
       new Promise((resolve) => {
         setTimeout(() => {
-          calls.push("meeting stopped");
+          calls.push(`meeting stopped: ${reason}`);
           resolve({ diarizationSessionId: null, stopped: true });
         }, 0);
       }),
@@ -81,7 +86,7 @@ test("sign-out ends a live meeting before the account scope is cleared", async (
 
   assert.deepEqual(calls, [
     "chat reset",
-    "meeting stopped",
+    "meeting stopped: account-change",
     "team spaces purged",
     "signed out",
     "reloaded",
@@ -130,8 +135,60 @@ test("switching account from an invitation ends a live meeting before signing ou
   assert.deepEqual(calls, [
     "chat reset",
     "invitation kept",
-    "meeting stopped",
+    "meeting stopped: account-change",
     "team spaces purged",
     "signed out",
   ]);
+});
+
+test("sign-out after deletion only clears the departing session", async () => {
+  const calls = [];
+  let current = true;
+  const signOut = vm.runInNewContext(
+    `${extractFunction("../../src/lib/auth.ts", "signOutDeletedAccount").replace(/^export /, "")}\nsignOutDeletedAccount;`,
+    {
+      credentialAccountCache: {},
+      window: {
+        electronAPI: {
+          authClearSession: async (generation) => {
+            calls.push(generation);
+            return { success: true, tokenState: { generation: generation + 1, token: null } };
+          },
+        },
+      },
+      isSignedOutGeneration: async (generation) => current && generation === 8,
+      markSignedOutState: () => calls.push("signed out"),
+    }
+  );
+  assert.equal((await signOut(7)).authGeneration, 8);
+  current = false;
+  await assert.rejects(signOut(7));
+  assert.deepEqual(calls, [7, "signed out", 7]);
+});
+
+test("an open delete confirmation cannot follow another sign-in", async () => {
+  const calls = [];
+  let generation = 7;
+  const context = vm.createContext({
+    user: { id: "first" },
+    deletionGeneration: { current: null },
+    getBoundSessionGeneration: () => generation,
+    getValidatedAuthGeneration: () => generation,
+    setEraseDeviceData() {},
+    setIsDeleteAccountDialogOpen() {},
+    showAlertDialog: () => calls.push("refused"),
+    t: (key) => key,
+  });
+  const settings = "../../src/components/SettingsPage.tsx";
+  vm.runInContext(
+    extractFunction(settings, "handleDeleteAccount") + "\nhandleDeleteAccount();",
+    context
+  );
+  generation++;
+  context.user = { id: "replacement" };
+  await vm.runInContext(
+    extractFunction(settings, "confirmDeleteAccount") + "\nconfirmDeleteAccount();",
+    context
+  );
+  assert.deepEqual(calls, ["refused"]);
 });

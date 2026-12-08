@@ -1,15 +1,18 @@
-
 let mockAffiliateConfig: { domain: string; publishableKey: string } | null = {
   domain: 'sandbox.dub.link',
   publishableKey: 'dub_pk_test',
 };
 
 let mockSuperwallConfigured = true;
+
 import React from 'react';
+
 import { act, fireEvent, render, waitFor } from '@testing-library/react-native';
 
 import { Alert } from 'react-native';
+
 import type { UsageInfo } from '@/data/remote/usageApi';
+
 import { ApiError } from '@/lib/apiClient';
 
 const mockUser = {
@@ -19,6 +22,7 @@ const mockUser = {
   emailVerified: true,
   isAnonymous: false,
 };
+
 const mockAuthState: {
   user: typeof mockUser | null;
   sessionCookie: string | null;
@@ -32,19 +36,29 @@ const mockAuthState: {
   signOut: jest.fn(),
   deleteAccount: jest.fn(),
 };
+
 const mockPrepareAffiliate = jest.fn().mockResolvedValue(true);
 
-
 const mockRegisterSuperwallGate = jest.fn();
+
 const mockRouterReplace = jest.fn();
+
 const mockCreateStripeBillingPortalSession = jest.fn();
+
 const mockOpenExternal = jest.fn();
+
 const mockOpenMail = jest.fn();
+
 const mockGetAppStorefrontCountryCode = jest.fn();
+
 const mockShowAppStoreManageSubscriptions = jest.fn();
+
 const mockLoadUsage = jest.fn();
+
 const mockBeginBillingSession = jest.fn();
+
 const mockEndBillingSession = jest.fn();
+
 const mockSubscribedUsage: UsageInfo = {
   billingUserId: '00000000-0000-4000-8000-000000000001',
   wordsUsed: 100,
@@ -64,6 +78,7 @@ const mockSubscribedUsage: UsageInfo = {
     workspaceIds: [],
   },
 };
+
 const mockUnsubscribedUsage: UsageInfo = {
   ...mockSubscribedUsage,
   plan: 'free',
@@ -76,6 +91,7 @@ const mockUnsubscribedUsage: UsageInfo = {
     workspaceIds: [],
   },
 };
+
 const mockUsageStoreState: {
   usage: UsageInfo | null;
   isBillingSessionActive: boolean;
@@ -98,31 +114,38 @@ jest.mock('expo-router', () => ({
   },
   useLocalSearchParams: () => ({}),
 }));
+
 jest.mock('@/store/useAuthStore', () => ({
   useAuthStore: Object.assign(() => mockAuthState, {
     getState: () => mockAuthState,
   }),
 }));
+
 jest.mock('@/store/useOnboardingStore', () => ({
   useOnboardingStore: (selector: (state: { reset: jest.Mock }) => unknown) =>
     selector({ reset: jest.fn() }),
 }));
+
 jest.mock('@/store/useUsageStore', () => ({
   useUsageStore: Object.assign(
     (selector: (state: typeof mockUsageStoreState) => unknown) => selector(mockUsageStoreState),
     { getState: () => mockUsageStoreState },
   ),
 }));
+
 jest.mock('@/hooks/useSuperwallGate', () => ({
   useSuperwallGate: () => ({
     register: mockRegisterSuperwallGate,
     isConfigured: mockSuperwallConfigured,
+    requiresIdentity: mockRequiresIdentity,
   }),
 }));
+
 jest.mock('@/data/remote/billingApi', () => ({
   createStripeBillingPortalSession: (...args: unknown[]) =>
     mockCreateStripeBillingPortalSession(...args),
 }));
+
 jest.mock('@/lib/apiClient', () => ({
   ApiError: class BillingApiError extends Error {
     readonly status: number;
@@ -133,22 +156,29 @@ jest.mock('@/lib/apiClient', () => ({
     }
   },
 }));
+
 jest.mock('@/lib/openExternal', () => ({
   openExternal: (...args: unknown[]) => mockOpenExternal(...args),
   openMail: (...args: unknown[]) => mockOpenMail(...args),
 }));
+
 jest.mock('@/lib/appStoreSubscriptions', () => ({
   getAppStorefrontCountryCode: (...args: unknown[]) => mockGetAppStorefrontCountryCode(...args),
   showAppStoreManageSubscriptions: (...args: unknown[]) =>
     mockShowAppStoreManageSubscriptions(...args),
 }));
+
 jest.mock('@/lib/alerts', () => ({
   confirmAccountDeletion: jest.fn(),
   confirmDestructive: jest.fn(),
 }));
+
 jest.mock('@/lib/utils', () => ({ safeHaptics: jest.fn() }));
+
 jest.mock('@/config/colors', () => ({ iosColor: jest.fn(() => '#999') }));
+
 jest.mock('@/components/ui/Text', () => ({ Text: require('react-native').Text }));
+
 jest.mock('@/components/ui/SettingsSection', () => {
   const { Pressable, Text, View } = require('react-native');
   return {
@@ -160,17 +190,24 @@ jest.mock('@/components/ui/SettingsSection', () => {
     SettingsSection: ({ children }: { children: React.ReactNode }) => <View>{children}</View>,
   };
 });
+
 jest.mock('@/components/ui/SettingsScreen', () => ({
   SettingsScreen: ({ children }: { children: React.ReactNode }) => {
     const { View } = require('react-native');
     return <View>{children}</View>;
   },
 }));
+
 jest.mock('@/components/ui/PlanBadge', () => ({ PlanBadge: () => null }));
+
 jest.mock('@/components/ui/UsageMeter', () => ({ UsageMeter: () => null }));
+
 jest.mock('@/components/ui/SystemIcon', () => ({ SystemIcon: () => null }));
+
 jest.mock('@/components/ui/GlassBackButton', () => ({ GlassBackButton: () => null }));
+
 jest.mock('@/components/ui/TabScreenHeader', () => ({ TabScreenHeader: () => null }));
+
 jest.mock('@/components/ui/GradientGlassSurface', () => ({ GradientGlassSurface: () => null }));
 
 import AccountScreen from '../AccountScreen';
@@ -227,12 +264,6 @@ describe('AccountScreen billing management', () => {
   afterEach(() => {
     jest.restoreAllMocks();
   });
-
-
-
-
-
-
 
   it('opens Stripe management only for an authoritative US web subscriber', async () => {
     const { getByText } = render(<AccountScreen />);
@@ -545,3 +576,15 @@ describe('AccountScreen billing management', () => {
     await waitFor(() => expect(mockGetAppStorefrontCountryCode).toHaveBeenCalled());
   });
 });
+
+let mockRequiresIdentity = false;
+
+const mockWaitForSuperwallIdentity = jest.fn();
+
+jest.mock('@/store/useSuperwallIdentityStore', () => ({
+  waitForSuperwallIdentity: () => mockWaitForSuperwallIdentity(),
+}));
+
+jest.mock('@/components/notes/PrivateWorkspaceSwitcher', () => ({
+  PrivateWorkspaceSwitcher: () => null,
+}));

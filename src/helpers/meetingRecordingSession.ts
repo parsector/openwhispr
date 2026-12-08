@@ -13,7 +13,7 @@ export function canStopMeetingRecordingSession(
   return expectedSessionId == null || activeSessionId === expectedSessionId;
 }
 
-export function requestMeetingRecordingAutoEnd(
+export function requestMeetingRecordingStop(
   payload: { sessionId?: unknown } | null | undefined,
   stopRecording: (sessionId: string) => unknown,
   onError: (error: unknown, sessionId: string) => void
@@ -176,11 +176,13 @@ export function createMeetingRecordingStartCoordinator(): MeetingRecordingStartC
   };
 
   const cancelActiveStart = (expectedSessionId?: string | null): Promise<void> | null => {
-    if (
-      !activeStart ||
-      activeStart.committed ||
-      (expectedSessionId != null && activeStart.sessionId !== expectedSessionId)
-    ) {
+    if (expectedSessionId != null && activeStart?.sessionId !== expectedSessionId) {
+      const queued = pendingStarts.find((operation) => operation.sessionId === expectedSessionId);
+      if (!queued) return null;
+      queued.canceled = true;
+      return queued.settled;
+    }
+    if (!activeStart || activeStart.committed) {
       return null;
     }
 
@@ -208,8 +210,9 @@ export async function teardownFailedMeetingRecordingSetup({
 }): Promise<void> {
   try {
     await stopBarrier.runStop(async () => {
-      await cleanup();
-      await stopMain();
+      // Releasing capture can await an outstanding OS permission prompt. Main
+      // must stop concurrently so a failed start cannot wait on that prompt.
+      await Promise.all([cleanup(), stopMain()]);
     });
   } finally {
     releaseSession();

@@ -1,7 +1,9 @@
 const test = require("node:test");
+
 const assert = require("node:assert/strict");
 
 const { listLocalTranscriptionModels } = require("../../src/helpers/localTranscriptionModels.js");
+
 const registry = require("../../src/models/modelRegistryData.json");
 
 const managers = (downloaded) => ({
@@ -80,4 +82,19 @@ test("retirement does not hide installed or downloadable transcription models", 
       manifestVersion: store.getRegistryVersion() + 1,
     });
   }
+});
+
+test("a read failure stays on its CLI model while other installed models remain usable", () => {
+  const { whisperManager, parakeetManager } = managers(new Set(["base", "parakeet-tdt-110m-en"]));
+  const probe = whisperManager.isModelDownloaded;
+  whisperManager.isModelDownloaded = (model) => {
+    if (model === "small") throw Object.assign(new Error("Permission denied"), { code: "EACCES" });
+    return probe(model);
+  };
+  const models = listLocalTranscriptionModels({ whisperManager, parakeetManager, env: {} });
+  const small = models.find((row) => row.model === "small");
+  assert.equal(small.code, "EACCES");
+  assert.equal(small.downloaded, false);
+  assert.equal(models.find((row) => row.model === "base").downloaded, true);
+  assert.equal(models.find((row) => row.model === "parakeet-tdt-110m-en").downloaded, true);
 });

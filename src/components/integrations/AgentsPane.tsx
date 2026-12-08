@@ -89,7 +89,7 @@ export function AgentsPane({ title }: { title: string }) {
       2
     );
     return (
-      <details className="mt-1 text-xs text-muted-foreground">
+      <details className="mt-1 text-xs text-secondary">
         <summary>{t("agentJobs.pane.details")}</summary>
         <pre className="whitespace-pre-wrap break-all">{details}</pre>
         <Button size="sm" variant="ghost" onClick={() => copyText(details)}>
@@ -389,7 +389,7 @@ export function AgentsPane({ title }: { title: string }) {
   }
 
   const inputClass =
-    "w-full min-w-0 rounded-md border border-border bg-background px-2 py-1.5 text-xs text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary";
+    "w-full min-w-0 rounded-md border border-default bg-surface-primary px-2 py-1.5 text-xs text-primary focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-brand-solid";
   function modelLabel(model: string | null, harness: Harness) {
     if (!model) return t("agentJobs.pane.defaultModel");
     if (harness !== "claude") return model;
@@ -432,7 +432,7 @@ export function AgentsPane({ title }: { title: string }) {
       {error && (
         <p
           role="alert"
-          className="sticky top-0 z-20 rounded-md border border-destructive bg-background p-2 text-xs text-destructive"
+          className="sticky top-0 z-20 rounded-md border border-red-solid bg-surface-primary p-2 text-xs text-red-solid"
         >
           {t("agentJobs.pane.actionError")}: {error}
         </p>
@@ -457,30 +457,30 @@ export function AgentsPane({ title }: { title: string }) {
         <SettingsPanel>
           {!projectsLoaded && (
             <SettingsPanelRow>
-              <p className="text-xs text-muted-foreground">{t("common.loading")}</p>
+              <p className="text-xs text-secondary">{t("common.loading")}</p>
             </SettingsPanelRow>
           )}
           {projectsLoaded && projects.length === 0 && (
             <SettingsPanelRow>
-              <p className="text-xs text-muted-foreground">{t("agentJobs.pane.noProjects")}</p>
+              <p className="text-xs text-secondary">{t("agentJobs.pane.noProjects")}</p>
             </SettingsPanelRow>
           )}
           {projects.map((project) => (
             <SettingsPanelRow key={project.name}>
               <div className="flex flex-wrap items-start justify-between gap-2">
                 <div className="min-w-0">
-                  <h3 className="text-sm font-medium text-foreground">{project.name}</h3>
-                  <p className="break-all text-xs text-muted-foreground" dir="auto">
+                  <h3 className="text-sm font-medium text-primary">{project.name}</h3>
+                  <p className="break-all text-xs text-secondary" dir="auto">
                     {project.folder}
                   </p>
-                  <p className="mt-1 text-xs text-muted-foreground">
+                  <p className="mt-1 text-xs text-secondary">
                     {project.defaultHarness} ·{" "}
                     {project.mode !== "write" && `${modeLabel(project.mode)} · `}
                     {t(guaranteeKey(project.defaultHarness, project.mode))} ·{" "}
                     {modelLabel(project.model, project.defaultHarness)}
                   </p>
                   {modelWarning(project.defaultHarness, project.model) && (
-                    <p role="alert" className="mt-1 text-xs text-destructive">
+                    <p role="alert" className="mt-1 text-xs text-red-solid">
                       {modelWarning(project.defaultHarness, project.model)}
                     </p>
                   )}
@@ -521,7 +521,7 @@ export function AgentsPane({ title }: { title: string }) {
                 </div>
               </div>
               {probe[project.defaultHarness] && (
-                <p role="status" className="mt-1 break-all text-xs text-muted-foreground">
+                <p role="status" className="mt-1 break-all text-xs text-secondary">
                   {probe[project.defaultHarness]?.error === null
                     ? `${probe[project.defaultHarness]?.path} · ${probe[project.defaultHarness]?.version}`
                     : probe[project.defaultHarness]?.error}{" "}
@@ -529,7 +529,7 @@ export function AgentsPane({ title }: { title: string }) {
                   <span
                     className={
                       probe[project.defaultHarness]?.auth.state === "not_authenticated"
-                        ? "text-destructive"
+                        ? "text-red-solid"
                         : ""
                     }
                   >
@@ -539,7 +539,7 @@ export function AgentsPane({ title }: { title: string }) {
               )}
               {project.defaultHarness === "cursor-agent" &&
                 modelProbe?.reason === "workspace_untrusted" && (
-                  <p className="mt-1 text-xs text-muted-foreground">
+                  <p className="mt-1 text-xs text-secondary">
                     {t("agentJobs.pane.cursorWorkspaceUntrusted", { folder: project.folder })}
                   </p>
                 )}
@@ -601,7 +601,7 @@ export function AgentsPane({ title }: { title: string }) {
                     <option value="cursor-agent">Cursor</option>
                   </select>
                   {draft.defaultHarness === "cursor-agent" && (
-                    <span className="block text-muted-foreground">
+                    <span className="block text-secondary">
                       {t("agentJobs.pane.cursorWriteUnavailable")}
                     </span>
                   )}
@@ -616,7 +616,7 @@ export function AgentsPane({ title }: { title: string }) {
                       />
                       {t("agentJobs.pane.trustWorkspace")}
                     </span>
-                    <span className="block text-muted-foreground">
+                    <span className="block text-secondary">
                       {t("agentJobs.pane.trustWorkspaceDescription")}
                     </span>
                   </label>
@@ -694,7 +694,7 @@ export function AgentsPane({ title }: { title: string }) {
                       </select>
                     )}
                   {draft.defaultHarness === "cursor-agent" && modelProbe?.ok === false && (
-                    <p className="text-xs text-muted-foreground">
+                    <p className="text-xs text-secondary">
                       {modelProbe?.reason === "workspace_untrusted"
                         ? t("agentJobs.pane.cursorWorkspaceUntrusted", { folder: draft.folder })
                         : t("agentJobs.pane.cursorModelFallback")}
@@ -729,7 +729,7 @@ export function AgentsPane({ title }: { title: string }) {
                     </div>
                   )}
                   {modelWarning(draft.defaultHarness, draft.model) && (
-                    <p id="agent-model-warning" role="alert" className="text-xs text-destructive">
+                    <p id="agent-model-warning" role="alert" className="text-xs text-red-solid">
                       {modelWarning(draft.defaultHarness, draft.model)}
                     </p>
                   )}
@@ -748,8 +748,8 @@ export function AgentsPane({ title }: { title: string }) {
                   <span
                     className={
                       probe[draft.defaultHarness]?.auth.state === "not_authenticated"
-                        ? "text-xs text-destructive"
-                        : "text-xs text-muted-foreground"
+                        ? "text-xs text-red-solid"
+                        : "text-xs text-secondary"
                     }
                   >
                     {authLabel(draft.defaultHarness)}
@@ -757,7 +757,7 @@ export function AgentsPane({ title }: { title: string }) {
                 )}
               </div>
               {probe[draft.defaultHarness] && (
-                <p role="status" className="break-all text-xs text-muted-foreground">
+                <p role="status" className="break-all text-xs text-secondary">
                   {probe[draft.defaultHarness]?.error === null
                     ? `${probe[draft.defaultHarness]?.path} · ${probe[draft.defaultHarness]?.version}`
                     : probe[draft.defaultHarness]?.error}
@@ -814,7 +814,7 @@ export function AgentsPane({ title }: { title: string }) {
         <SettingsPanel>
           {presets.length === 0 && (
             <SettingsPanelRow>
-              <p className="text-xs text-muted-foreground">{t("agentJobs.presets.empty")}</p>
+              <p className="text-xs text-secondary">{t("agentJobs.presets.empty")}</p>
             </SettingsPanelRow>
           )}
           {presets.map((preset) => (
@@ -823,14 +823,14 @@ export function AgentsPane({ title }: { title: string }) {
                 <div className="min-w-0">
                   <h3 className="text-sm font-medium">{preset.name}</h3>
                   {preset.description && (
-                    <p className="text-xs text-muted-foreground">{preset.description}</p>
+                    <p className="text-xs text-secondary">{preset.description}</p>
                   )}
-                  <p className="text-xs text-muted-foreground">
+                  <p className="text-xs text-secondary">
                     {preset.project} · {preset.harness} ·{" "}
                     {t(guaranteeKey(preset.harness, preset.mode))}
                   </p>
                   {preset.fanOut && (
-                    <p className="text-xs text-muted-foreground">
+                    <p className="text-xs text-secondary">
                       {t("agentJobs.presets.openPullRequests")}
                     </p>
                   )}
@@ -881,18 +881,18 @@ export function AgentsPane({ title }: { title: string }) {
                     </select>
                   </div>
                   {preset.mode === "write" && (
-                    <p className="text-xs text-muted-foreground">
+                    <p className="text-xs text-secondary">
                       {t("agentJobs.presets.scheduleRequiresReadOnly")}
                     </p>
                   )}
                   {preset.mode !== "write" &&
                     (preset.fanOut || extractPlaceholders(preset.prompt).length > 0) && (
-                      <p className="text-xs text-muted-foreground">
+                      <p className="text-xs text-secondary">
                         {t("agentJobs.presets.scheduleRequiresStaticPrompt")}
                       </p>
                     )}
                   {preset.schedule?.enabled && preset.nextRunAt != null && (
-                    <p className="text-xs text-muted-foreground">
+                    <p className="text-xs text-secondary">
                       {t("agentJobs.presets.nextRun")}{" "}
                       <time dateTime={new Date(preset.nextRunAt).toISOString()}>
                         {new Date(preset.nextRunAt).toLocaleString()}
@@ -1021,9 +1021,7 @@ export function AgentsPane({ title }: { title: string }) {
                   onChange={(e) => setPresetDraft({ ...presetDraft, prompt: e.target.value })}
                 />
               </label>
-              <p className="text-xs text-muted-foreground">
-                {t("agentJobs.presets.placeholderHint")}
-              </p>
+              <p className="text-xs text-secondary">{t("agentJobs.presets.placeholderHint")}</p>
               <label className="flex items-center gap-2 text-xs">
                 <input
                   type="checkbox"
@@ -1081,7 +1079,7 @@ export function AgentsPane({ title }: { title: string }) {
           <SettingsPanel>
             <SettingsPanelRow className="space-y-3">
               <h3 className="text-sm font-medium">{runningPreset.name}</h3>
-              <p className="text-xs text-muted-foreground">
+              <p className="text-xs text-secondary">
                 {runningPreset.project} ·{" "}
                 {t(guaranteeKey(runningPreset.harness, runningPreset.mode))}
               </p>
@@ -1117,7 +1115,7 @@ export function AgentsPane({ title }: { title: string }) {
                 />
               </label>
               {missingPlaceholder && (
-                <p role="status" className="text-xs text-muted-foreground">
+                <p role="status" className="text-xs text-secondary">
                   {t("agentJobs.presets.missingValue", { name: missingPlaceholder })}
                 </p>
               )}
@@ -1148,7 +1146,7 @@ export function AgentsPane({ title }: { title: string }) {
                 {t("agentJobs.presets.fanOutApproval", { name: fanOutApproval.presetName })}
               </h3>
               {fanOutApproval.total > 5 && (
-                <p className="text-xs text-muted-foreground">
+                <p className="text-xs text-secondary">
                   {t("agentJobs.presets.showingFive", { total: fanOutApproval.total })}
                 </p>
               )}
@@ -1204,12 +1202,12 @@ export function AgentsPane({ title }: { title: string }) {
         <SettingsPanel>
           {!jobsLoaded && (
             <SettingsPanelRow>
-              <p className="text-xs text-muted-foreground">{t("common.loading")}</p>
+              <p className="text-xs text-secondary">{t("common.loading")}</p>
             </SettingsPanelRow>
           )}
           {jobsLoaded && jobs.length === 0 && (
             <SettingsPanelRow>
-              <p className="text-xs text-muted-foreground">{t("agentJobs.pane.noJobs")}</p>
+              <p className="text-xs text-secondary">{t("agentJobs.pane.noJobs")}</p>
             </SettingsPanelRow>
           )}
           {sortedJobs.map((job) => {
@@ -1233,7 +1231,7 @@ export function AgentsPane({ title }: { title: string }) {
                   <div>
                     <h3 className="text-sm font-medium">{job.project.name}</h3>
                     {job.scheduledFrom && (
-                      <p className="text-xs text-muted-foreground">
+                      <p className="text-xs text-secondary">
                         {t("agentJobs.presets.scheduledFrom", {
                           name:
                             presets.find((preset) => preset.id === job.scheduledFrom)?.name ??
@@ -1241,7 +1239,7 @@ export function AgentsPane({ title }: { title: string }) {
                         })}
                       </p>
                     )}
-                    <p className="text-xs text-muted-foreground">
+                    <p className="text-xs text-secondary">
                       {job.harness} ·{" "}
                       {job.mode !== "write" && `${modeLabel(job.mode || "read-only")} · `}
                       {t(guaranteeKey(job.harness, job.mode))} ·{" "}
@@ -1266,16 +1264,16 @@ export function AgentsPane({ title }: { title: string }) {
                   </Badge>
                 </div>
                 {job.authWarning && job.harness === "claude" && (
-                  <p className="text-xs text-warning">{t("agentJobs.pane.authSoftWarning")}</p>
+                  <p className="text-xs text-amber-solid">{t("agentJobs.pane.authSoftWarning")}</p>
                 )}
                 {position && (
-                  <p className="text-xs text-muted-foreground">
+                  <p className="text-xs text-secondary">
                     {t("agentJobs.pane.queuePosition", { position })}
                   </p>
                 )}
                 {job.status === "running" && job.steps.length > 0 && (
                   <ol
-                    className="max-h-44 overflow-y-auto space-y-1 text-xs text-muted-foreground"
+                    className="max-h-44 overflow-y-auto space-y-1 text-xs text-secondary"
                     aria-label={t("agentJobs.pane.progress")}
                   >
                     {job.steps
@@ -1289,7 +1287,7 @@ export function AgentsPane({ title }: { title: string }) {
                   </ol>
                 )}
                 {job.status === "failed" && job.reason && (
-                  <p role="alert" className="text-xs text-destructive whitespace-pre-line">
+                  <p role="alert" className="text-xs text-red-solid whitespace-pre-line">
                     {failureDescription(
                       job.reason,
                       job.lastError,
@@ -1300,7 +1298,7 @@ export function AgentsPane({ title }: { title: string }) {
                   </p>
                 )}
                 {job.status === "cancelled" && job.mode === "write" && job.worktreeCreated && (
-                  <p className="text-xs text-muted-foreground whitespace-pre-line">
+                  <p className="text-xs text-secondary whitespace-pre-line">
                     {failureDescription("cancelled", job.lastError, t, job.harness, job)}
                   </p>
                 )}

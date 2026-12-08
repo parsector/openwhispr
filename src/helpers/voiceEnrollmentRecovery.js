@@ -22,12 +22,7 @@ const EVIDENCE_HOLD_MS = 7 * 86400000;
 function start(
   database,
   store,
-  {
-    passLimit = 25,
-    yieldMs = 10,
-    maxAttempts = 3,
-    retryBaseMs = 1000,
-  } = {}
+  { passLimit = 25, yieldMs = 10, maxAttempts = 3, retryBaseMs = 1000 } = {}
 ) {
   // Clamp injected settings as well as defaults: no unbounded pass or retry loop.
   passLimit = Math.max(1, Math.min(100, Math.floor(passLimit) || 25));

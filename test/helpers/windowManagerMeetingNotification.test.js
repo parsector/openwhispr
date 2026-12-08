@@ -170,9 +170,15 @@ const { getNotificationTimeoutMs } = require("../../src/helpers/notificationTime
 Module._load = originalLoad;
 
 const notificationWindowFor = (index) => createdWindows[index];
+const managers = new Set();
+test.afterEach(() => {
+  for (const manager of managers) manager.dismissMeetingNotification({ notifyEngine: false });
+  managers.clear();
+});
 
 function createNormalWindowManager() {
   const manager = new WindowManager();
+  managers.add(manager);
   manager.setOnboardingActive(false);
   return manager;
 }
@@ -604,6 +610,9 @@ async function showOwned(manager, id = "calendar:editing") {
   manager.meetingDetectionEngine ||= {
     databaseManager: { activeAccountId: null },
     activeDetections: new Map(),
+    retireNotificationScope() {
+      this.activeDetections.clear();
+    },
     handleNotificationTimeout() {},
   };
   manager.meetingDetectionEngine.activeDetections.set(id, { source: "calendar", key: id });
@@ -731,6 +740,22 @@ test("credential replacement fences ownership before database account reconcilia
   } finally {
     manager.dismissMeetingNotification();
   }
+});
+
+test("retiring the account releases a reminder only while its card is still loading", async () => {
+  const manager = createNormalWindowManager();
+  const { owner } = await showOwned(manager);
+  const retired = [];
+  manager.meetingDetectionEngine.retireNotificationScope = (pending) => retired.push(pending);
+  manager.retireMeetingNotificationScope();
+  assert.deepEqual(retired, [null]);
+
+  const loading = manager.showMeetingNotification(owner.prompt);
+  const win = manager.notificationWindow;
+  manager.retireMeetingNotificationScope();
+  win.loadDeferred.resolve();
+  assert.equal(await loading, false);
+  assert.equal(retired[1], owner.detection);
 });
 
 test("a stored token without an account binding scopes the prompt as signed out", async () => {
@@ -1094,4 +1119,31 @@ test("a queued or undelivered navigation keeps its note session pending", async 
   assert.equal(manager.isMeetingNoteNavigationPending("delivering"), true);
   assert.equal(manager.isMeetingNoteNavigationPending("other"), false);
   manager._meetingNavigationOperation = null;
+});
+
+test("only accepted lifecycle transitions reach the recording observers", () => {
+  const manager = createNormalWindowManager();
+  const states = [];
+  manager.onDictationStateChanged = (state) => states.push(state);
+  manager.setDictationLifecycleState("preparing", "tap");
+  manager.setDictationLifecycleState("idle", "tap");
+  manager.setDictationLifecycleState("preparing", "take");
+  assert.equal(manager.setDictationLifecycleState("recording", "tap"), false);
+  manager.setDictationLifecycleState("recording", "take");
+  manager.setDictationLifecycleState("recording", "take");
+  manager.setDictationLifecycleState("processing", "take");
+  manager.setDictationLifecycleState("idle", "take");
+  assert.deepEqual(states, ["preparing", "idle", "preparing", "recording", "processing", "idle"]);
+});
+
+test("closing the dictation window releases a confirmed take if its renderer never reports idle", () => {
+  const manager = createNormalWindowManager();
+  manager.mainWindow = new EventEmitter();
+  manager.registerMainWindowEvents();
+  const states = [];
+  manager.onDictationStateChanged = (state) => states.push(state);
+  manager.setDictationLifecycleState("recording");
+  manager.mainWindow.emit("closed");
+  assert.deepEqual(states, ["recording", "idle"]);
+  assert.equal(manager.isDictationActive(), false);
 });

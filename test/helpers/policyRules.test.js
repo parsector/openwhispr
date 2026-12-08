@@ -13,7 +13,13 @@ test("automatic meeting start fails closed until signed-in policy resolves", asy
     ["error", true, false],
     ["managed", true, false],
   ]) {
-    assert.equal(allowed({ status, managed: isSignedIn && status !== "unmanaged", policy: null, appVersion: null }, isSignedIn), expected);
+    assert.equal(
+      allowed(
+        { status, managed: isSignedIn && status !== "unmanaged", policy: null, appVersion: null },
+        isSignedIn
+      ),
+      expected
+    );
   }
   for (const [meetings, expected] of [
     [undefined, true],
@@ -57,6 +63,53 @@ const policy = {
   minAppVersion: null,
 };
 
+test("personal API access names its restriction only once a policy has resolved", async () => {
+  const { apiAccessRestriction } = await load();
+  // Idle and loading show nothing: the API refuses keys itself while access is off.
+  for (const [status, expected] of [
+    ["idle", null],
+    ["loading", null],
+    ["unmanaged", null],
+    ["error", "unresolved"],
+    ["managed", "unresolved"],
+  ]) {
+    assert.equal(apiAccessRestriction({ status, policy: null, appVersion: null }), expected);
+  }
+  for (const [features, expected] of [
+    [{}, null],
+    [{ apiAccessEnabled: true }, null],
+    [{ apiAccessEnabled: false }, "disabled"],
+  ]) {
+    const managed = {
+      ...policy,
+      features: { ...policy.features, agentEnabled: false, ...features },
+      dataRetention: { ...policy.dataRetention, cloudBackupAllowed: false },
+    };
+    assert.equal(
+      apiAccessRestriction({ status: "managed", policy: managed, appVersion: null }),
+      expected
+    );
+  }
+});
+
+test("an org minimum app version restricts personal API access as an update", async () => {
+  const { apiAccessRestriction } = await load();
+  const withMinimum = (appVersion, features = {}) => ({
+    status: "managed",
+    policy: { ...policy, features: { ...policy.features, ...features }, minAppVersion: "1.11.1" },
+    appVersion,
+  });
+  assert.equal(apiAccessRestriction(withMinimum("1.10.0")), "versionBlocked");
+  assert.equal(apiAccessRestriction(withMinimum("1.11.1")), null);
+  // Without a known version nothing says an update would help.
+  assert.equal(apiAccessRestriction(withMinimum(null)), "unresolved");
+  // Turned off by the organization: updating wouldn't change that.
+  assert.equal(
+    apiAccessRestriction(withMinimum("1.10.0", { apiAccessEnabled: false })),
+    "disabled"
+  );
+});
+
 test("update-required derives from the org minimum and known app version", async () => {
   const { isUpdateRequiredByOrg } = await load();
   const managedWithMin = (minAppVersion, appVersion) => ({
@@ -78,7 +131,10 @@ test("update-required derives from the org minimum and known app version", async
 test("allows guests and resolved unmanaged accounts", async () => {
   const { isPolicyActionAllowed } = await load();
 
-  assert.equal(isPolicyActionAllowed({ managed: false, status: "idle", policy: null, appVersion: null }), true);
+  assert.equal(
+    isPolicyActionAllowed({ managed: false, status: "idle", policy: null, appVersion: null }),
+    true
+  );
   assert.equal(
     isPolicyActionAllowed({ status: "unmanaged", policy: null, appVersion: null }),
     true
@@ -418,6 +474,43 @@ test("effective managed provider selection falls back inside an allowed provider
   );
 });
 
+test("a personal Anthropic selection never becomes the managed Anthropic provider", async () => {
+  const { resolveEffectivePolicySelection } = await load();
+  const enterpriseOnly = {
+    ...policy,
+    llm: {
+      ...policy.llm,
+      allowedModes: ["enterprise"],
+      allowedEnterpriseProviders: ["bedrock", "anthropic"],
+    },
+  };
+  const state = { status: "managed", policy: enterpriseOnly, appVersion: "1.12.3" };
+  const catalog = {
+    modes: ["openwhispr", "providers", "local", "self-hosted", "enterprise"],
+    byokProviders: ["openai", "anthropic", "custom"],
+    enterpriseProviders: ["bedrock", "anthropic"],
+  };
+  assert.deepEqual(
+    resolveEffectivePolicySelection(
+      state,
+      "llm",
+      { mode: "providers", provider: "anthropic" },
+      catalog
+    ),
+    { mode: "enterprise", provider: "bedrock" }
+  );
+  assert.deepEqual(
+    resolveEffectivePolicySelection(
+      state,
+      "llm",
+      { mode: "enterprise", provider: "anthropic" },
+      catalog
+    ),
+    { mode: "enterprise", provider: "anthropic" },
+    "an enterprise selection keeps its provider"
+  );
+});
+
 test("effective selection skips policy providers unavailable to a narrower surface", async () => {
   const { resolveEffectivePolicySelection } = await load();
   const meetingPolicy = {
@@ -601,11 +694,17 @@ test("provider fallback persistence is limited to resolved unmanaged and signed-
     true
   );
   assert.equal(
-    shouldPersistProviderFallback({ managed: false, status: "idle", policy: null, appVersion: null }, false),
+    shouldPersistProviderFallback(
+      { managed: false, status: "idle", policy: null, appVersion: null },
+      false
+    ),
     true
   );
   assert.equal(
-    shouldPersistProviderFallback({ managed: false, status: "idle", policy: null, appVersion: null }, true),
+    shouldPersistProviderFallback(
+      { managed: false, status: "idle", policy: null, appVersion: null },
+      true
+    ),
     false
   );
   assert.equal(
@@ -835,7 +934,10 @@ test("active control-panel views reroute on their specific policy capability", a
 test("screen context is allowed unless a managed policy turns it off", async () => {
   const { isScreenContextAllowed } = await load();
 
-  assert.equal(isScreenContextAllowed({ managed: false, status: "idle", policy: null, appVersion: null }), true);
+  assert.equal(
+    isScreenContextAllowed({ managed: false, status: "idle", policy: null, appVersion: null }),
+    true
+  );
   assert.equal(
     isScreenContextAllowed({ status: "unmanaged", policy: null, appVersion: null }),
     true
@@ -845,7 +947,10 @@ test("screen context is allowed unless a managed policy turns it off", async () 
     isScreenContextAllowed({ managed: true, status: "loading", policy: null, appVersion: null }),
     false
   );
-  assert.equal(isScreenContextAllowed({ managed: true, status: "error", policy: null, appVersion: null }), false);
+  assert.equal(
+    isScreenContextAllowed({ managed: true, status: "error", policy: null, appVersion: null }),
+    false
+  );
 
   // The shared fixture omits the field — the old-server contract: allowed.
   assert.equal(isScreenContextAllowed({ status: "managed", policy, appVersion: null }), true);
@@ -1097,7 +1202,12 @@ test("the enterprise transcription tile is offered only to a managed policy snap
 
 test("a failed policy fetch is settled, but idle and loading are not", async () => {
   const { isPolicySettled } = await load();
-  const snapshot = (status) => ({ status, managed: status !== "unmanaged", policy: null, appVersion: null });
+  const snapshot = (status) => ({
+    status,
+    managed: status !== "unmanaged",
+    policy: null,
+    appVersion: null,
+  });
 
   for (const status of ["managed", "unmanaged", "error"]) {
     assert.equal(isPolicySettled(snapshot(status)), true, status);
@@ -1109,7 +1219,12 @@ test("a failed policy fetch is settled, but idle and loading are not", async () 
 
 test("the local-history policy is resolved only once the fetch has settled", async () => {
   const { isLocalHistoryPolicyResolved } = await load();
-  const snapshot = (status) => ({ status, managed: status !== "unmanaged", policy: null, appVersion: null });
+  const snapshot = (status) => ({
+    status,
+    managed: status !== "unmanaged",
+    policy: null,
+    appVersion: null,
+  });
 
   // Settled: the org either locks the switch or it does not.
   assert.equal(isLocalHistoryPolicyResolved(snapshot("managed")), true);

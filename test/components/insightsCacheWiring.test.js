@@ -23,7 +23,7 @@ test("the leaderboard paints a kept board first and never keeps one a gate refus
         load.indexOf("LeaderboardService.getLeaderboard("),
     "a fresh kept board settles the spinner of the load it retired"
   );
-  assert.ok(load.includes("cacheLeaderboard(accountId, responseRequestKey, nextLeaderboard)"));
+  assert.ok(load.includes("cacheLeaderboard(accountId, responseRequestKey, response)"));
   assert.ok(
     section.includes(
       "clearCachedLeaderboards({ revalidate: false });\n                  void load();"
@@ -57,7 +57,10 @@ test("joining, leaving or deleting a workspace drops the kept leaderboards", () 
 
 test("Your usage reads only the device and refreshes on local changes", () => {
   const view = read("src/components/InsightsView.tsx");
-  const usage = view.slice(view.indexOf("function YourUsage("), view.indexOf("\nexport default function InsightsView"));
+  const usage = view.slice(
+    view.indexOf("function YourUsage("),
+    view.indexOf("\nexport default function InsightsView")
+  );
   assert.ok(usage.includes("window.electronAPI.getAnalyticsSummary()"));
   assert.ok(usage.includes("subscribeToAnalyticsRefresh(load)"));
   assert.doesNotMatch(usage, /getAccountAnalyticsSummary|cloudApiRequest|cacheInsightsSummary/);

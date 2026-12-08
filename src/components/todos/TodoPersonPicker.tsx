@@ -111,13 +111,13 @@ export default function TodoPersonPicker({
             else onSelect(value);
           }
         }}
-        className="w-full rounded border border-border bg-background px-2 py-1 text-sm"
+        className="w-full rounded border border-default bg-surface-primary px-2 py-1 text-sm"
       />
       {people.length > 0 && (
         <div
           id="todo-person-options"
           role="listbox"
-          className="absolute start-0 top-full z-30 mt-1 max-h-52 w-64 overflow-y-auto rounded-md border border-border bg-popover p-1 shadow-lg"
+          className="absolute start-0 top-full z-30 mt-1 max-h-52 w-64 overflow-y-auto rounded-md border border-default bg-surface-primary p-1 shadow-lg"
         >
           {people.map((person, index) => (
             <button
@@ -127,12 +127,12 @@ export default function TodoPersonPicker({
               key={person.id ?? person.email ?? person.display_name}
               onMouseDown={(event) => event.preventDefault()}
               onClick={() => choose(person)}
-              className={`flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-start text-xs ${index === selected ? "bg-foreground/5 text-foreground" : "text-foreground/70 hover:bg-foreground/5"}`}
+              className={`flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-start text-xs ${index === selected ? "bg-text-primary/5 text-primary" : "text-primary/70 hover:bg-text-primary/5"}`}
             >
               <PersonAvatar email={person.email} displayName={person.display_name} size={20} />
               <span className="min-w-0 flex-1 truncate">{person.display_name}</span>
               {person.email && person.display_name !== person.email && (
-                <span dir="ltr" className="truncate text-[11px] text-foreground/45">
+                <span dir="ltr" className="truncate text-[11px] text-primary/45">
                   {person.email}
                 </span>
               )}

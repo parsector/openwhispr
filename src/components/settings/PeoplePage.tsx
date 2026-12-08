@@ -118,8 +118,11 @@ export default function PeoplePage({
       const player = exemplarPlayer.current;
       if (player && exemplarPlayback) {
         exemplarPlayerState.current = {
-          id: exemplarPlayback.id, currentTime: player.currentTime,
-          paused: player.paused, volume: player.volume, muted: player.muted,
+          id: exemplarPlayback.id,
+          currentTime: player.currentTime,
+          paused: player.paused,
+          volume: player.volume,
+          muted: player.muted,
         };
       }
     }
@@ -240,7 +243,11 @@ export default function PeoplePage({
   );
   const exemplarPlayer = useRef<HTMLAudioElement | null>(null);
   const exemplarPlayerState = useRef<{
-    id: string; currentTime: number; paused: boolean; volume: number; muted: boolean;
+    id: string;
+    currentTime: number;
+    paused: boolean;
+    volume: number;
+    muted: boolean;
   } | null>(null);
   const [exemplarError, setExemplarError] = useState<{ id: string; code: string } | null>(null);
   const deviceKeyUnavailable =
@@ -1157,12 +1164,12 @@ export default function PeoplePage({
     <div
       ref={rootRef}
       data-capturing={working || renameWorking ? "" : undefined}
-      className="space-y-5 pb-8 text-foreground"
+      className="space-y-5 pb-8 text-primary"
     >
       <div
         data-people-list-header
         tabIndex={-1}
-        className="space-y-4 outline-none focus:ring-2 focus:ring-ring"
+        className="space-y-4 outline-none focus:ring-2 focus:ring-focus"
       >
         <SectionHeader title={t("people.title")} description={t("people.subtitle")} />
         <div className="flex flex-wrap items-start justify-between gap-3">
@@ -1205,835 +1212,848 @@ export default function PeoplePage({
         </Alert>
       )}
       {view === "people" && (
-      <div className="space-y-4">
-        {refreshing && !loading && (
-          <p role="status" className="text-xs text-muted-foreground">
-            {t("people.loading")}
-          </p>
-        )}
-        {loading && (
-          <div role="status" className="space-y-2" aria-label={t("people.loading")}>
-            {[0, 1, 2].map((i) => (
-              <Skeleton key={i} className="h-32 rounded-lg" />
-            ))}
-            <p className="text-sm text-muted-foreground">{t("people.loading")}</p>
-          </div>
-        )}
-        {error && !loading && (
-          <Alert variant="destructive" role="alert">
-            <AlertDescription>{t("people.loadError")}</AlertDescription>
-            <Button variant="outline" className="mt-3" onClick={() => void refresh()}>
-              {t("people.retry")}
-            </Button>
-          </Alert>
-        )}
-        {!loading && (!error || people.length > 0) && (
-          <div className="space-y-4">
-            <div className="grid gap-2 sm:grid-cols-[1fr_auto]">
-              <Input
-                dir="auto"
-                aria-label={t("people.search")}
-                placeholder={t("people.search")}
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-              />
-              <Select value={sort} onValueChange={(value) => setSort(value as typeof sort)}>
-                <SelectTrigger aria-label={t("people.sort")} className="w-auto">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="usage">{t("people.sortUsage")}</SelectItem>
-                  <SelectItem value="heard">{t("people.sortHeard")}</SelectItem>
-                </SelectContent>
-              </Select>
+        <div className="space-y-4">
+          {refreshing && !loading && (
+            <p role="status" className="text-xs text-secondary">
+              {t("people.loading")}
+            </p>
+          )}
+          {loading && (
+            <div role="status" className="space-y-2" aria-label={t("people.loading")}>
+              {[0, 1, 2].map((i) => (
+                <Skeleton key={i} className="h-32 rounded-lg" />
+              ))}
+              <p className="text-sm text-secondary">{t("people.loading")}</p>
             </div>
-            {people.length === 0 && (
-              <EmptyStateCard
-                icon={Users}
-                title={t("people.emptyTitle")}
-                description={t("people.emptyBody")}
-                headingLevel={2}
-              />
-            )}
-            {people.length > 0 && shown.length === 0 && (
-              <p className="py-8 text-center text-sm text-muted-foreground">
-                {t("people.noMatches")}
-              </p>
-            )}
-            <div className="divide-y divide-border overflow-hidden rounded-xl border border-border">
-              {shown.map((p) => (
-                <div
-                  key={p.id}
-                  data-person-row={p.id}
-                  tabIndex={-1}
-                  className="grid min-h-60 content-center gap-x-5 gap-y-3 px-4 py-4 outline-none focus:ring-2 focus:ring-inset focus:ring-ring sm:min-h-44 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center sm:px-5"
-                >
-                  {selected?.id === p.id ? (
-                    <div className="col-span-full min-w-0">
-                      <strong
-                        dir="auto"
-                        className="block truncate text-sm font-semibold text-foreground"
-                      >
-                        {p.displayName || p.email || t("people.noName")}
-                      </strong>
-                      <FocusScope
-                        trapped={false}
-                        loop={false}
-                        onMountAutoFocus={(event) => event.preventDefault()}
-                        onUnmountAutoFocus={(event) => event.preventDefault()}
-                      >
-                        <div
-                          className="mt-3"
-                          onKeyDown={(event) => {
-                            if (event.key === "Escape") {
-                              event.preventDefault();
-                              if (!working) closePreview();
-                            }
-                          }}
+          )}
+          {error && !loading && (
+            <Alert variant="destructive" role="alert">
+              <AlertDescription>{t("people.loadError")}</AlertDescription>
+              <Button variant="outline" className="mt-3" onClick={() => void refresh()}>
+                {t("people.retry")}
+              </Button>
+            </Alert>
+          )}
+          {!loading && (!error || people.length > 0) && (
+            <div className="space-y-4">
+              <div className="grid gap-2 sm:grid-cols-[1fr_auto]">
+                <Input
+                  dir="auto"
+                  aria-label={t("people.search")}
+                  placeholder={t("people.search")}
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                />
+                <Select value={sort} onValueChange={(value) => setSort(value as typeof sort)}>
+                  <SelectTrigger aria-label={t("people.sort")} className="w-auto">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="usage">{t("people.sortUsage")}</SelectItem>
+                    <SelectItem value="heard">{t("people.sortHeard")}</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+              {people.length === 0 && (
+                <EmptyStateCard
+                  icon={Users}
+                  title={t("people.emptyTitle")}
+                  description={t("people.emptyBody")}
+                  headingLevel={2}
+                />
+              )}
+              {people.length > 0 && shown.length === 0 && (
+                <p className="py-8 text-center text-sm text-secondary">{t("people.noMatches")}</p>
+              )}
+              <div className="divide-y divide-default overflow-hidden rounded-xl border border-default">
+                {shown.map((p) => (
+                  <div
+                    key={p.id}
+                    data-person-row={p.id}
+                    tabIndex={-1}
+                    className="grid min-h-60 content-center gap-x-5 gap-y-3 px-4 py-4 outline-none focus:ring-2 focus:ring-inset focus:ring-focus sm:min-h-44 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center sm:px-5"
+                  >
+                    {selected?.id === p.id ? (
+                      <div className="col-span-full min-w-0">
+                        <strong
+                          dir="auto"
+                          className="block truncate text-sm font-semibold text-primary"
                         >
-                          <Alert
-                            role="alertdialog"
-                            aria-labelledby={`person-action-title-${p.id}`}
-                            aria-describedby={`person-action-description-${p.id}`}
-                            variant={
-                              kind === "delete" || kind === "reset" ? "destructive" : "default"
-                            }
+                          {p.displayName || p.email || t("people.noName")}
+                        </strong>
+                        <FocusScope
+                          trapped={false}
+                          loop={false}
+                          onMountAutoFocus={(event) => event.preventDefault()}
+                          onUnmountAutoFocus={(event) => event.preventDefault()}
+                        >
+                          <div
+                            className="mt-3"
+                            onKeyDown={(event) => {
+                              if (event.key === "Escape") {
+                                event.preventDefault();
+                                if (!working) closePreview();
+                              }
+                            }}
                           >
-                            <AlertTitle id={`person-action-title-${p.id}`}>
-                              {t(`people.actions.${kind}`)} ·{" "}
-                              {p.displayName || p.email || t("people.noName")}
-                            </AlertTitle>
-                            <AlertDescription id={`person-action-description-${p.id}`}>
-                              {kind === "merge" && (
-                                <div className="mt-3 max-w-sm">
-                                  <Label id={`people-survivor-label-${p.id}`}>
-                                    {t("people.survivor")}
-                                  </Label>
-                                  <Select
-                                    disabled={working}
-                                    value={survivorId ? String(survivorId) : "__choose__"}
-                                    onValueChange={(value) =>
-                                      setSurvivorId(value === "__choose__" ? 0 : Number(value))
-                                    }
-                                  >
-                                    <SelectTrigger
-                                      ref={survivorTrigger}
-                                      aria-labelledby={`people-survivor-label-${p.id}`}
-                                      className="mt-1"
+                            <Alert
+                              role="alertdialog"
+                              aria-labelledby={`person-action-title-${p.id}`}
+                              aria-describedby={`person-action-description-${p.id}`}
+                              variant={
+                                kind === "delete" || kind === "reset" ? "destructive" : "default"
+                              }
+                            >
+                              <AlertTitle id={`person-action-title-${p.id}`}>
+                                {t(`people.actions.${kind}`)} ·{" "}
+                                {p.displayName || p.email || t("people.noName")}
+                              </AlertTitle>
+                              <AlertDescription id={`person-action-description-${p.id}`}>
+                                {kind === "merge" && (
+                                  <div className="mt-3 max-w-sm">
+                                    <Label id={`people-survivor-label-${p.id}`}>
+                                      {t("people.survivor")}
+                                    </Label>
+                                    <Select
+                                      disabled={working}
+                                      value={survivorId ? String(survivorId) : "__choose__"}
+                                      onValueChange={(value) =>
+                                        setSurvivorId(value === "__choose__" ? 0 : Number(value))
+                                      }
                                     >
-                                      <SelectValue />
-                                    </SelectTrigger>
-                                    <SelectContent>
-                                      <SelectItem value="__choose__">
-                                        {t("people.choosePerson")}
-                                      </SelectItem>
-                                      {people
-                                        .filter((person) => person.id !== p.id)
-                                        .map((person) => (
-                                          <SelectItem key={person.id} value={String(person.id)}>
-                                            {person.displayName}
-                                          </SelectItem>
-                                        ))}
-                                    </SelectContent>
-                                  </Select>
-                                </div>
-                              )}
-                              {previewLoading && (
-                                <p role="status" className="mt-3">
-                                  {t("people.loadingPreview")}
-                                </p>
-                              )}
-                              {preview?.success && (
-                                <p className="mt-3">
-                                  {kind === "delete" ? (
-                                    <>
-                                      {t("people.deletePreview", {
+                                      <SelectTrigger
+                                        ref={survivorTrigger}
+                                        aria-labelledby={`people-survivor-label-${p.id}`}
+                                        className="mt-1"
+                                      >
+                                        <SelectValue />
+                                      </SelectTrigger>
+                                      <SelectContent>
+                                        <SelectItem value="__choose__">
+                                          {t("people.choosePerson")}
+                                        </SelectItem>
+                                        {people
+                                          .filter((person) => person.id !== p.id)
+                                          .map((person) => (
+                                            <SelectItem key={person.id} value={String(person.id)}>
+                                              {person.displayName}
+                                            </SelectItem>
+                                          ))}
+                                      </SelectContent>
+                                    </Select>
+                                  </div>
+                                )}
+                                {previewLoading && (
+                                  <p role="status" className="mt-3">
+                                    {t("people.loadingPreview")}
+                                  </p>
+                                )}
+                                {preview?.success && (
+                                  <p className="mt-3">
+                                    {kind === "delete" ? (
+                                      <>
+                                        {t("people.deletePreview", {
+                                          notes: preview.noteCount,
+                                          segments: preview.segmentCount,
+                                          history: preview.historyCount,
+                                        })}
+                                        {p.meetingCount > 0 &&
+                                          p.segmentCount === 0 &&
+                                          !p.hasVoice && (
+                                            <> {t("people.attendeeDeleteReappears")}</>
+                                          )}
+                                      </>
+                                    ) : kind === "reset" ? (
+                                      t("people.resetPreview", {
+                                        samples: preview.voiceSamples,
                                         notes: preview.noteCount,
                                         segments: preview.segmentCount,
-                                        history: preview.historyCount,
-                                      })}
-                                      {p.meetingCount > 0 &&
-                                        p.segmentCount === 0 &&
-                                        !p.hasVoice && <> {t("people.attendeeDeleteReappears")}</>}
-                                    </>
-                                  ) : kind === "reset" ? (
-                                    t("people.resetPreview", {
-                                      samples: preview.voiceSamples,
-                                      notes: preview.noteCount,
-                                      segments: preview.segmentCount,
-                                    })
-                                  ) : (
-                                    t("people.previewCounts", {
-                                      notes: preview.noteCount,
-                                      segments: preview.segmentCount,
-                                      pinned: preview.pinnedCount,
-                                    })
-                                  )}{" "}
-                                  {["delete", "reset"].includes(kind) &&
-                                    t("people.noteVoiceEvidence", {
-                                      count: preview.noteEmbeddingCount || 0,
-                                    })}{" "}
-                                  {t(`people.scope.${kind}`)}
-                                </p>
-                              )}
-                              {preview && !preview.success && (
-                                <p role="alert" className="mt-3 text-destructive">
-                                  {actionErrorText(preview.error || "persistence_failed")}
-                                </p>
-                              )}
-                              {actionError && (
-                                <p role="alert" className="mt-3 text-destructive">
-                                  {actionErrorText(actionError)}
-                                </p>
-                              )}
-                              <div className="mt-4 flex flex-wrap gap-2">
-                                <Button
-                                  ref={actionCancel}
-                                  type="button"
-                                  size="sm"
-                                  variant="secondary"
-                                  disabled={working}
-                                  onClick={() => closePreview()}
-                                >
-                                  {t("people.cancel")}
-                                </Button>
-                                <Button
-                                  type="button"
-                                  size="sm"
-                                  variant={
-                                    kind === "delete" || kind === "reset"
-                                      ? "destructive"
-                                      : "default"
-                                  }
-                                  disabled={!preview?.success || working}
-                                  onClick={() => void execute()}
-                                >
-                                  {working ? t("people.working") : t(`people.actions.${kind}`)}
-                                </Button>
-                              </div>
-                              {working && (
-                                <p role="status" className="mt-2">
-                                  {t("people.waitForSave")}
-                                </p>
-                              )}
-                            </AlertDescription>
-                          </Alert>
-                        </div>
-                      </FocusScope>
-                    </div>
-                  ) : enrollingId === p.id ? (
-                    <div className="col-span-full min-w-0">
-                      <strong
-                        dir="auto"
-                        className="block truncate text-sm font-semibold text-foreground"
-                      >
-                        {p.displayName || p.email || t("people.noName")}
-                      </strong>
-                      <FocusScope
-                        trapped={false}
-                        loop={false}
-                        onMountAutoFocus={(event) => event.preventDefault()}
-                        onUnmountAutoFocus={(event) => event.preventDefault()}
-                      >
-                        <section
-                          tabIndex={-1}
-                          className="mt-3 rounded-xl border border-border bg-surface-2/40 p-5 outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                          role="dialog"
-                          aria-label={`${t("people.enrollVoice")} · ${p.displayName || p.email || t("people.noName")}`}
-                          onKeyDown={(event) => {
-                            if (event.key === "Escape") {
-                              event.preventDefault();
-                              if (!working) closeEnrollment();
-                            }
-                          }}
-                        >
-                          <div className="flex items-center justify-between gap-3">
-                            <SectionHeader
-                              title={`${t("people.enrollVoice")} · ${people.find((p) => p.id === enrollingId)?.displayName || ""}`}
-                            />
-                            <Button
-                              ref={enrollmentCancelRef}
-                              type="button"
-                              size="sm"
-                              variant="secondary"
-                              disabled={working}
-                              onClick={() => closeEnrollment()}
-                            >
-                              {t("people.cancel")}
-                            </Button>
-                          </div>
-                          <p className="mt-2 text-sm text-muted-foreground">
-                            {t("people.enrollmentIntro")}
-                          </p>
-                          <div className="mt-4 flex flex-wrap items-center gap-2">
-                            <Badge variant={p.voiceProgress.usable ? "success" : "outline"}>
-                              {t("people.enrollmentProgress", {
-                                spans: p.voiceProgress.cleanSpans,
-                                meetings: p.voiceProgress.meetings,
-                              })}
-                            </Badge>
-                            {p.voiceProgress.usable && (
-                              <Badge variant="success">{t("people.voiceUsable")}</Badge>
-                            )}
-                          </div>
-                          <Progress
-                            className="mt-2 max-w-sm"
-                            value={Math.min(100, (p.voiceProgress.cleanSpans / 3) * 100)}
-                            aria-label={t("people.enrollmentProgress", {
-                              spans: p.voiceProgress.cleanSpans,
-                              meetings: p.voiceProgress.meetings,
-                            })}
-                          />
-                          {enrollmentError && (
-                            <p role="alert" className="mt-3 text-sm text-destructive">
-                              {t(`people.enrollmentErrors.${enrollmentError}`, {
-                                defaultValue: t("people.actionError"),
-                              })}
-                            </p>
-                          )}
-                          {listened && (
-                            <p role="status" className="mt-2 text-sm text-muted-foreground">
-                              {t("people.listeningTimeLeft", {
-                                minutes: Math.floor(listeningSeconds / 60),
-                                seconds: String(listeningSeconds % 60).padStart(2, "0"),
-                              })}
-                            </p>
-                          )}
-                          {working && (
-                            <p role="status" className="mt-2 text-sm">
-                              {t("people.waitForSave")}
-                            </p>
-                          )}
-                          {enrollmentLoading && (
-                            <p role="status" className="mt-3 text-sm text-muted-foreground">
-                              {t("people.loading")}
-                            </p>
-                          )}
-                          {!!enrollmentReasons.analysing && !enrollmentLoading && (
-                            <p role="status" className="mt-3 text-sm text-muted-foreground">
-                              {t("people.enrollmentAnalysing", { ready: candidates.length, count: enrollmentReasons.analysing })}
-                            </p>
-                          )}
-                          {!enrollmentLoading && !enrollmentReasons.analysing && candidates.length === 0 && (
-                            <Alert className="mt-3">
-                              <AlertTitle>{t("people.noEnrollmentCandidates")}</AlertTitle>
-                              <AlertDescription>
-                                {Object.entries(enrollmentReasons).some(
-                                  ([, count]) => count > 0
-                                ) ? (
-                                  <ul className="mt-2 list-inside list-disc space-y-1">
-                                    {Object.entries(enrollmentReasons)
-                                      .filter(([, count]) => count > 0)
-                                      .map(([reason, count]) => (
-                                        <li key={reason}>
-                                          {t(`people.enrollmentReasons.${reason}`, { count, defaultValue: t("people.enrollmentReasons.analysis_unavailable", { count }) })}
-                                        </li>
-                                      ))}
-                                  </ul>
-                                ) : (
-                                  <p className="mt-2">{t("people.noLabelledEnrollmentRows")}</p>
+                                      })
+                                    ) : (
+                                      t("people.previewCounts", {
+                                        notes: preview.noteCount,
+                                        segments: preview.segmentCount,
+                                        pinned: preview.pinnedCount,
+                                      })
+                                    )}{" "}
+                                    {["delete", "reset"].includes(kind) &&
+                                      t("people.noteVoiceEvidence", {
+                                        count: preview.noteEmbeddingCount || 0,
+                                      })}{" "}
+                                    {t(`people.scope.${kind}`)}
+                                  </p>
+                                )}
+                                {preview && !preview.success && (
+                                  <p role="alert" className="mt-3 text-red-solid">
+                                    {actionErrorText(preview.error || "persistence_failed")}
+                                  </p>
+                                )}
+                                {actionError && (
+                                  <p role="alert" className="mt-3 text-red-solid">
+                                    {actionErrorText(actionError)}
+                                  </p>
+                                )}
+                                <div className="mt-4 flex flex-wrap gap-2">
+                                  <Button
+                                    ref={actionCancel}
+                                    type="button"
+                                    size="sm"
+                                    variant="secondary"
+                                    disabled={working}
+                                    onClick={() => closePreview()}
+                                  >
+                                    {t("people.cancel")}
+                                  </Button>
+                                  <Button
+                                    type="button"
+                                    size="sm"
+                                    variant={
+                                      kind === "delete" || kind === "reset"
+                                        ? "destructive"
+                                        : "default"
+                                    }
+                                    disabled={!preview?.success || working}
+                                    onClick={() => void execute()}
+                                  >
+                                    {working ? t("people.working") : t(`people.actions.${kind}`)}
+                                  </Button>
+                                </div>
+                                {working && (
+                                  <p role="status" className="mt-2">
+                                    {t("people.waitForSave")}
+                                  </p>
                                 )}
                               </AlertDescription>
                             </Alert>
-                          )}
-                          <div className="mt-3 divide-y divide-border rounded-lg border border-border">
-                            {candidates.map((candidate) => (
-                              <div
-                                key={candidate.id}
-                                className="flex flex-wrap items-center justify-between gap-3 p-3"
-                              >
-                                <div>
-                                  <p className="text-sm font-medium">{candidate.noteTitle}</p>
-                                  <p className="text-xs text-muted-foreground">
-                                    {date(candidate.meetingDate)} ·{" "}
-                                    {t("people.enrollmentDuration", {
-                                      seconds: new Intl.NumberFormat(locale, {
-                                        maximumFractionDigits: 1,
-                                      }).format(candidate.durationSeconds),
-                                    })}{" "}
-                                    {candidate.everCorrected && (
-                                      <> · {t("people.ownerCorrected")}</>
-                                    )}
-                                  </p>
-                                  <p className="mt-1 max-w-prose text-xs text-muted-foreground">
-                                    {t("people.exemplarRetention")}
-                                  </p>
-                                </div>
-                                <div className="flex gap-2">
-                                  <Button
-                                    type="button"
-                                    size="sm"
-                                    variant="secondary"
-                                    disabled={listeningId !== null || working}
-                                    onClick={() => void playCandidate(candidate)}
-                                  >
-                                    {listeningId === candidate.id
-                                      ? t("people.playing")
-                                      : t("people.listen")}
-                                  </Button>
-                                  <Button
-                                    type="button"
-                                    size="sm"
-                                    disabled={
-                                      working ||
-                                      listened?.id !== candidate.id ||
-                                      listeningSeconds === 0
-                                    }
-                                    onClick={() => void decideCandidate(candidate, "approve")}
-                                  >
-                                    {t("people.approveSample")}
-                                  </Button>
-                                  <Button
-                                    type="button"
-                                    size="sm"
-                                    variant="secondary"
-                                    disabled={
-                                      working ||
-                                      listened?.id !== candidate.id ||
-                                      listeningSeconds === 0
-                                    }
-                                    onClick={() => void decideCandidate(candidate, "reject")}
-                                  >
-                                    {t("people.rejectSample")}
-                                  </Button>
-                                </div>
-                              </div>
-                            ))}
                           </div>
-                          {enrollmentSamples.length > 0 && (
-                            <div className="mt-4">
-                              <SectionHeader title={t("people.approvedSamples")} />
-                              <div className="divide-y divide-border rounded-lg border border-border">
-                                {enrollmentSamples.map((sample) => (
-                                  <div
-                                    key={sample.id}
-                                    className={`flex flex-wrap items-center justify-between gap-3 p-3 ${sample.odd ? "bg-warning/10" : ""}`}
-                                  >
-                                    <span className="text-sm">
-                                      {sample.noteTitle} · {date(sample.meetingDate)}
-                                      {sample.odd && <> · {t("people.oddSample")}</>}
-                                      {exemplarUnavailableReason(sample) && (
-                                        <span className="block mt-1 text-muted-foreground">
-                                          {audioUnavailableText(exemplarUnavailableReason(sample))}
-                                        </span>
+                        </FocusScope>
+                      </div>
+                    ) : enrollingId === p.id ? (
+                      <div className="col-span-full min-w-0">
+                        <strong
+                          dir="auto"
+                          className="block truncate text-sm font-semibold text-primary"
+                        >
+                          {p.displayName || p.email || t("people.noName")}
+                        </strong>
+                        <FocusScope
+                          trapped={false}
+                          loop={false}
+                          onMountAutoFocus={(event) => event.preventDefault()}
+                          onUnmountAutoFocus={(event) => event.preventDefault()}
+                        >
+                          <section
+                            tabIndex={-1}
+                            className="mt-3 rounded-xl border border-default bg-surface-primary/40 p-5 outline-none focus-visible:ring-2 focus-visible:ring-focus"
+                            role="dialog"
+                            aria-label={`${t("people.enrollVoice")} · ${p.displayName || p.email || t("people.noName")}`}
+                            onKeyDown={(event) => {
+                              if (event.key === "Escape") {
+                                event.preventDefault();
+                                if (!working) closeEnrollment();
+                              }
+                            }}
+                          >
+                            <div className="flex items-center justify-between gap-3">
+                              <SectionHeader
+                                title={`${t("people.enrollVoice")} · ${people.find((p) => p.id === enrollingId)?.displayName || ""}`}
+                              />
+                              <Button
+                                ref={enrollmentCancelRef}
+                                type="button"
+                                size="sm"
+                                variant="secondary"
+                                disabled={working}
+                                onClick={() => closeEnrollment()}
+                              >
+                                {t("people.cancel")}
+                              </Button>
+                            </div>
+                            <p className="mt-2 text-sm text-secondary">
+                              {t("people.enrollmentIntro")}
+                            </p>
+                            <div className="mt-4 flex flex-wrap items-center gap-2">
+                              <Badge variant={p.voiceProgress.usable ? "success" : "outline"}>
+                                {t("people.enrollmentProgress", {
+                                  spans: p.voiceProgress.cleanSpans,
+                                  meetings: p.voiceProgress.meetings,
+                                })}
+                              </Badge>
+                              {p.voiceProgress.usable && (
+                                <Badge variant="success">{t("people.voiceUsable")}</Badge>
+                              )}
+                            </div>
+                            <Progress
+                              className="mt-2 max-w-sm"
+                              value={Math.min(100, (p.voiceProgress.cleanSpans / 3) * 100)}
+                              aria-label={t("people.enrollmentProgress", {
+                                spans: p.voiceProgress.cleanSpans,
+                                meetings: p.voiceProgress.meetings,
+                              })}
+                            />
+                            {enrollmentError && (
+                              <p role="alert" className="mt-3 text-sm text-red-solid">
+                                {t(`people.enrollmentErrors.${enrollmentError}`, {
+                                  defaultValue: t("people.actionError"),
+                                })}
+                              </p>
+                            )}
+                            {listened && (
+                              <p role="status" className="mt-2 text-sm text-secondary">
+                                {t("people.listeningTimeLeft", {
+                                  minutes: Math.floor(listeningSeconds / 60),
+                                  seconds: String(listeningSeconds % 60).padStart(2, "0"),
+                                })}
+                              </p>
+                            )}
+                            {working && (
+                              <p role="status" className="mt-2 text-sm">
+                                {t("people.waitForSave")}
+                              </p>
+                            )}
+                            {enrollmentLoading && (
+                              <p role="status" className="mt-3 text-sm text-secondary">
+                                {t("people.loading")}
+                              </p>
+                            )}
+                            {!!enrollmentReasons.analysing && !enrollmentLoading && (
+                              <p role="status" className="mt-3 text-sm text-secondary">
+                                {t("people.enrollmentAnalysing", {
+                                  ready: candidates.length,
+                                  count: enrollmentReasons.analysing,
+                                })}
+                              </p>
+                            )}
+                            {!enrollmentLoading &&
+                              !enrollmentReasons.analysing &&
+                              candidates.length === 0 && (
+                                <Alert className="mt-3">
+                                  <AlertTitle>{t("people.noEnrollmentCandidates")}</AlertTitle>
+                                  <AlertDescription>
+                                    {Object.entries(enrollmentReasons).some(
+                                      ([, count]) => count > 0
+                                    ) ? (
+                                      <ul className="mt-2 list-inside list-disc space-y-1">
+                                        {Object.entries(enrollmentReasons)
+                                          .filter(([, count]) => count > 0)
+                                          .map(([reason, count]) => (
+                                            <li key={reason}>
+                                              {t(`people.enrollmentReasons.${reason}`, {
+                                                count,
+                                                defaultValue: t(
+                                                  "people.enrollmentReasons.analysis_unavailable",
+                                                  { count }
+                                                ),
+                                              })}
+                                            </li>
+                                          ))}
+                                      </ul>
+                                    ) : (
+                                      <p className="mt-2">{t("people.noLabelledEnrollmentRows")}</p>
+                                    )}
+                                  </AlertDescription>
+                                </Alert>
+                              )}
+                            <div className="mt-3 divide-y divide-default rounded-lg border border-default">
+                              {candidates.map((candidate) => (
+                                <div
+                                  key={candidate.id}
+                                  className="flex flex-wrap items-center justify-between gap-3 p-3"
+                                >
+                                  <div>
+                                    <p className="text-sm font-medium">{candidate.noteTitle}</p>
+                                    <p className="text-xs text-secondary">
+                                      {date(candidate.meetingDate)} ·{" "}
+                                      {t("people.enrollmentDuration", {
+                                        seconds: new Intl.NumberFormat(locale, {
+                                          maximumFractionDigits: 1,
+                                        }).format(candidate.durationSeconds),
+                                      })}{" "}
+                                      {candidate.everCorrected && (
+                                        <> · {t("people.ownerCorrected")}</>
                                       )}
-                                    </span>
-                                    <div className="flex gap-2">
-                                      {sample.odd && (
+                                    </p>
+                                    <p className="mt-1 max-w-prose text-xs text-secondary">
+                                      {t("people.exemplarRetention")}
+                                    </p>
+                                  </div>
+                                  <div className="flex gap-2">
+                                    <Button
+                                      type="button"
+                                      size="sm"
+                                      variant="secondary"
+                                      disabled={listeningId !== null || working}
+                                      onClick={() => void playCandidate(candidate)}
+                                    >
+                                      {listeningId === candidate.id
+                                        ? t("people.playing")
+                                        : t("people.listen")}
+                                    </Button>
+                                    <Button
+                                      type="button"
+                                      size="sm"
+                                      disabled={
+                                        working ||
+                                        listened?.id !== candidate.id ||
+                                        listeningSeconds === 0
+                                      }
+                                      onClick={() => void decideCandidate(candidate, "approve")}
+                                    >
+                                      {t("people.approveSample")}
+                                    </Button>
+                                    <Button
+                                      type="button"
+                                      size="sm"
+                                      variant="secondary"
+                                      disabled={
+                                        working ||
+                                        listened?.id !== candidate.id ||
+                                        listeningSeconds === 0
+                                      }
+                                      onClick={() => void decideCandidate(candidate, "reject")}
+                                    >
+                                      {t("people.rejectSample")}
+                                    </Button>
+                                  </div>
+                                </div>
+                              ))}
+                            </div>
+                            {enrollmentSamples.length > 0 && (
+                              <div className="mt-4">
+                                <SectionHeader title={t("people.approvedSamples")} />
+                                <div className="divide-y divide-default rounded-lg border border-default">
+                                  {enrollmentSamples.map((sample) => (
+                                    <div
+                                      key={sample.id}
+                                      className={`flex flex-wrap items-center justify-between gap-3 p-3 ${sample.odd ? "bg-amber-solid/10" : ""}`}
+                                    >
+                                      <span className="text-sm">
+                                        {sample.noteTitle} · {date(sample.meetingDate)}
+                                        {sample.odd && <> · {t("people.oddSample")}</>}
+                                        {exemplarUnavailableReason(sample) && (
+                                          <span className="block mt-1 text-secondary">
+                                            {audioUnavailableText(
+                                              exemplarUnavailableReason(sample)
+                                            )}
+                                          </span>
+                                        )}
+                                      </span>
+                                      <div className="flex gap-2">
+                                        {sample.odd && (
+                                          <Button
+                                            type="button"
+                                            size="sm"
+                                            variant="secondary"
+                                            disabled={working || !onOpenNote}
+                                            onClick={() => {
+                                              savePeopleReturn();
+                                              window.sessionStorage.setItem(
+                                                "peopleReturnNoteTitle",
+                                                sample.noteTitle
+                                              );
+                                              window.sessionStorage.setItem(
+                                                "peopleEnrollmentReturn",
+                                                String(p.id)
+                                              );
+                                              onOpenNote?.(sample.noteId, sample.rowIds[0]);
+                                            }}
+                                          >
+                                            {t("people.splitSample")}
+                                          </Button>
+                                        )}
                                         <Button
                                           type="button"
                                           size="sm"
                                           variant="secondary"
-                                          disabled={working || !onOpenNote}
-                                          onClick={() => {
-                                            savePeopleReturn();
-                                            window.sessionStorage.setItem(
-                                              "peopleReturnNoteTitle",
-                                              sample.noteTitle
-                                            );
-                                            window.sessionStorage.setItem(
-                                              "peopleEnrollmentReturn",
-                                              String(p.id)
-                                            );
-                                            onOpenNote?.(sample.noteId, sample.rowIds[0]);
-                                          }}
+                                          disabled={working}
+                                          onClick={() => void removeEnrollmentSample(sample)}
                                         >
-                                          {t("people.splitSample")}
+                                          {t("people.removeSample")}
                                         </Button>
-                                      )}
-                                      <Button
-                                        type="button"
-                                        size="sm"
-                                        variant="secondary"
-                                        disabled={working}
-                                        onClick={() => void removeEnrollmentSample(sample)}
-                                      >
-                                        {t("people.removeSample")}
-                                      </Button>
+                                      </div>
                                     </div>
-                                  </div>
-                                ))}
+                                  ))}
+                                </div>
                               </div>
-                            </div>
-                          )}
-                        </section>
-                      </FocusScope>
-                    </div>
-                  ) : (
-                    <>
-                      <div className="min-w-0">
-                        {editingId === p.id ? (
-                          <FocusScope
-                            trapped={false}
-                            loop={false}
-                            onMountAutoFocus={(event) => event.preventDefault()}
-                            onUnmountAutoFocus={(event) => event.preventDefault()}
-                          >
-                            <form
-                              role="alertdialog"
-                              aria-labelledby={`person-rename-title-${p.id}`}
-                              className="flex min-w-0 flex-wrap items-center gap-2"
-                              onSubmit={(event) => {
-                                event.preventDefault();
-                                void saveRename(p);
-                              }}
-                              onKeyDown={(event) => {
-                                if (event.key === "Escape") {
-                                  event.preventDefault();
-                                  if (!renameWorking) closeRename();
-                                }
-                              }}
+                            )}
+                          </section>
+                        </FocusScope>
+                      </div>
+                    ) : (
+                      <>
+                        <div className="min-w-0">
+                          {editingId === p.id ? (
+                            <FocusScope
+                              trapped={false}
+                              loop={false}
+                              onMountAutoFocus={(event) => event.preventDefault()}
+                              onUnmountAutoFocus={(event) => event.preventDefault()}
                             >
-                              <span id={`person-rename-title-${p.id}`} className="sr-only">
-                                {t("people.actions.rename")} ·{" "}
-                                {p.displayName || p.email || t("people.noName")}
-                              </span>
-                              <Input
-                                ref={renameInput}
-                                dir="auto"
-                                disabled={renameWorking}
-                                aria-label={t("people.newName")}
-                                className="max-w-xs"
-                                maxLength={120}
-                                value={draftName}
-                                onChange={(event) => setDraftName(event.target.value)}
-                              />
-                              <Button
-                                type="submit"
-                                size="sm"
-                                disabled={!draftName.trim() || renameWorking}
+                              <form
+                                role="alertdialog"
+                                aria-labelledby={`person-rename-title-${p.id}`}
+                                className="flex min-w-0 flex-wrap items-center gap-2"
+                                onSubmit={(event) => {
+                                  event.preventDefault();
+                                  void saveRename(p);
+                                }}
+                                onKeyDown={(event) => {
+                                  if (event.key === "Escape") {
+                                    event.preventDefault();
+                                    if (!renameWorking) closeRename();
+                                  }
+                                }}
                               >
-                                {renameWorking ? t("people.working") : t("people.saveName")}
-                              </Button>
+                                <span id={`person-rename-title-${p.id}`} className="sr-only">
+                                  {t("people.actions.rename")} ·{" "}
+                                  {p.displayName || p.email || t("people.noName")}
+                                </span>
+                                <Input
+                                  ref={renameInput}
+                                  dir="auto"
+                                  disabled={renameWorking}
+                                  aria-label={t("people.newName")}
+                                  className="max-w-xs"
+                                  maxLength={120}
+                                  value={draftName}
+                                  onChange={(event) => setDraftName(event.target.value)}
+                                />
+                                <Button
+                                  type="submit"
+                                  size="sm"
+                                  disabled={!draftName.trim() || renameWorking}
+                                >
+                                  {renameWorking ? t("people.working") : t("people.saveName")}
+                                </Button>
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  variant="secondary"
+                                  disabled={renameWorking}
+                                  onClick={() => closeRename()}
+                                >
+                                  {t("people.cancel")}
+                                </Button>
+                                {renameWorking && (
+                                  <span role="status" className="text-xs text-secondary">
+                                    {t("people.waitForSave")}
+                                  </span>
+                                )}
+                              </form>
+                            </FocusScope>
+                          ) : (
+                            <div className="group/name flex min-w-0 items-center gap-1.5">
+                              <strong
+                                dir="auto"
+                                className="min-w-0 truncate text-sm font-semibold text-primary"
+                                title={p.displayName || p.email || undefined}
+                              >
+                                {p.displayName || p.email || t("people.noName")}
+                              </strong>
                               <Button
                                 type="button"
-                                size="sm"
-                                variant="secondary"
-                                disabled={renameWorking}
-                                onClick={() => closeRename()}
+                                size="icon"
+                                variant="ghost"
+                                data-rename-trigger={p.id}
+                                disabled={working || renameWorking}
+                                className="size-7 text-secondary opacity-60 group-hover/name:opacity-100 focus-visible:opacity-100"
+                                aria-label={`${t("people.actions.rename")} · ${p.displayName || p.email || t("people.noName")}`}
+                                onClick={() => {
+                                  setSelected(null);
+                                  if (enrollingId !== null) closeEnrollment(false);
+                                  setDraftName(p.displayName === p.email ? "" : p.displayName);
+                                  setRenameError("");
+                                  setEditingId(p.id);
+                                }}
                               >
-                                {t("people.cancel")}
+                                <Pencil className="size-3.5" aria-hidden="true" />
                               </Button>
-                              {renameWorking && (
-                                <span role="status" className="text-xs text-muted-foreground">
-                                  {t("people.waitForSave")}
-                                </span>
-                              )}
-                            </form>
-                          </FocusScope>
-                        ) : (
-                          <div className="group/name flex min-w-0 items-center gap-1.5">
-                            <strong
-                              dir="auto"
-                              className="min-w-0 truncate text-sm font-semibold text-foreground"
-                              title={p.displayName || p.email || undefined}
-                            >
-                              {p.displayName || p.email || t("people.noName")}
-                            </strong>
-                            <Button
-                              type="button"
-                              size="icon"
-                              variant="ghost"
-                              data-rename-trigger={p.id}
-                              disabled={working || renameWorking}
-                              className="size-7 text-muted-foreground opacity-60 group-hover/name:opacity-100 focus-visible:opacity-100"
-                              aria-label={`${t("people.actions.rename")} · ${p.displayName || p.email || t("people.noName")}`}
-                              onClick={() => {
-                                setSelected(null);
-                                if (enrollingId !== null) closeEnrollment(false);
-                                setDraftName(p.displayName === p.email ? "" : p.displayName);
-                                setRenameError("");
-                                setEditingId(p.id);
-                              }}
-                            >
-                              <Pencil className="size-3.5" aria-hidden="true" />
-                            </Button>
-                          </div>
-                        )}
-                        {p.email &&
-                          p.displayName &&
-                          p.email.trim().toLocaleLowerCase() !==
-                            p.displayName.trim().toLocaleLowerCase() && (
-                            <p
-                              dir="auto"
-                              className="mt-0.5 truncate text-xs text-muted-foreground"
-                              title={p.email}
-                            >
-                              {p.email}
+                            </div>
+                          )}
+                          {p.email &&
+                            p.displayName &&
+                            p.email.trim().toLocaleLowerCase() !==
+                              p.displayName.trim().toLocaleLowerCase() && (
+                              <p
+                                dir="auto"
+                                className="mt-0.5 truncate text-xs text-secondary"
+                                title={p.email}
+                              >
+                                {p.email}
+                              </p>
+                            )}
+                          {p.email &&
+                            (!p.displayName ||
+                              p.displayName.trim().toLocaleLowerCase() ===
+                                p.email.trim().toLocaleLowerCase()) && (
+                              <p className="mt-0.5 text-xs text-secondary">{t("people.noName")}</p>
+                            )}
+                          {renameError && editingId === p.id && (
+                            <p role="alert" className="mt-1 text-xs text-red-solid">
+                              {actionErrorText(renameError)}
                             </p>
                           )}
-                        {p.email &&
-                          (!p.displayName ||
-                            p.displayName.trim().toLocaleLowerCase() ===
-                              p.email.trim().toLocaleLowerCase()) && (
-                            <p className="mt-0.5 text-xs text-muted-foreground">
-                              {t("people.noName")}
-                            </p>
-                          )}
-                        {renameError && editingId === p.id && (
-                          <p role="alert" className="mt-1 text-xs text-destructive">
-                            {actionErrorText(renameError)}
+                          <p className="mt-2 text-xs tabular-nums text-secondary">
+                            {p.meetingCount
+                              ? t(
+                                  p.meetingCount === 1
+                                    ? "people.meetingSingular"
+                                    : "people.meetingCountCompact",
+                                  { count: p.meetingCount }
+                                )
+                              : t("people.noMeetingsYet")}
+                            {" · "}
+                            {t(
+                              p.noteCount === 1 ? "people.noteSingular" : "people.noteCountCompact",
+                              {
+                                count: p.noteCount,
+                              }
+                            )}
+                            {" · "}
+                            {t(
+                              p.segmentCount === 1
+                                ? "people.segmentSingular"
+                                : "people.segmentCountCompact",
+                              { count: p.segmentCount }
+                            )}
+                            {p.lastSeen && (
+                              <> · {t("people.lastSeen", { date: shortDate(p.lastSeen) })}</>
+                            )}
                           </p>
-                        )}
-                        <p className="mt-2 text-xs tabular-nums text-muted-foreground">
-                          {p.meetingCount
-                            ? t(
-                                p.meetingCount === 1
-                                  ? "people.meetingSingular"
-                                  : "people.meetingCountCompact",
-                                { count: p.meetingCount }
-                              )
-                            : t("people.noMeetingsYet")}
-                          {" · "}
-                          {t(
-                            p.noteCount === 1 ? "people.noteSingular" : "people.noteCountCompact",
-                            {
-                              count: p.noteCount,
-                            }
-                          )}
-                          {" · "}
-                          {t(
-                            p.segmentCount === 1
-                              ? "people.segmentSingular"
-                              : "people.segmentCountCompact",
-                            { count: p.segmentCount }
-                          )}
-                          {p.lastSeen && (
-                            <> · {t("people.lastSeen", { date: shortDate(p.lastSeen) })}</>
-                          )}
-                        </p>
-                        <div className="mt-4 flex flex-wrap items-center gap-1.5">
-                          <Badge
-                            variant={
-                              p.voiceProgress.usable
-                                ? "success"
+                          <div className="mt-4 flex flex-wrap items-center gap-1.5">
+                            <Badge
+                              variant={
+                                p.voiceProgress.usable
+                                  ? "success"
+                                  : p.hasVoice
+                                    ? "warning"
+                                    : "outline"
+                              }
+                              className="text-[11px]"
+                            >
+                              {p.voiceProgress.usable
+                                ? t("people.voiceGraduated", {
+                                    spans: p.voiceProgress.cleanSpans,
+                                    meetings: p.voiceProgress.meetings,
+                                  })
                                 : p.hasVoice
-                                  ? "warning"
-                                  : "outline"
-                            }
-                            className="text-[11px]"
-                          >
-                            {p.voiceProgress.usable
-                              ? t("people.voiceGraduated", {
-                                  spans: p.voiceProgress.cleanSpans,
-                                  meetings: p.voiceProgress.meetings,
-                                })
-                              : p.hasVoice
-                                ? t("people.voiceProvisional")
-                                : t("people.noVoice")}
-                          </Badge>
-                          {p.duplicates.map((d) => (
-                            <Badge key={d.id} variant="warning" className="text-[11px]">
-                              {t("people.duplicate", { name: d.name })}
+                                  ? t("people.voiceProvisional")
+                                  : t("people.noVoice")}
                             </Badge>
-                          ))}
-                          {p.hasVoice && p.needsReapproval && (
-                            <Badge variant="warning" className="text-[11px]">
-                              {t("meetingAudio.reapproval")}
-                            </Badge>
-                          )}
-                          {p.segmentCount > 0 && p.usedOnce && (
-                            <Badge variant="outline" className="text-[11px]">
-                              {t("people.usedOnce")}
-                            </Badge>
-                          )}
-                        </div>
-                        {p.legacyVoice ||
-                        p.voiceProgress.pendingRecovery ||
-                        p.voiceProgress.unrecoverable ||
-                        p.voiceProgress.recoveryFailed ||
-                        p.voiceProgress.legacyRecovered ? (
-                          <p role="status" className="mt-2 max-w-xl text-sm text-foreground">
-                            {!!p.voiceProgress.legacyRecovered && (
-                              <>
-                                {t("people.legacyRecovered", {
-                                  count: p.voiceProgress.legacyRecovered,
-                                })}{" "}
-                              </>
+                            {p.duplicates.map((d) => (
+                              <Badge key={d.id} variant="warning" className="text-[11px]">
+                                {t("people.duplicate", { name: d.name })}
+                              </Badge>
+                            ))}
+                            {p.hasVoice && p.needsReapproval && (
+                              <Badge variant="warning" className="text-[11px]">
+                                {t("meetingAudio.reapproval")}
+                              </Badge>
                             )}
-                            {!!p.voiceProgress.recoveryFailed && (
-                              <>{t("people.legacyRecoveryFailed")} </>
+                            {p.segmentCount > 0 && p.usedOnce && (
+                              <Badge variant="outline" className="text-[11px]">
+                                {t("people.usedOnce")}
+                              </Badge>
                             )}
-                            {t("people.legacyRecoveryDisclosure")}
-                          </p>
-                        ) : null}
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="link"
-                          className="mt-1 h-auto px-0 text-xs text-muted-foreground"
-                          aria-expanded={expandedId === p.id}
-                          aria-controls={`person-detail-${p.id}`}
-                          onClick={() => setExpandedId(expandedId === p.id ? null : p.id)}
-                        >
-                          {t(expandedId === p.id ? "people.hideDetails" : "people.showDetails")}
-                        </Button>
-                      </div>
-                      <div className="flex items-center justify-end gap-2 sm:self-center">
-                        {!p.voiceProgress.usable && (
+                          </div>
+                          {p.legacyVoice ||
+                          p.voiceProgress.pendingRecovery ||
+                          p.voiceProgress.unrecoverable ||
+                          p.voiceProgress.recoveryFailed ||
+                          p.voiceProgress.legacyRecovered ? (
+                            <p role="status" className="mt-2 max-w-xl text-sm text-primary">
+                              {!!p.voiceProgress.legacyRecovered && (
+                                <>
+                                  {t("people.legacyRecovered", {
+                                    count: p.voiceProgress.legacyRecovered,
+                                  })}{" "}
+                                </>
+                              )}
+                              {!!p.voiceProgress.recoveryFailed && (
+                                <>{t("people.legacyRecoveryFailed")} </>
+                              )}
+                              {t("people.legacyRecoveryDisclosure")}
+                            </p>
+                          ) : null}
                           <Button
                             type="button"
                             size="sm"
-                            variant="outline-flat"
-                            data-enroll-trigger={p.id}
-                            disabled={working || renameWorking}
-                            onClick={() => void openEnrollment(p.id)}
+                            variant="link"
+                            className="mt-1 h-auto px-0 text-xs text-secondary"
+                            aria-expanded={expandedId === p.id}
+                            aria-controls={`person-detail-${p.id}`}
+                            onClick={() => setExpandedId(expandedId === p.id ? null : p.id)}
                           >
-                            {p.hasVoice ? t("people.reviewSpans") : t("people.enrollVoice")}
+                            {t(expandedId === p.id ? "people.hideDetails" : "people.showDetails")}
                           </Button>
-                        )}
-                        <DropdownMenu>
-                          <DropdownMenuTrigger asChild>
+                        </div>
+                        <div className="flex items-center justify-end gap-2 sm:self-center">
+                          {!p.voiceProgress.usable && (
                             <Button
                               type="button"
-                              size="icon"
-                              variant="ghost"
-                              data-person-menu={p.id}
+                              size="sm"
+                              variant="outline-flat"
+                              data-enroll-trigger={p.id}
                               disabled={working || renameWorking}
-                              className="size-9 text-muted-foreground"
-                              aria-label={`${t("people.moreActions")} · ${p.displayName || p.email || t("people.noName")}`}
+                              onClick={() => void openEnrollment(p.id)}
                             >
-                              <MoreHorizontal className="size-5" aria-hidden="true" />
+                              {p.hasVoice ? t("people.reviewSpans") : t("people.enrollVoice")}
                             </Button>
-                          </DropdownMenuTrigger>
-                          <DropdownMenuContent align="end">
-                            {p.voiceProgress.usable && (
-                              <DropdownMenuItem onSelect={() => void openEnrollment(p.id, true)}>
-                                {t("people.enrollVoice")}
-                              </DropdownMenuItem>
-                            )}
-                            <DropdownMenuItem onSelect={() => start(p, "merge")}>
-                              {t("people.actions.merge")}
-                            </DropdownMenuItem>
-                            {p.hasVoice && (
-                              <DropdownMenuItem onSelect={() => start(p, "reset")}>
-                                {t("people.actions.reset")}
-                              </DropdownMenuItem>
-                            )}
-                            <DropdownMenuItem
-                              className="mt-1 border-t border-border pt-2 text-destructive focus:text-destructive"
-                              onSelect={() => start(p, "delete")}
-                            >
-                              {t("people.actions.delete")}
-                            </DropdownMenuItem>
-                          </DropdownMenuContent>
-                        </DropdownMenu>
-                      </div>
-                      {!!p.exemplars?.length && (
-                        <div className="col-span-full space-y-2 text-xs text-muted-foreground">
-                          <p>{t("people.exemplarRetention")}</p>
-                          {p.exemplars.map((sample) => (
-                            <div key={sample.id} className="flex flex-wrap items-center gap-2">
-                              <span>
-                                {t("people.exemplarCapture", {
-                                  seconds: new Intl.NumberFormat(locale, {
-                                    maximumFractionDigits: 1,
-                                  }).format(sample.durationSeconds),
-                                  date: date(sample.meetingDate || sample.createdAt),
-                                })}
-                              </span>
+                          )}
+                          <DropdownMenu>
+                            <DropdownMenuTrigger asChild>
                               <Button
                                 type="button"
-                                size="sm"
-                                variant="secondary"
-                                disabled={
-                                  listeningId !== null ||
-                                  working ||
-                                  !!exemplarUnavailableReason(sample)
-                                }
-                                onClick={() => void playExemplar(sample.id)}
+                                size="icon"
+                                variant="ghost"
+                                data-person-menu={p.id}
+                                disabled={working || renameWorking}
+                                className="size-9 text-secondary"
+                                aria-label={`${t("people.moreActions")} · ${p.displayName || p.email || t("people.noName")}`}
                               >
-                                {t("people.listen")}
+                                <MoreHorizontal className="size-5" aria-hidden="true" />
                               </Button>
-                              {exemplarUnavailableReason(sample) ? (
-                                <span role={exemplarError?.id === sample.id ? "alert" : undefined}>
-                                  {audioUnavailableText(exemplarUnavailableReason(sample))}
+                            </DropdownMenuTrigger>
+                            <DropdownMenuContent align="end">
+                              {p.voiceProgress.usable && (
+                                <DropdownMenuItem onSelect={() => void openEnrollment(p.id, true)}>
+                                  {t("people.enrollVoice")}
+                                </DropdownMenuItem>
+                              )}
+                              <DropdownMenuItem onSelect={() => start(p, "merge")}>
+                                {t("people.actions.merge")}
+                              </DropdownMenuItem>
+                              {p.hasVoice && (
+                                <DropdownMenuItem onSelect={() => start(p, "reset")}>
+                                  {t("people.actions.reset")}
+                                </DropdownMenuItem>
+                              )}
+                              <DropdownMenuItem
+                                className="mt-1 border-t border-default pt-2 text-red-solid focus:text-red-solid"
+                                onSelect={() => start(p, "delete")}
+                              >
+                                {t("people.actions.delete")}
+                              </DropdownMenuItem>
+                            </DropdownMenuContent>
+                          </DropdownMenu>
+                        </div>
+                        {!!p.exemplars?.length && (
+                          <div className="col-span-full space-y-2 text-xs text-secondary">
+                            <p>{t("people.exemplarRetention")}</p>
+                            {p.exemplars.map((sample) => (
+                              <div key={sample.id} className="flex flex-wrap items-center gap-2">
+                                <span>
+                                  {t("people.exemplarCapture", {
+                                    seconds: new Intl.NumberFormat(locale, {
+                                      maximumFractionDigits: 1,
+                                    }).format(sample.durationSeconds),
+                                    date: date(sample.meetingDate || sample.createdAt),
+                                  })}
                                 </span>
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  variant="secondary"
+                                  disabled={
+                                    listeningId !== null ||
+                                    working ||
+                                    !!exemplarUnavailableReason(sample)
+                                  }
+                                  onClick={() => void playExemplar(sample.id)}
+                                >
+                                  {t("people.listen")}
+                                </Button>
+                                {exemplarUnavailableReason(sample) ? (
+                                  <span
+                                    role={exemplarError?.id === sample.id ? "alert" : undefined}
+                                  >
+                                    {audioUnavailableText(exemplarUnavailableReason(sample))}
+                                  </span>
+                                ) : (
+                                  sample.countsTowardEnrollment !== undefined && (
+                                    <span>
+                                      {t(
+                                        sample.countsTowardEnrollment
+                                          ? "people.exemplarCounts"
+                                          : "people.exemplarNotCounted"
+                                      )}
+                                    </span>
+                                  )
+                                )}
+                                {exemplarPlayback?.id === sample.id && (
+                                  <audio
+                                    ref={exemplarPlayer}
+                                    controls
+                                    onLoadedMetadata={(event) => {
+                                      const player = event.currentTarget;
+                                      const saved = exemplarPlayerState.current;
+                                      if (saved?.id === exemplarPlayback.id) {
+                                        player.currentTime = saved.currentTime;
+                                        player.volume = saved.volume;
+                                        player.muted = saved.muted;
+                                        if (saved.paused) return;
+                                      }
+                                      void player.play().catch(() => {});
+                                    }}
+                                    className="max-w-full dark:[color-scheme:dark]"
+                                    src={exemplarPlayback.url}
+                                    aria-label={t("people.approvedSamples")}
+                                  />
+                                )}
+                                {exemplarError?.id === sample.id &&
+                                  !exemplarUnavailableReason(sample) && (
+                                    <span role="alert">
+                                      {t("people.enrollmentErrors.unavailable")}
+                                    </span>
+                                  )}
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                        {expandedId === p.id && (
+                          <div
+                            id={`person-detail-${p.id}`}
+                            className="col-span-full rounded-lg bg-surface-primary/50 p-3 text-xs text-secondary"
+                          >
+                            <p>
+                              {p.hasVoice ? (
+                                <>
+                                  {t("people.enrollmentProgress", {
+                                    spans: p.voiceProgress.cleanSpans,
+                                    meetings: p.voiceProgress.meetings,
+                                  })}{" "}
+                                  ·{" "}
+                                  {t(
+                                    p.voiceProgress.usable
+                                      ? "people.voiceUsable"
+                                      : "people.voiceProvisional"
+                                  )}
+                                </>
                               ) : (
-                                sample.countsTowardEnrollment !== undefined && (
-                                  <span>
-                                    {t(
-                                      sample.countsTowardEnrollment
-                                        ? "people.exemplarCounts"
-                                        : "people.exemplarNotCounted"
-                                    )}
-                                  </span>
-                                )
+                                t("people.noVoice")
                               )}
-                              {exemplarPlayback?.id === sample.id && (
-                                <audio
-                                  ref={exemplarPlayer}
-                                  controls
-                                  onLoadedMetadata={(event) => {
-                                    const player = event.currentTarget;
-                                    const saved = exemplarPlayerState.current;
-                                    if (saved?.id === exemplarPlayback.id) {
-                                      player.currentTime = saved.currentTime;
-                                      player.volume = saved.volume;
-                                      player.muted = saved.muted;
-                                      if (saved.paused) return;
-                                    }
-                                    void player.play().catch(() => {});
-                                  }}
-                                  className="max-w-full dark:[color-scheme:dark]"
-                                  src={exemplarPlayback.url}
-                                  aria-label={t("people.approvedSamples")}
-                                />
-                              )}
-                              {exemplarError?.id === sample.id &&
-                                !exemplarUnavailableReason(sample) && (
-                                  <span role="alert">
-                                    {t("people.enrollmentErrors.unavailable")}
-                                  </span>
-                                )}
-                            </div>
-                          ))}
-                        </div>
-                      )}
-                      {expandedId === p.id && (
-                        <div
-                          id={`person-detail-${p.id}`}
-                          className="col-span-full rounded-lg bg-surface-2/50 p-3 text-xs text-muted-foreground"
-                        >
-                          <p>
-                            {p.hasVoice ? (
-                              <>
-                                {t("people.enrollmentProgress", {
-                                  spans: p.voiceProgress.cleanSpans,
-                                  meetings: p.voiceProgress.meetings,
-                                })}{" "}
-                                ·{" "}
-                                {t(
-                                  p.voiceProgress.usable
-                                    ? "people.voiceUsable"
-                                    : "people.voiceProvisional"
-                                )}
-                              </>
-                            ) : (
-                              t("people.noVoice")
+                            </p>
+                            {p.legacyVoice && <p className="mt-1">{t("people.legacyVoice")}</p>}
+                            {p.voiceProgress.conflict && (
+                              <p role="alert" className="mt-1 text-primary">
+                                {t("people.voiceConflict")}
+                              </p>
                             )}
-                          </p>
-                          {p.legacyVoice && <p className="mt-1">{t("people.legacyVoice")}</p>}
-                          {p.voiceProgress.conflict && (
-                            <p role="alert" className="mt-1 text-foreground">
-                              {t("people.voiceConflict")}
-                            </p>
-                          )}
-                          {p.lastHeard && (
-                            <p className="mt-1">
-                              {t("people.lastHeard", { date: date(p.lastHeard) })}
-                            </p>
-                          )}
-                        </div>
-                      )}
-                    </>
-                  )}
-                </div>
-              ))}
+                            {p.lastHeard && (
+                              <p className="mt-1">
+                                {t("people.lastHeard", { date: date(p.lastHeard) })}
+                              </p>
+                            )}
+                          </div>
+                        )}
+                      </>
+                    )}
+                  </div>
+                ))}
+              </div>
             </div>
-          </div>
-        )}
-      </div>
+          )}
+        </div>
       )}
       {view === "history" && (
         <div className="space-y-4">
@@ -2049,18 +2069,18 @@ export default function PeoplePage({
           )}
           {!historyError && (
             <section
-              className="max-h-[min(70vh,680px)] overflow-y-auto rounded-xl border border-border p-4"
+              className="max-h-[min(70vh,680px)] overflow-y-auto rounded-xl border border-default p-4"
               aria-label={t("people.actionHistory")}
             >
-              <p className="mt-1 text-xs text-muted-foreground">{t("people.undoOrder")}</p>
+              <p className="mt-1 text-xs text-secondary">{t("people.undoOrder")}</p>
               {actionHistory.length === 0 && (
-                <p className="mt-2 text-xs text-muted-foreground">{t("people.noActions")}</p>
+                <p className="mt-2 text-xs text-secondary">{t("people.noActions")}</p>
               )}
               <ol className="mt-2 space-y-2">
                 {actionHistory.map((action, index) => (
                   <li
                     key={`${action.id}:${action.noteId}`}
-                    className={`flex items-center justify-between gap-3 text-xs ${index !== newestActionIndex ? "opacity-60" : "rounded-lg bg-surface-2/50 p-2"}`}
+                    className={`flex items-center justify-between gap-3 text-xs ${index !== newestActionIndex ? "opacity-60" : "rounded-lg bg-surface-primary/50 p-2"}`}
                   >
                     <span className="min-w-0 break-words">
                       {action.kind === "calibration"
@@ -2109,13 +2129,11 @@ export default function PeoplePage({
                       {action.noteInTrash ? ` · ${t("people.noteInTrash")}` : ""}
                     </span>
                     {action.unavailableReason ? (
-                      <span className="text-muted-foreground">
+                      <span className="text-secondary">
                         {actionErrorText(action.unavailableReason)}
                       </span>
                     ) : index !== newestActionIndex ? (
-                      <span className="text-muted-foreground">
-                        {t("people.errors.later_change")}
-                      </span>
+                      <span className="text-secondary">{t("people.errors.later_change")}</span>
                     ) : (
                       <Button
                         type="button"
@@ -2139,13 +2157,11 @@ export default function PeoplePage({
         <div className="space-y-6">
           <SectionHeader title={t("people.voiceSettings")} />
           <section
-            className="rounded-xl border border-border p-4"
+            className="rounded-xl border border-default p-4"
             aria-label={t("people.calibrationTitle")}
           >
             <SectionHeader title={t("people.calibrationTitle")} />
-            <p className="mt-1 text-xs text-muted-foreground">
-              {t("people.calibrationInstructions")}
-            </p>
+            <p className="mt-1 text-xs text-secondary">{t("people.calibrationInstructions")}</p>
             <div className="mt-3 grid gap-3 sm:grid-cols-2">
               <fieldset className="text-xs">
                 <legend>{t("people.calibrationScope")}</legend>
@@ -2155,7 +2171,7 @@ export default function PeoplePage({
                       <input
                         type="radio"
                         name="calibration-scope"
-                        className="accent-primary"
+                        className="accent-brand-solid"
                         checked={calibrationScope === option}
                         onChange={() => setCalibrationScope(option)}
                       />
@@ -2238,7 +2254,7 @@ export default function PeoplePage({
               )}
             </div>
             {calibrationJob && (
-              <p role="status" className="mt-2 text-xs text-muted-foreground">
+              <p role="status" className="mt-2 text-xs text-secondary">
                 {calibrationJob.progress.phase === "preparing" ? (
                   t("people.calibrationPreparing", { defaultValue: "Preparing reference evidence" })
                 ) : (
@@ -2246,10 +2262,11 @@ export default function PeoplePage({
                     {t("people.calibrationMeasuring", {
                       defaultValue: "Measuring {{count}} selected rows",
                       count: calibrationJob.progress.totalRows,
-                    })}: {calibrationJob.progress.processedRows}/
-                    {calibrationJob.progress.totalRows} {t("people.calibrationRows")};{" "}
-                    {calibrationJob.progress.reembeddedRows} {t("people.calibrationReembedded")};{" "}
-                    {calibrationJob.progress.bytesRead} {t("people.calibrationBytes")};{" "}
+                    })}
+                    : {calibrationJob.progress.processedRows}/{calibrationJob.progress.totalRows}{" "}
+                    {t("people.calibrationRows")}; {calibrationJob.progress.reembeddedRows}{" "}
+                    {t("people.calibrationReembedded")}; {calibrationJob.progress.bytesRead}{" "}
+                    {t("people.calibrationBytes")};{" "}
                     {Math.round(calibrationJob.progress.elapsedMs / 1000)}{" "}
                     {t("people.calibrationSeconds")}
                   </>
@@ -2259,7 +2276,7 @@ export default function PeoplePage({
             {calibration && (
               <div className="mt-4 grid gap-2 sm:grid-cols-2">
                 {calibrationFields.map((key) => (
-                  <div key={key} className="rounded-lg bg-muted/40 p-3 text-xs">
+                  <div key={key} className="rounded-lg bg-surface-secondary/40 p-3 text-xs">
                     <strong className="block">{t(`people.calibrationFields.${key}`)}</strong>
                     <span>
                       {calibration.values[key]} ·{" "}
@@ -2268,9 +2285,7 @@ export default function PeoplePage({
                         : t("people.uncalibrated")}
                     </span>
                     {key === "similarityFloor" && calibration.statuses?.[key] !== "calibrated" && (
-                      <p className="mt-1 text-muted-foreground">
-                        {t("people.calibrationFixedFloor")}
-                      </p>
+                      <p className="mt-1 text-secondary">{t("people.calibrationFixedFloor")}</p>
                     )}
                   </div>
                 ))}
@@ -2283,14 +2298,14 @@ export default function PeoplePage({
               />
             )}
             {calibrationError && (
-              <p role="alert" className="mt-2 text-xs text-destructive">
+              <p role="alert" className="mt-2 text-xs text-red-solid">
                 {calibrationError}
               </p>
             )}
           </section>
 
           <section
-            className="space-y-3 border-t border-border pt-6"
+            className="space-y-3 border-t border-default pt-6"
             aria-label={t("people.voiceData")}
           >
             <SectionHeader title={t("people.voiceData")} />
@@ -2305,7 +2320,7 @@ export default function PeoplePage({
                 {t("people.clearVoice")}
               </Button>
               {clearPreviewLoading && (
-                <p role="status" className="mt-2 text-xs text-muted-foreground">
+                <p role="status" className="mt-2 text-xs text-secondary">
                   {t("people.loadingPreview")}
                 </p>
               )}
@@ -2318,9 +2333,7 @@ export default function PeoplePage({
                       mappings: clearReport.mappingCount,
                     })}
                   </p>
-                  <p className="mt-1 text-muted-foreground">
-                    {t("people.errors.voice_data_cleared")}
-                  </p>
+                  <p className="mt-1 text-secondary">{t("people.errors.voice_data_cleared")}</p>
                   {historyLoading ||
                   historyError ||
                   actionHistory.length === 0 ||
@@ -2335,12 +2348,12 @@ export default function PeoplePage({
                       {t("people.restoreMappings")}
                     </Button>
                   ) : (
-                    <p className="mt-2 text-muted-foreground">{t("people.errors.later_change")}</p>
+                    <p className="mt-2 text-secondary">{t("people.errors.later_change")}</p>
                   )}
                 </div>
               )}
               {actionError && !selected && (
-                <p role="alert" className="mt-2 text-sm text-destructive">
+                <p role="alert" className="mt-2 text-sm text-red-solid">
                   {actionErrorText(actionError)}
                 </p>
               )}
@@ -2400,7 +2413,7 @@ export default function PeoplePage({
             autoComplete="off"
           />
           {working && (
-            <p role="status" className="text-sm text-muted-foreground">
+            <p role="status" className="text-sm text-secondary">
               {t("people.waitForSave")}
             </p>
           )}
@@ -2450,7 +2463,7 @@ export default function PeoplePage({
             className="max-h-[min(65vh,620px)] min-h-0 space-y-4 overflow-y-auto pe-1"
           >
             {reviewLoading && (
-              <p role="status" className="text-sm text-muted-foreground">
+              <p role="status" className="text-sm text-secondary">
                 {reviewProgress
                   ? t("people.reviewChecking", {
                       current: reviewProgress.current,
@@ -2460,7 +2473,7 @@ export default function PeoplePage({
               </p>
             )}
             {reviewError && (
-              <div role="alert" className="rounded-xl border border-destructive/30 p-4 text-sm">
+              <div role="alert" className="rounded-xl border border-red-solid/30 p-4 text-sm">
                 {t("people.loadError")}{" "}
                 <Button
                   type="button"
@@ -2532,14 +2545,14 @@ export default function PeoplePage({
                   />
                   {t("people.reviewEligibleOnly")}
                 </label>
-                <p className="text-muted-foreground">
+                <p className="text-secondary">
                   {t("people.reviewShowing", {
                     shown: shownReview.length,
                     total: matchingReview.length,
                   })}
                 </p>
                 {eligibleOnly && Object.keys(excludedReview).length > 0 && (
-                  <details className="text-muted-foreground">
+                  <details className="text-secondary">
                     <summary>{t("people.reviewExcluded")}</summary>
                     <ul className="ps-5">
                       {Object.entries(excludedReview).map(([key, count]) => (
@@ -2555,28 +2568,28 @@ export default function PeoplePage({
               </div>
             )}
             {!reviewLoading && !reviewError && shownReview.length === 0 && (
-              <p className="rounded-xl border border-border p-6 text-sm text-muted-foreground">
+              <p className="rounded-xl border border-default p-6 text-sm text-secondary">
                 {eligibleOnly && matchingReview.length > 0
                   ? t("people.noEnrollmentCandidates")
                   : t("people.reviewEmpty")}
               </p>
             )}
-            <div className="divide-y divide-border rounded-xl border border-border">
+            <div className="divide-y divide-default rounded-xl border border-default">
               {shownReview.slice(0, limit).map((r) => (
                 <div
                   key={`${r.noteId}:${r.rowId}`}
                   className="grid gap-2 p-4 sm:grid-cols-[1fr_auto] sm:items-center"
                 >
                   <div className="min-w-0">
-                    <p className="text-xs text-muted-foreground">
+                    <p className="text-xs text-secondary">
                       {r.noteTitle} · {reasonLabel(r)}
                     </p>
                     <p className="mt-1 line-clamp-2 text-sm">{r.text}</p>
-                    <p className="mt-1 text-xs text-muted-foreground">
+                    <p className="mt-1 text-xs text-secondary">
                       {r.speakerName || t("people.unknown")}
                     </p>
                     {r.speakerDecision?.candidateSetStatus === "not_recorded" && (
-                      <p className="mt-1 text-xs text-muted-foreground">
+                      <p className="mt-1 text-xs text-secondary">
                         <span>{t("notes.speaker.notAssessed")}</span> ·{" "}
                         <span>{t("people.candidateSetNotRecorded")}</span>
                       </p>

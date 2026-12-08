@@ -36,6 +36,7 @@ import {
   ShieldCheck,
   Users,
   AlertTriangle,
+  X,
 } from "../icons";
 import ShareNoteDialog, { type NoteExportOption } from "./ShareNoteDialog";
 import { reconcileLocalShareState } from "./shareNoteRules";
@@ -67,12 +68,14 @@ import { NoteBacklinks } from "../ui/editorBlocks/NoteBacklinks";
 import type { Editor } from "@tiptap/react";
 import { MeetingTranscriptChat, SelectionBar } from "./MeetingTranscriptChat";
 import {
+  dismissConnectionStartFailure,
   useMeetingRecordingStore,
   mergeCommittedSpeakerRows,
   restoreSpeakerIdentityCache,
   getActiveRecordingSessionId,
   persistLiveTranscript,
   setSpeakerCorrectionPending,
+  watchConnectionStartStatus,
   type TranscriptSegment,
 } from "../../stores/meetingRecordingStore";
 import {
@@ -96,6 +99,7 @@ import type { NoteActionProgress } from "../../stores/actionProcessingStore";
 import ActionProcessingOverlay from "./ActionProcessingOverlay";
 import NoteBottomBar from "./NoteBottomBar";
 import NoteRecordControl, { RecordingWave } from "./NoteRecordControl";
+import MicMuteButton from "./MicMuteButton";
 import ThemedEmptyIllustration from "../ui/ThemedEmptyIllustration";
 import transcriptsEmptyLight from "../../assets/empty-states/notes-transcripts-light.svg";
 import transcriptsEmptyDark from "../../assets/empty-states/notes-transcripts-dark.svg";
@@ -142,8 +146,8 @@ import { observeFloatingChatLayout } from "./floatingChatLayout";
 import {
   MEETING_RECORDING_REFUSAL_KEYS,
   NOTE_META_CHIP_CLASS,
-  defaultFolderDisplayName,
   folderMatchesQuery,
+  folderPathLabel,
   shouldOfferMeetingSummary,
 } from "./shared";
 
@@ -208,7 +212,7 @@ type LiveMeetingTranscriptChatProps = Omit<
   | "systemPartial"
   | "systemPartialSpeakerId"
   | "systemPartialSpeakerName"
-  | "isRecording"
+  | "micMuted"
 >;
 
 // Subscribes to live transcript state at this leaf so per-update re-renders
@@ -223,6 +227,7 @@ function LiveMeetingTranscriptChat({
   const systemPartial = useMeetingRecordingStore((s) => s.systemPartial);
   const systemPartialSpeakerId = useMeetingRecordingStore((s) => s.systemPartialSpeakerId);
   const systemPartialSpeakerName = useMeetingRecordingStore((s) => s.systemPartialSpeakerName);
+  const micMuted = useMeetingRecordingStore((s) => s.micMuted);
 
   const knownSpeakers = useMemo(
     () => buildKnownSpeakers(speakerProfiles ?? [], segments, speakerMappings ?? {}),
@@ -232,12 +237,12 @@ function LiveMeetingTranscriptChat({
   return (
     <MeetingTranscriptChat
       {...props}
-      isRecording
       segments={segments}
       micPartial={micPartial}
       systemPartial={systemPartial}
       systemPartialSpeakerId={systemPartialSpeakerId}
       systemPartialSpeakerName={systemPartialSpeakerName}
+      micMuted={micMuted}
       speakerMappings={speakerMappings}
       speakerProfiles={knownSpeakers}
     />
@@ -257,7 +262,8 @@ interface NoteEditorProps {
   onStartRecording: () => void;
   onStopRecording: () => void;
   onExportNote?: (format: "md" | "txt") => void;
-  onExportTranscript?: (format: "txt" | "srt" | "json" | "md") => void;
+  /** recorderLabel names the original recorder when someone else exports the note. */
+  onExportTranscript?: (format: "txt" | "srt" | "json" | "md", recorderLabel?: string) => void;
   enhancement?: Enhancement;
   /** Runs a template, or an action that edits the summary, on this note. */
   onRunNoteAction?: (action: ActionItem) => void;
@@ -271,6 +277,7 @@ interface NoteEditorProps {
   sessionDiarizationEnabled?: boolean;
   sessionExpectedCount?: number;
   userTouchedStepper?: boolean;
+  liveSpeakerDetectionActive?: boolean;
   onSetSessionDiarizationEnabled?: (enabled: boolean) => void;
   onSetSessionExpectedCount?: (count: number) => void;
   folderName?: string | null;
@@ -310,6 +317,7 @@ export default function NoteEditor({
   sessionDiarizationEnabled,
   sessionExpectedCount,
   userTouchedStepper,
+  liveSpeakerDetectionActive,
   onSetSessionDiarizationEnabled,
   onSetSessionExpectedCount,
   folderName,
@@ -339,9 +347,16 @@ export default function NoteEditor({
     };
   }, [note.id]);
   const locale = useUiLocale();
+  const connectionStartStatus = useMeetingRecordingStore((state) =>
+    state.recordingNoteId === note.id ? state.connectionStartStatus : null
+  );
   const handleStartRecording = (): void => {
+    dismissConnectionStartFailure();
     markNoteEdited(note.id);
     onStartRecording();
+  };
+  const handleRetryConnection = (): void => {
+    handleStartRecording();
   };
   const recordingRefusal = meetingRecordingRefusal(usePolicySnapshot());
   const recordingChoiceRefusal = useTranscriptionChoiceRefusal("meeting");
@@ -429,6 +444,12 @@ export default function NoteEditor({
   });
   const shareCapabilities = noteCapabilities(notePermission);
   const canEditNote = shareCapabilities.canEdit;
+  // While this note shows its connection banner, a failed start is told there, not in a toast.
+  const showsConnectionFailure = canEditNote && recordingAllowed;
+  useEffect(
+    () => (showsConnectionFailure ? watchConnectionStartStatus(note.id) : undefined),
+    [note.id, showsConnectionFailure]
+  );
   // Re-filing is owner-only on shared personal notes (a denied folder_id
   // PATCH would fork an unexpected Personal copy); team members keep
   // same-space folder moves.
@@ -598,7 +619,11 @@ export default function NoteEditor({
   const filteredFolders = useMemo(
     () =>
       folderSearch && folders
-        ? folders.filter((f) => folderMatchesQuery(f, t, folderSearch))
+        ? folders.filter(
+            (f) =>
+              folderMatchesQuery(f, t, folderSearch) ||
+              folderPathLabel(f, folders, t).toLowerCase().includes(folderSearch.toLowerCase())
+          )
         : (folders ?? []),
     [folders, folderSearch, t]
   );
@@ -645,8 +670,9 @@ export default function NoteEditor({
   const noteTemplate = resolveTemplate(templates, note.enhancement_template_id);
   const isActionRunning = actionProcessingState === "processing";
   const hasNoteMaterial = !!note.content.trim() || hasMeetingTranscript;
+  const isLiveTranscript = isRecording || isProcessing;
   const canRunTemplate =
-    !!onRunNoteAction && !!noteTemplate && canEditNote && !isRecording && hasNoteMaterial;
+    !!onRunNoteAction && !!noteTemplate && canEditNote && !isLiveTranscript && hasNoteMaterial;
   // The AI Summary tab names the template that wrote the summary, when it still exists.
   const summaryLabel =
     noteTemplate && noteTemplate.client_id === note.enhancement_template_id
@@ -665,7 +691,7 @@ export default function NoteEditor({
       hasTranscriptSegments: hasNoteMaterial,
       hasSummary: !!enhancement,
       canEdit: canEditNote,
-      isProcessingAction: actionProcessingState === "processing",
+      isProcessingAction: isProcessing || actionProcessingState === "processing",
     });
 
   const knownSpeakers = useMemo(
@@ -697,6 +723,12 @@ export default function NoteEditor({
         : name,
     [note.cloud_id, t, user?.name, user?.email]
   );
+  // Exports name the recorder only on a note known to be someone else's.
+  const knownRecorderId = recorderId ?? note.owner_user_id;
+  const exportRecorderLabel =
+    !recordedByUser && user?.id && knownRecorderId && knownRecorderId !== user.id
+      ? recorderLabel
+      : undefined;
 
   const mentionPeople = useMemo(
     () => collectKnownPeople(meetingIdentity, speakerMappings, displaySegments),
@@ -1070,6 +1102,12 @@ export default function NoteEditor({
       recorderName?: string,
       profileName = displayName
     ) => {
+      if (isProcessing && !isRecording && onLiveSpeakerLock) {
+        // Stop still owns persistence: synchronously lock the draining live
+        // rows so its final write carries the correction, without a stale edit.
+        onLiveSpeakerLock(speakerId, correctionDisplayName(displayName), recorderName);
+        return;
+      }
       const rows = isRecording ? useMeetingRecordingStore.getState().segments : displaySegments;
       const anchor = rows.find(
         (row) => row.speaker === speakerId && (!recorderName || row.recorderName === recorderName)
@@ -1102,7 +1140,14 @@ export default function NoteEditor({
         email,
       });
     },
-    [commitSpeakerCorrection, correctionDisplayName, displaySegments, isRecording]
+    [
+      commitSpeakerCorrection,
+      correctionDisplayName,
+      displaySegments,
+      isRecording,
+      isProcessing,
+      onLiveSpeakerLock,
+    ]
   );
 
   const handleConfirmSuggestion = useCallback(
@@ -1127,6 +1172,7 @@ export default function NoteEditor({
 
   const handleDismissSuggestion = useCallback(
     async (speakerId: string): Promise<void> => {
+      if (isLiveTranscript) return;
       markNoteEdited(note.id);
       const currentSegments = displaySegments.map((s) =>
         s.speaker === speakerId
@@ -1136,15 +1182,17 @@ export default function NoteEditor({
             })
           : s
       );
-      await persistDisplaySegments(currentSegments, !!diarizedSegments || !isRecording);
+      await persistDisplaySegments(currentSegments);
     },
-    [note.id, displaySegments, diarizedSegments, isRecording, persistDisplaySegments]
+    [note.id, displaySegments, isLiveTranscript, persistDisplaySegments]
   );
 
   const [selectedSegmentIds, setSelectedSegmentIds] = useState<Set<string>>(new Set());
   const [selectionNoteId, setSelectionNoteId] = useState(note.id);
   if (selectionNoteId !== note.id) {
     setSelectionNoteId(note.id);
+    setSelectedSegmentIds(new Set());
+  } else if (isLiveTranscript && selectedSegmentIds.size > 0) {
     setSelectedSegmentIds(new Set());
   }
 
@@ -1409,7 +1457,7 @@ export default function NoteEditor({
     [chatMode, closeChat, handleChatAction, note.id, onFlushPendingSaves, onRunNoteAction, t, toast]
   );
   const offersActions =
-    !isRecording &&
+    !isLiveTranscript &&
     canEditNote &&
     !(viewMode === "transcript" && !hasMeetingTranscript && !hasChatSegments);
   // A summary action waits for a run already writing the summary; a chat action
@@ -1536,7 +1584,7 @@ export default function NoteEditor({
       return (["txt", "srt", "md", "json"] as const).map((format) => ({
         id: format,
         label: t(TRANSCRIPT_EXPORT_LABEL_KEYS[format]),
-        onSelect: () => onExportTranscript(format),
+        onSelect: () => onExportTranscript(format, exportRecorderLabel),
       }));
     }
     if (!onExportNote) return [];
@@ -1545,7 +1593,7 @@ export default function NoteEditor({
       label: t(NOTE_EXPORT_LABEL_KEYS[format]),
       onSelect: () => onExportNote(format),
     }));
-  }, [viewMode, onExportTranscript, onExportNote, t]);
+  }, [viewMode, onExportTranscript, onExportNote, exportRecorderLabel, t]);
 
   return (
     <div className="flex h-full min-h-0">
@@ -1560,7 +1608,7 @@ export default function NoteEditor({
             onKeyDown={handleTitleKeyDown}
             onPaste={handleTitlePaste}
             data-placeholder={t("notes.editor.untitled")}
-            className="text-3xl font-medium leading-tight text-foreground bg-transparent outline-none tracking-[-0.01em] [overflow-wrap:anywhere] @max-[400px]/note-editor:text-[26px] empty:before:content-[attr(data-placeholder)] empty:before:text-foreground/45 empty:before:pointer-events-none"
+            className="text-3xl font-medium leading-tight text-primary bg-transparent outline-none tracking-[-0.01em] [overflow-wrap:anywhere] @max-[400px]/note-editor:text-[26px] empty:before:content-[attr(data-placeholder)] empty:before:text-primary/45 empty:before:pointer-events-none"
             role="textbox"
             aria-label={t("notes.editor.noteTitle")}
           />
@@ -1618,14 +1666,14 @@ export default function NoteEditor({
                       {space.emoji}
                     </span>
                   ) : (
-                    <Users size={14} className="shrink-0 text-foreground/60" />
+                    <Users size={14} className="shrink-0 text-primary/60" />
                   )}
                   <span dir="auto" className="truncate max-w-32">
                     {space.name}
                   </span>
                 </button>
                 {folders && onMoveToFolder && (canMoveToFolders || folderName) && (
-                  <span aria-hidden="true" className="text-xs text-foreground/45">
+                  <span aria-hidden="true" className="text-xs text-primary/45">
                     /
                   </span>
                 )}
@@ -1633,7 +1681,7 @@ export default function NoteEditor({
             )}
             {folders && onMoveToFolder && !canMoveToFolders && folderName && (
               <span className={cn(NOTE_META_CHIP_CLASS, "cursor-default")}>
-                <FolderOpen size={14} className="shrink-0 text-foreground/60" />
+                <FolderOpen size={14} className="shrink-0 text-primary/60" />
                 <span dir="auto" className="truncate">
                   {folderName}
                 </span>
@@ -1651,7 +1699,7 @@ export default function NoteEditor({
               >
                 <DropdownMenuTrigger asChild>
                   <button className={NOTE_META_CHIP_CLASS}>
-                    <FolderOpen size={14} className="shrink-0 text-foreground/60" />
+                    <FolderOpen size={14} className="shrink-0 text-primary/60" />
                     {folderName ? (
                       <span dir="auto" className="truncate">
                         {folderName}
@@ -1667,7 +1715,7 @@ export default function NoteEditor({
                       <div className="relative px-1.5 py-0.5">
                         <Search
                           size={9}
-                          className="absolute start-3.5 top-1/2 -translate-y-1/2 text-foreground/45 pointer-events-none"
+                          className="absolute start-3.5 top-1/2 -translate-y-1/2 text-primary/45 pointer-events-none"
                         />
                         <input
                           dir="auto"
@@ -1675,7 +1723,7 @@ export default function NoteEditor({
                           onChange={(e) => setFolderSearch(e.target.value)}
                           onKeyDown={(e) => e.stopPropagation()}
                           placeholder={t("notes.context.searchFolders")}
-                          className="input-inline w-full ps-4.5 pe-1 py-0.5 text-xs text-foreground placeholder:text-foreground/45 outline-none border-none appearance-none"
+                          className="input-inline w-full ps-4.5 pe-1 py-0.5 text-xs text-primary placeholder:text-primary/45 outline-none border-none appearance-none"
                         />
                       </div>
                       <DropdownMenuSeparator />
@@ -1691,16 +1739,16 @@ export default function NoteEditor({
                           onClick={() => onMoveToFolder(note.id, folder.id)}
                           className="text-xs gap-2 rounded-md px-2 py-1.5"
                         >
-                          <FolderOpen size={11} className="text-foreground/45 shrink-0" />
+                          <FolderOpen size={11} className="text-primary/45 shrink-0" />
                           <span dir="auto" className="truncate flex-1">
-                            {defaultFolderDisplayName(folder, t)}
+                            {folderPathLabel(folder, folders, t)}
                           </span>
-                          {isCurrent && <Check size={9} className="text-primary shrink-0" />}
+                          {isCurrent && <Check size={9} className="text-brand-solid shrink-0" />}
                         </DropdownMenuItem>
                       );
                     })}
                     {folderSearch && filteredFolders.length === 0 && (
-                      <p className="text-xs text-foreground/45 text-center py-1.5">
+                      <p className="text-xs text-primary/45 text-center py-1.5">
                         {t("notes.context.noResults")}
                       </p>
                     )}
@@ -1728,7 +1776,7 @@ export default function NoteEditor({
                               }
                             }}
                             placeholder={t("notes.folders.folderName")}
-                            className="input-inline w-full px-2 py-1.5 rounded-md bg-transparent text-xs text-foreground placeholder:text-foreground/45 outline-none border-none appearance-none"
+                            className="input-inline w-full px-2 py-1.5 rounded-md bg-transparent text-xs text-primary placeholder:text-primary/45 outline-none border-none appearance-none"
                           />
                         </div>
                       ) : (
@@ -1737,7 +1785,7 @@ export default function NoteEditor({
                             e.preventDefault();
                             setIsCreatingFolder(true);
                           }}
-                          className="text-xs gap-2 rounded-md px-2 py-1.5 text-foreground/45"
+                          className="text-xs gap-2 rounded-md px-2 py-1.5 text-primary/45"
                         >
                           <Plus size={10} />
                           {t("notes.context.newFolder")}
@@ -1755,13 +1803,13 @@ export default function NoteEditor({
                 aria-label={t("notes.spaces.teamsMembers.title", { space: space.name })}
                 className={NOTE_META_CHIP_CLASS}
               >
-                <Users size={14} className="shrink-0 text-foreground/60" />
+                <Users size={14} className="shrink-0 text-primary/60" />
                 {/* member_count tracks explicit rosters only — the audience always includes the viewer */}
                 {Math.max(1, space.member_count ?? 1)}
               </button>
             )}
             {isSaving && (
-              <span className="inline-flex items-center gap-1 text-xs text-foreground/45 tabular-nums">
+              <span className="inline-flex items-center gap-1 text-xs text-primary/45 tabular-nums">
                 <Loader2 size={10} className="animate-spin" />
                 {t("notes.editor.saving")}
               </span>
@@ -1774,10 +1822,10 @@ export default function NoteEditor({
             >
               <div
                 ref={segmentContainerRef}
-                className="relative flex shrink-0 items-center rounded-full bg-surface-3 p-0.5 dark:bg-surface-2"
+                className="relative flex shrink-0 items-center rounded-full bg-surface-tertiary p-0.5 dark:bg-surface-secondary"
               >
                 <div
-                  className="pointer-events-none absolute top-0.5 left-0 rounded-full bg-background shadow-sm transition-[width,height,transform,opacity] duration-200 ease-out dark:bg-surface-3"
+                  className="pointer-events-none absolute top-0.5 left-0 rounded-full bg-surface-primary shadow-sm transition-[width,height,transform,opacity] duration-200 ease-out dark:bg-surface-tertiary"
                   style={indicatorStyle}
                 />
                 <button
@@ -1787,8 +1835,8 @@ export default function NoteEditor({
                   className={cn(
                     SEGMENT_BUTTON_CLASS,
                     viewMode === "transcript"
-                      ? "text-foreground"
-                      : "text-foreground/60 hover:text-foreground/80"
+                      ? "text-primary"
+                      : "text-primary/60 hover:text-primary/80"
                   )}
                 >
                   {isRecording ? <RecordingWave /> : <MessageSquareText size={12} />}
@@ -1800,9 +1848,7 @@ export default function NoteEditor({
                   onClick={() => setSelectedViewMode("raw")}
                   className={cn(
                     SEGMENT_BUTTON_CLASS,
-                    viewMode === "raw"
-                      ? "text-foreground"
-                      : "text-foreground/60 hover:text-foreground/80"
+                    viewMode === "raw" ? "text-primary" : "text-primary/60 hover:text-primary/80"
                   )}
                 >
                   <AlignLeft size={12} />
@@ -1816,8 +1862,8 @@ export default function NoteEditor({
                     className={cn(
                       "relative z-1 flex items-center",
                       viewMode === "enhanced"
-                        ? "text-foreground"
-                        : "text-foreground/60 hover:text-foreground/80"
+                        ? "text-primary"
+                        : "text-primary/60 hover:text-primary/80"
                     )}
                   >
                     <button
@@ -1828,7 +1874,7 @@ export default function NoteEditor({
                       <span className="max-w-32 truncate">{summaryLabel}</span>
                       {enhancement.isStale && (
                         <span
-                          className="h-1 w-1 rounded-full bg-amber-400/60"
+                          className="h-1 w-1 rounded-full bg-amber-solid/60"
                           title={t("notes.editor.staleIndicator")}
                         />
                       )}
@@ -1860,7 +1906,7 @@ export default function NoteEditor({
                 <button
                   type="button"
                   onClick={() => void handleCloudLabels(false)}
-                  className="rounded-md border border-border/70 px-2.5 py-1.5 text-xs font-medium hover:bg-foreground/5"
+                  className="rounded-md border border-default/70 px-2.5 py-1.5 text-xs font-medium hover:bg-text-primary/5"
                 >
                   {t("notes.speaker.useCloudLabels")}
                 </button>
@@ -1869,7 +1915,7 @@ export default function NoteEditor({
                 <button
                   type="button"
                   onClick={() => void handleCloudLabels(true)}
-                  className="rounded-md border border-border/70 px-2.5 py-1.5 text-xs font-medium hover:bg-foreground/5"
+                  className="rounded-md border border-default/70 px-2.5 py-1.5 text-xs font-medium hover:bg-text-primary/5"
                 >
                   {t("notes.speaker.undoCloudLabels")}
                 </button>
@@ -1882,7 +1928,7 @@ export default function NoteEditor({
                     setSelectedViewMode("transcript");
                     setReviewOnly((current) => !current);
                   }}
-                  className="rounded-md border border-border/70 bg-surface-2/40 px-2.5 py-1.5 text-xs font-medium hover:bg-foreground/5 focus-visible:ring-1 focus-visible:ring-ring"
+                  className="rounded-md border border-default/70 bg-surface-primary/40 px-2.5 py-1.5 text-xs font-medium hover:bg-text-primary/5 focus-visible:ring-1 focus-visible:ring-focus"
                 >
                   {reviewOnly
                     ? t("notes.speaker.showAll")
@@ -1902,13 +1948,14 @@ export default function NoteEditor({
                   onStop={onStopRecording}
                 />
               )}
+              {canEditNote && isRecording && <MicMuteButton />}
               <div className={cn(SPLIT_BUTTON_GROUP_CLASS, "h-[30px] shrink-0")}>
                 <button
                   type="button"
                   onClick={() => openShare("open")}
                   className={cn(SPLIT_BUTTON_SEGMENT_CLASS, "gap-1.5 ps-2.5 pe-3")}
                 >
-                  <Lock size={13} className={isShared ? "text-primary" : "text-foreground/60"} />
+                  <Lock size={13} className={isShared ? "text-brand-solid" : "text-primary/60"} />
                   {t("noteEditor.share.button")}
                 </button>
                 <span aria-hidden="true" className={SPLIT_BUTTON_DIVIDER_CLASS} />
@@ -1918,7 +1965,7 @@ export default function NoteEditor({
                   aria-label={t("noteEditor.share.dialog.copyLink")}
                   className={cn(SPLIT_BUTTON_SEGMENT_CLASS, "w-[30px] justify-center")}
                 >
-                  <Link2 size={13} className="text-foreground/60" />
+                  <Link2 size={13} className="text-primary/60" />
                 </button>
               </div>
             </div>
@@ -1929,17 +1976,17 @@ export default function NoteEditor({
           <div
             className={cn(
               "h-8 mt-2 shrink-0",
-              "bg-amber-400/5 dark:bg-amber-400/[0.07]",
-              "border-y border-amber-400/15 dark:border-amber-400/20",
+              "bg-amber-surface",
+              "border-y border-amber",
               "animate-in slide-in-from-top-2 duration-300"
             )}
           >
             <div className={cn(PAGE_CONTENT_WIDTH_CLASS, "flex h-full items-center gap-2 px-5")}>
-              <span className="w-1 h-1 rounded-full bg-amber-400/60 shrink-0" />
-              <p className="text-[11px] text-foreground/50 flex-1 truncate">
+              <span className="w-1 h-1 rounded-full bg-amber-solid/60 shrink-0" />
+              <p className="text-[11px] text-primary/50 flex-1 truncate">
                 {t("notes.spaces.conflictBanner")}
                 {conflictEditorName && (
-                  <span className="text-foreground/45">
+                  <span className="text-primary/45">
                     {" "}
                     {t("notes.spaces.editedBy", {
                       name: conflictEditorName,
@@ -1950,13 +1997,13 @@ export default function NoteEditor({
               </p>
               <button
                 onClick={handleConflictRefresh}
-                className="text-[11px] font-medium text-foreground/50 hover:text-foreground/70 transition-colors shrink-0 px-1 -mx-1 rounded outline-none focus-visible:ring-1 focus-visible:ring-ring/30"
+                className="text-[11px] font-medium text-primary/50 hover:text-primary/70 transition-colors shrink-0 px-1 -mx-1 rounded outline-none focus-visible:ring-1 focus-visible:ring-focus/30"
               >
                 {t("notes.spaces.conflictRefresh")}
               </button>
               <button
                 onClick={handleConflictKeep}
-                className="text-[11px] font-medium text-foreground/45 hover:text-foreground/55 transition-colors shrink-0 px-1 -mx-1 rounded outline-none focus-visible:ring-1 focus-visible:ring-ring/30"
+                className="text-[11px] font-medium text-primary/45 hover:text-primary/55 transition-colors shrink-0 px-1 -mx-1 rounded outline-none focus-visible:ring-1 focus-visible:ring-focus/30"
               >
                 {t("notes.spaces.conflictKeep")}
               </button>
@@ -1965,17 +2012,17 @@ export default function NoteEditor({
         )}
 
         {speakerHistoryQuarantined && (
-          <p role="status" className="px-4 py-2 text-sm text-destructive">
+          <p role="status" className="px-4 py-2 text-sm text-red-solid">
             {t("notes.speaker.historyQuarantined")}
           </p>
         )}
         {speakerCorrectionError && (
-          <p role="alert" className="px-4 py-2 text-sm text-destructive">
+          <p role="alert" className="px-4 py-2 text-sm text-red-solid">
             {speakerCorrectionError}
           </p>
         )}
         {isRecording && speakerAnchorStatus && (
-          <p role="status" className="px-4 py-2 text-xs text-muted-foreground">
+          <p role="status" className="px-4 py-2 text-xs text-secondary">
             {speakerAnchorStatus.state === "active"
               ? t("notes.speaker.anchorActive")
               : t(
@@ -1984,31 +2031,76 @@ export default function NoteEditor({
           </p>
         )}
         {speakerSplitReport && (
-          <p role="status" className="px-4 py-2 text-sm text-muted-foreground">
+          <p role="status" className="px-4 py-2 text-sm text-secondary">
             {speakerSplitReport}
           </p>
         )}
         {/* Explain managed meeting and model restrictions beside their settings action. */}
+        {connectionStartStatus === "retrying" && (
+          <div className="h-8 mt-2 shrink-0 border-y border-default/50 bg-surface-secondary/40">
+            <div className={cn(PAGE_CONTENT_WIDTH_CLASS, "flex h-full items-center gap-2 px-5")}>
+              <Loader2
+                aria-hidden="true"
+                className="w-3 h-3 shrink-0 animate-spin text-primary/50"
+              />
+              <p
+                role="status"
+                title={t("notes.editor.retryingConnection")}
+                className="text-[11px] text-primary/60 flex-1 truncate"
+              >
+                {t("notes.editor.retryingConnection")}
+              </p>
+            </div>
+          </div>
+        )}
+
+        {/* Without permission to record, the policy banner below explains instead. */}
+        {connectionStartStatus === "failed" && showsConnectionFailure && (
+          <div className="h-8 mt-2 shrink-0 border-y border-amber-solid/20 bg-amber-solid/8 dark:bg-amber-solid/10">
+            <div className={cn(PAGE_CONTENT_WIDTH_CLASS, "flex h-full items-center gap-2 px-5")}>
+              <AlertTriangle aria-hidden="true" className="w-3 h-3 shrink-0 text-amber-solid" />
+              <p
+                role="alert"
+                title={t("notes.editor.connectionStartFailed")}
+                className="text-[11px] text-amber flex-1 truncate"
+              >
+                {t("notes.editor.connectionStartFailed")}
+              </p>
+              <button
+                type="button"
+                onClick={handleRetryConnection}
+                disabled={isProcessing}
+                className="shrink-0 rounded-sm text-[11px] font-medium text-amber hover:underline disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus/40"
+              >
+                {t("notes.editor.retryConnection")}
+              </button>
+              <button
+                type="button"
+                onClick={dismissConnectionStartFailure}
+                aria-label={t("common.dismiss")}
+                className="shrink-0 rounded-sm p-0.5 text-amber/70 hover:text-amber focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus/40"
+              >
+                <X aria-hidden="true" className="w-3 h-3" />
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* The org's meeting switch and a refused local model earn a banner; other restrictions just disable recording. */}
         {canEditNote &&
           !recordingAllowed &&
           (recordingRefusal === "disabled" || recordingChoiceRefusal) && (
-            <div className="h-8 mt-2 shrink-0 border-y border-warning/20 bg-warning/8 dark:bg-warning/10">
+            <div className="h-8 mt-2 shrink-0 border-y border-amber-solid/20 bg-amber-solid/8 dark:bg-amber-solid/10">
               <div className={cn(PAGE_CONTENT_WIDTH_CLASS, "flex h-full items-center gap-2 px-5")}>
-                <AlertTriangle
-                  aria-hidden="true"
-                  className="w-3 h-3 shrink-0 text-amber-600 dark:text-warning"
-                />
-                <p
-                  role="status"
-                  className="text-[11px] text-amber-700 dark:text-warning/90 flex-1 truncate"
-                >
+                <AlertTriangle aria-hidden="true" className="w-3 h-3 shrink-0 text-amber-solid" />
+                <p role="status" className="text-[11px] text-amber flex-1 truncate">
                   {t(recordingChoiceRefusal?.messageKey ?? MEETING_RECORDING_REFUSAL_KEYS.disabled)}
                 </p>
                 {recordingChoiceRefusal && (
                   <button
                     type="button"
                     onClick={() => openProviderSettings("noteRecording")}
-                    className="shrink-0 rounded-sm text-[11px] font-medium text-amber-700 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40 dark:text-warning/90"
+                    className="shrink-0 rounded-sm text-[11px] font-medium text-amber hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus/40"
                   >
                     {t("providerErrors.openSettings")}
                   </button>
@@ -2025,13 +2117,14 @@ export default function NoteEditor({
         />
         <div className="flex-1 relative min-h-0">
           <div ref={contentScrollRef} className="h-full overflow-y-auto">
-            {viewMode === "transcript" && (hasChatSegments || isRecording) ? (
-              isRecording ? (
+            {viewMode === "transcript" && (hasChatSegments || isLiveTranscript) ? (
+              isLiveTranscript ? (
                 <LiveMeetingTranscriptChat
                   noteId={note.id}
                   speakerActionLog={note.speaker_action_log}
                   readOnly={!canEditNote}
                   focusRowId={peopleFocusRowId}
+                  isRecording={isRecording}
                   recorderLabel={recorderLabel}
                   contentClassName={PAGE_CONTENT_WIDTH_CLASS}
                   speakerMappings={speakerMappings}
@@ -2102,13 +2195,13 @@ export default function NoteEditor({
                   width={590}
                   height={77}
                 />
-                <h2 className="mt-12 text-xl font-semibold text-foreground">
+                <h2 className="mt-12 text-xl font-semibold text-primary">
                   {t("notes.editor.transcriptEmptyTitle")}
                 </h2>
-                <p className="mt-2 max-w-xs text-base leading-6 text-muted-foreground">
+                <p className="mt-2 max-w-xs text-base leading-6 text-secondary">
                   {t("notes.editor.transcriptEmptyDescription")}
                 </p>
-                {canEditNote && recordingAllowed && (
+                {canEditNote && recordingAllowed && connectionStartStatus !== "failed" && (
                   <Button
                     className="mt-6 rounded-full px-5 font-medium"
                     onClick={handleStartRecording}
@@ -2147,7 +2240,7 @@ export default function NoteEditor({
           <div
             className="absolute bottom-0 left-0 right-0 h-20 pointer-events-none"
             style={{
-              background: "linear-gradient(to bottom, transparent, var(--color-background))",
+              background: "linear-gradient(to bottom, transparent, var(--color-surface-primary))",
             }}
           />
           {canEditNote && !isRecording && selectedSegmentIds.size > 0 && (
@@ -2166,7 +2259,7 @@ export default function NoteEditor({
             </div>
           )}
           <NoteBottomBar
-            isRecording={isRecording}
+            isRecording={isLiveTranscript}
             draftText={chatDraft}
             onDraftChange={setChatDraft}
             onAskSubmit={handleAskSubmit}
@@ -2204,7 +2297,7 @@ export default function NoteEditor({
             }
             footnote={
               viewMode === "transcript" &&
-              (hasChatSegments || isRecording) && (
+              (hasChatSegments || isLiveTranscript) && (
                 <>
                   <ShieldCheck size={10} className="shrink-0" />
                   <span>{t("notes.speaker.consentNotice")}</span>

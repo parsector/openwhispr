@@ -1,14 +1,12 @@
 const fs = require('fs');
 const path = require('path');
 const { addBackgroundUploadRecovery } = require('../app.plugin');
-const { adoptSceneLifecycle } = require('../../../plugins/scene-lifecycle/withSceneLifecycle');
 
 const appDelegate = `import Expo
 import React
 class AppDelegate: ExpoAppDelegate {
   var window: UIWindow?
   func launch() {
-    AppsFlyerAttribution.shared.handleLaunchOptions(nil)
 #if os(iOS) || os(tvOS)
     window = UIWindow(frame: UIScreen.main.bounds)
     factory.startReactNative(withModuleName: "main", in: window, launchOptions: nil)
@@ -29,7 +27,7 @@ class AppDelegate: ExpoAppDelegate {
 }
 `);
 
-    expect(result).toBe(`import BackgroundUploader
+    expect(result).toBe(`internal import BackgroundUploader
 import Expo
 class AppDelegate: ExpoAppDelegate {
 ${callback}
@@ -39,13 +37,26 @@ ${callback}
     expect(addBackgroundUploadRecovery(result)).toBe(result);
   });
 
-  it('works before or after the scene migration and when that migration is retired', () => {
-    const scene = '// MARK: - Scene life cycle (plugins/scene-lifecycle)\nclass SceneDelegate {}';
-    const sceneFirst = addBackgroundUploadRecovery(adoptSceneLifecycle(appDelegate, scene));
-    const recoveryFirst = adoptSceneLifecycle(addBackgroundUploadRecovery(appDelegate), scene);
+  it('finds the SDK 58 AppDelegate and preserves native scene startup', () => {
+    // Expo SDK 58's template: the class also conforms to ExpoReactNativeFactoryProvider.
+    const sdk58 = `internal import Expo
+class AppDelegate: ExpoAppDelegate, ExpoReactNativeFactoryProvider {
+  var window: UIWindow?
 
-    expect(sceneFirst).toBe(recoveryFirst);
-    expect(sceneFirst).toContain('AppsFlyerAttribution.shared.handleLaunchOptions(nil)');
+  public override func application(
+    _ application: UIApplication,
+    didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil
+  ) -> Bool {
+    return super.application(application, didFinishLaunchingWithOptions: launchOptions)
+  }
+}
+`;
+    const linksFirst = addBackgroundUploadRecovery(sdk58);
+    expect(addBackgroundUploadRecovery(linksFirst)).toBe(linksFirst);
+    expect(linksFirst).toContain(
+      'class AppDelegate: ExpoAppDelegate, ExpoReactNativeFactoryProvider {\n',
+    );
+    expect(linksFirst).toContain('// MARK: - Background upload recovery');
     expect(addBackgroundUploadRecovery(appDelegate)).toContain('factory.startReactNative(');
   });
 

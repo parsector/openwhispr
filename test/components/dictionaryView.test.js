@@ -15,14 +15,12 @@ const MOCKS = {
     export const useTranslation = () => ({ t, i18n: { language: "en", dir: () => "ltr" } });
     export const initReactI18next = { type: "3rdParty", init() {} };
   `,
-  "/hooks/useSettings": `
-    export function useSettings() { return globalThis.__settings; }
-  `,
   "/stores/settingsStore": `
     export const getSettings = () => globalThis.__settings;
     // Local dictation always gets the dictionary, so the OpenRouter notice stays hidden.
     export const selectPolicyEffectiveSettings = () => ({ useLocalWhisper: true });
-    export const useSettingsStore = (selector) => selector({});
+    // The page reads its words through store selectors.
+    export const useSettingsStore = (selector) => selector(globalThis.__settings ?? {});
     // Whose lists the page shows: a test moves them to another account by
     // bumping the revision, as main's account-scope broadcast does.
     export const getListsOwnerRevision = () => globalThis.__listsOwner.revision;
@@ -45,6 +43,7 @@ const MOCKS = {
   `,
   "/utils/agentName": `
     export const getAgentName = () => "Whispr";
+    export const useAgentName = () => ({ agentName: "Whispr" });
   `,
   "/stores/sharedDictionaryStore": `
     export function useSharedDictionaryStore(selector) { return selector(globalThis.__shared); }
@@ -2100,7 +2099,10 @@ test("billing pauses do not hide the remaining shared copy when a personal word 
       named("dictionary.shared.actions.deleteWord", "Qdrant")
     )
   );
-  assert.equal(globalThis.__toasts.at(-1).title, 'dictionary.shared.stillIn{"word":"Qdrant","list":"Engineering"}');
+  assert.equal(
+    globalThis.__toasts.at(-1).title,
+    'dictionary.shared.stillIn{"word":"Qdrant","list":"Engineering"}'
+  );
 });
 
 test("Hide for me on a row says so, and its Undo unhides the word", async (t) => {

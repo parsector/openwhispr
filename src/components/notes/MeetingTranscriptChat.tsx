@@ -1,7 +1,7 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { Check, Loader2, Sparkles, Users, X } from "../icons";
+import { Check, Loader2, MicOff, Sparkles, Users, X } from "../icons";
 import { useStickToBottom } from "../../hooks/useStickToBottom";
 import { Popover, PopoverTrigger, PopoverContent } from "../ui/popover";
 import { Toggle } from "../ui/toggle";
@@ -33,26 +33,26 @@ const BUBBLE_STYLES = {
   mic: {
     align: "justify-start",
     radius: "rounded-es-sm",
-    bg: "bg-primary/60 text-primary-foreground/80",
-    cursor: "bg-primary-foreground/60",
+    bg: "bg-brand-solid/60 text-on-solid/80",
+    cursor: "bg-text-on-solid/60",
   },
   system: {
     align: "justify-end",
     radius: "rounded-ee-sm",
-    bg: "bg-surface-2/70 border border-border/70 text-foreground/80",
-    cursor: "bg-foreground/40",
+    bg: "bg-surface-primary/70 border border-default/70 text-primary/80",
+    cursor: "bg-text-primary/40",
   },
 } as const;
 
 const SPEAKER_BORDER_COLORS = [
-  "border-s-info/50",
-  "border-s-success/50",
-  "border-s-accent/50",
-  "border-s-warning/50",
-  "border-s-primary/50",
-  "border-s-foreground/50",
-  "border-s-muted-foreground/50",
-  "border-s-destructive/50",
+  "border-s-brand-solid/50",
+  "border-s-green-solid/50",
+  "border-s-accent-solid/50",
+  "border-s-amber-solid/50",
+  "border-s-brand-solid/50",
+  "border-s-text-primary/50",
+  "border-s-text-secondary/50",
+  "border-s-red-solid/50",
 ];
 
 // One unlabelled line of transcript; measureElement corrects each row on mount.
@@ -113,11 +113,11 @@ function PartialBubble({
       <div className="max-w-[80%] flex flex-col">
         {speakerLabel && (
           <div className="mb-0.5 flex items-center gap-1 px-1">
-            <span dir="auto" className="text-[11px] font-medium text-muted-foreground/70">
+            <span dir="auto" className="text-[11px] font-medium text-secondary/70">
               {speakerLabel}
             </span>
             {speakerState === "provisional" && (
-              <span className="inline-flex items-center gap-0.5 text-[10px] font-medium text-muted-foreground/70">
+              <span className="inline-flex items-center gap-0.5 text-[10px] font-medium text-secondary/70">
                 <Sparkles size={9} />
                 {getSpeakerStateLabel("provisional", t)}
               </span>
@@ -196,16 +196,16 @@ function AddContactButton({
         <button
           className={cn(
             "inline-flex items-center mb-0.5 px-1.5 py-0.5 rounded-md text-[11px] outline-none cursor-pointer",
-            "border border-dashed border-border/70 dark:border-white/15",
-            "text-foreground/50 hover:text-foreground hover:border-border/90 dark:hover:border-white/30",
-            "transition-colors duration-150 focus-visible:ring-1 focus-visible:ring-ring"
+            "border border-dashed border-default/70",
+            "text-primary/50 hover:text-primary hover:border-default/90",
+            "transition-colors duration-150 focus-visible:ring-1 focus-visible:ring-focus"
           )}
         >
           {t("notes.speaker.addContact")}
         </button>
       </PopoverTrigger>
       <PopoverContent className="w-64 p-3">
-        <div dir="auto" className="text-xs font-medium text-foreground truncate mb-2">
+        <div dir="auto" className="text-xs font-medium text-primary truncate mb-2">
           {profile.display_name}
         </div>
         <input
@@ -222,9 +222,9 @@ function AddContactButton({
           }}
           placeholder={t("notes.speaker.emailPlaceholder")}
           className={cn(
-            "w-full px-2 py-1.5 rounded-md bg-transparent text-xs text-foreground",
-            "placeholder:text-foreground/45 outline-none",
-            "border border-border/70 focus:border-border/90 transition-colors"
+            "w-full px-2 py-1.5 rounded-md bg-transparent text-xs text-primary",
+            "placeholder:text-primary/45 outline-none",
+            "border border-default/70 focus:border-default/90 transition-colors"
           )}
           autoFocus
           type="email"
@@ -232,7 +232,7 @@ function AddContactButton({
         <div className="flex justify-end gap-1 mt-2">
           <button
             onClick={() => setOpen(false)}
-            className="px-2 py-1 rounded text-[11px] text-foreground/50 hover:text-foreground hover:bg-foreground/5 transition-colors cursor-pointer"
+            className="px-2 py-1 rounded text-[11px] text-primary/50 hover:text-primary hover:bg-text-primary/5 transition-colors cursor-pointer"
           >
             {t("notes.speaker.cancel")}
           </button>
@@ -241,8 +241,8 @@ function AddContactButton({
             disabled={!canSave}
             className={cn(
               "px-2 py-1 rounded text-[11px] font-medium transition-colors cursor-pointer",
-              "bg-primary text-primary-foreground hover:bg-primary/90",
-              "disabled:bg-primary/20 disabled:text-primary-foreground/40 disabled:pointer-events-none"
+              "bg-brand-solid text-on-solid hover:bg-brand-solid/90",
+              "disabled:bg-brand-solid/20 disabled:text-on-solid/40 disabled:pointer-events-none"
             )}
           >
             {t("notes.speaker.save")}
@@ -364,8 +364,8 @@ function SpeakerPicker({
 
   const rowClassName = (index: number) =>
     cn(
-      "flex items-center gap-2 w-full px-2 py-1.5 rounded-md text-xs text-foreground/70 hover:bg-foreground/5 transition-colors cursor-pointer",
-      activeIndex === index && "bg-foreground/10 text-foreground"
+      "flex items-center gap-2 w-full px-2 py-1.5 rounded-md text-xs text-primary/70 hover:bg-text-primary/5 transition-colors cursor-pointer",
+      activeIndex === index && "bg-text-primary/10 text-primary"
     );
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
@@ -395,7 +395,7 @@ function SpeakerPicker({
 
   return (
     <>
-      <div className="p-2 border-b border-border/70">
+      <div className="p-2 border-b border-default/70">
         <input
           dir="auto"
           value={search}
@@ -405,13 +405,13 @@ function SpeakerPicker({
           }}
           onKeyDown={handleKeyDown}
           placeholder={t("notes.speaker.nameOrEmailPlaceholder")}
-          className="w-full px-2 py-1.5 rounded-md bg-transparent text-xs text-foreground placeholder:text-foreground/45 outline-none border-none appearance-none"
+          className="w-full px-2 py-1.5 rounded-md bg-transparent text-xs text-primary placeholder:text-primary/45 outline-none border-none appearance-none"
           autoFocus
         />
       </div>
       <div ref={listRef} className="max-h-52 overflow-y-auto">
         {showSelf && (
-          <div className="p-1 border-b border-border/70">
+          <div className="p-1 border-b border-default/70">
             <button
               data-speaker-picker-index={0}
               onClick={selectionRows[0]}
@@ -424,8 +424,8 @@ function SpeakerPicker({
           </div>
         )}
         {filteredParticipants.length > 0 && (
-          <div className="p-1 border-b border-border/70">
-            <div className="px-2 py-1 text-[11px] font-medium text-muted-foreground">
+          <div className="p-1 border-b border-default/70">
+            <div className="px-2 py-1 text-[11px] font-medium text-secondary">
               {t("notes.speaker.meetingAttendees")}
             </div>
             {visibleParticipants.map((p, index) => (
@@ -439,7 +439,7 @@ function SpeakerPicker({
                   {p.displayName || p.email}
                 </span>
                 {p.displayName && (
-                  <span dir="ltr" className="text-foreground/45 truncate text-[11px]">
+                  <span dir="ltr" className="text-primary/45 truncate text-[11px]">
                     {p.email}
                   </span>
                 )}
@@ -448,8 +448,8 @@ function SpeakerPicker({
           </div>
         )}
         {filteredProfiles.length > 0 && (
-          <div className="p-1 border-b border-border/70">
-            <div className="px-2 py-1 text-[11px] font-medium text-muted-foreground">
+          <div className="p-1 border-b border-default/70">
+            <div className="px-2 py-1 text-[11px] font-medium text-secondary">
               {t("notes.speaker.knownSpeakers")}
             </div>
             {visibleProfiles.map((p, index) => (
@@ -463,7 +463,7 @@ function SpeakerPicker({
                   {p.display_name}
                 </span>
                 {p.email && (
-                  <span dir="ltr" className="text-foreground/45 truncate text-[11px]">
+                  <span dir="ltr" className="text-primary/45 truncate text-[11px]">
                     {p.email}
                   </span>
                 )}
@@ -478,20 +478,18 @@ function SpeakerPicker({
               onClick={submitCreate}
               className={rowClassName(createIndex)}
             >
-              <span className="text-foreground/50 shrink-0">
-                {t("notes.speaker.createNewPrefix")}
-              </span>
+              <span className="text-primary/50 shrink-0">{t("notes.speaker.createNewPrefix")}</span>
               {inputIsEmail ? (
                 <>
-                  <span dir="auto" className="text-foreground truncate">
+                  <span dir="auto" className="text-primary truncate">
                     {nameFromEmail(trimmed)}
                   </span>
-                  <span dir="ltr" className="text-foreground/45 truncate text-[11px]">
+                  <span dir="ltr" className="text-primary/45 truncate text-[11px]">
                     {trimmed.toLowerCase()}
                   </span>
                 </>
               ) : (
-                <span dir="auto" className="text-foreground truncate">
+                <span dir="auto" className="text-primary truncate">
                   {trimmed}
                 </span>
               )}
@@ -499,7 +497,7 @@ function SpeakerPicker({
           </div>
         )}
         {isEmpty && (
-          <div className="px-3 py-4 text-center text-[11px] text-foreground/45">
+          <div className="px-3 py-4 text-center text-[11px] text-primary/45">
             {t("notes.speaker.nameOrEmailPlaceholder")}
           </div>
         )}
@@ -619,10 +617,10 @@ function SpeakerLabel({
             disabled={!onMap && !onAssignScope}
             className={cn(
               "inline-flex items-center text-[11px] font-medium mb-0.5 px-1.5 py-0.5 rounded-md outline-none cursor-pointer",
-              "border border-border/70",
-              "hover:bg-foreground/5 hover:border-border/90",
-              "transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default",
-              "text-foreground",
+              "border border-default/70",
+              "hover:bg-text-primary/5 hover:border-default/90",
+              "transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-focus disabled:cursor-default",
+              "text-primary",
               isUnmapped && "border-dashed",
               speakerState === "provisional" && "italic"
             )}
@@ -632,7 +630,7 @@ function SpeakerLabel({
         </PopoverTrigger>
         <PopoverContent className="w-72 p-0">
           <div
-            className="flex gap-1 p-2 border-b border-border/70"
+            className="flex gap-1 p-2 border-b border-default/70"
             role="group"
             aria-label={t("notes.speaker.scope.label")}
           >
@@ -649,8 +647,8 @@ function SpeakerLabel({
                 aria-pressed={scope === choice}
                 onClick={() => setScope(choice)}
                 className={cn(
-                  "rounded px-2 py-1 text-[11px] hover:bg-foreground/10",
-                  scope === choice && "bg-foreground/10 font-medium"
+                  "rounded px-2 py-1 text-[11px] hover:bg-text-primary/10",
+                  scope === choice && "bg-text-primary/10 font-medium"
                 )}
               >
                 {t(`notes.speaker.scope.${choice}`)}
@@ -659,15 +657,15 @@ function SpeakerLabel({
           </div>
           {scope === "cluster" && (
             <div
-              className="px-3 pt-2 text-[11px] text-muted-foreground"
+              className="px-3 pt-2 text-[11px] text-secondary"
               data-affected-rows={clusterRowCount}
             >
               {t("notes.speaker.scope.changesRows", { n: clusterRowCount })}
             </div>
           )}
           {clusterRowCount > 1 && segment.speaker && onSplitCluster && (
-            <div className="border-b border-border/70 px-3 py-2">
-              <p className="mb-1 text-[11px] text-muted-foreground">
+            <div className="border-b border-default/70 px-3 py-2">
+              <p className="mb-1 text-[11px] text-secondary">
                 {t("notes.speaker.splitPreview", {
                   moved:
                     selectedClusterCount > 0 && selectedClusterCount < clusterRowCount
@@ -678,7 +676,7 @@ function SpeakerLabel({
               </p>
               <button
                 type="button"
-                className="rounded px-2 py-1 text-xs font-medium text-foreground hover:bg-foreground/10 focus-visible:ring-2 focus-visible:ring-ring"
+                className="rounded px-2 py-1 text-xs font-medium text-primary hover:bg-text-primary/10 focus-visible:ring-2 focus-visible:ring-focus"
                 onClick={() => {
                   onSplitCluster(segment.id);
                   setOpen(false);
@@ -706,11 +704,11 @@ function SpeakerLabel({
             self={self}
             t={t}
           />
-          <div className="border-t border-border/70 px-2 py-1.5 flex items-center gap-2">
+          <div className="border-t border-default/70 px-2 py-1.5 flex items-center gap-2">
             {onAssignScope && (
               <button
                 type="button"
-                className="rounded px-2 py-1 text-[11px] hover:bg-foreground/10 focus-visible:ring-2 focus-visible:ring-ring"
+                className="rounded px-2 py-1 text-[11px] hover:bg-text-primary/10 focus-visible:ring-2 focus-visible:ring-focus"
                 onClick={() => {
                   onAssignScope?.(scope, segment.id, null);
                   setOpen(false);
@@ -726,7 +724,7 @@ function SpeakerLabel({
                   <button
                     key={correction.id}
                     type="button"
-                    className="rounded px-2 py-1 text-[11px] hover:bg-foreground/10 focus-visible:ring-2 focus-visible:ring-ring"
+                    className="rounded px-2 py-1 text-[11px] hover:bg-text-primary/10 focus-visible:ring-2 focus-visible:ring-focus"
                     onClick={() => {
                       onUndoCorrection?.(correction.id);
                       setOpen(false);
@@ -740,7 +738,7 @@ function SpeakerLabel({
       </Popover>
       {hasSuggestion && (
         <span className="group inline-flex items-center gap-1 mb-0.5 px-1">
-          <span dir="auto" className="text-[11px] font-medium italic text-muted-foreground/70">
+          <span dir="auto" className="text-[11px] font-medium italic text-secondary/70">
             {isYouSpeakerName(segment.suggestedName!, t("notes.speaker.you"))
               ? recorderLabel
               : segment.suggestedName}
@@ -756,7 +754,7 @@ function SpeakerLabel({
                   segment.recorderName
                 )
               }
-              className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100 p-0.5 rounded transition-opacity cursor-pointer text-muted-foreground hover:text-success"
+              className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100 p-0.5 rounded transition-opacity cursor-pointer text-secondary hover:text-green-solid"
               aria-label={t("notes.speaker.confirmed")}
             >
               <Check size={12} />
@@ -766,7 +764,7 @@ function SpeakerLabel({
             <button
               type="button"
               onClick={() => onDismiss(speakerId)}
-              className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100 p-0.5 rounded transition-opacity cursor-pointer text-muted-foreground hover:text-destructive"
+              className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100 p-0.5 rounded transition-opacity cursor-pointer text-secondary hover:text-red-solid"
               aria-label={t("notes.speaker.cancel")}
             >
               <X size={12} />
@@ -797,8 +795,8 @@ function SelectCheckbox({
       className={cn(
         "w-4 h-4 rounded-full border flex items-center justify-center transition-all cursor-pointer",
         isSelected
-          ? "border-primary bg-primary text-primary-foreground opacity-100"
-          : "border-border/70 bg-background/80 opacity-0 group-hover:opacity-100 hover:border-foreground/50",
+          ? "border-brand-solid bg-brand-solid text-on-solid opacity-100"
+          : "border-default/70 bg-surface-primary/80 opacity-0 group-hover:opacity-100 hover:border-text-primary/50",
         className
       )}
     >
@@ -834,15 +832,15 @@ export function SelectionBar({
   );
   return (
     <div
-      className="flex items-center gap-3 rounded-md border border-border/70 bg-surface-2/95 backdrop-blur px-3 py-1.5 text-xs shadow-lg"
+      className="flex items-center gap-3 rounded-md border border-default/70 bg-surface-primary/95 backdrop-blur px-3 py-1.5 text-xs shadow-lg"
       style={{ animation: "agent-message-in 150ms ease-out both" }}
     >
-      <span className="text-foreground/70 tabular-nums">
+      <span className="text-primary/70 tabular-nums">
         {t("notes.speaker.selected", { n: selectedSegments.length })}
       </span>
       <Popover open={open} onOpenChange={setOpen}>
         <PopoverTrigger asChild>
-          <button className="inline-flex items-center gap-1 px-2 py-1 rounded text-foreground hover:bg-foreground/10 transition-colors cursor-pointer">
+          <button className="inline-flex items-center gap-1 px-2 py-1 rounded text-primary hover:bg-text-primary/10 transition-colors cursor-pointer">
             <Users size={12} />
             {t("notes.speaker.assignTo")}
           </button>
@@ -863,7 +861,7 @@ export function SelectionBar({
       </Popover>
       <button
         onClick={onClear}
-        className="px-2 py-1 rounded text-muted-foreground hover:bg-foreground/5 hover:text-foreground transition-colors cursor-pointer"
+        className="px-2 py-1 rounded text-secondary hover:bg-text-primary/5 hover:text-primary transition-colors cursor-pointer"
       >
         {t("notes.speaker.deselectAll")}
       </button>
@@ -1057,7 +1055,7 @@ const SegmentRow = memo(function SegmentRow({
         (!segment.speakerAssessmentAvailable &&
           !segment.speakerLocked &&
           !segment.speakerName)) && (
-        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 px-1 pb-0.5 text-[11px] text-muted-foreground">
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 px-1 pb-0.5 text-[11px] text-secondary">
           {segment.importedUnlabeled && !segment.speakerName && (
             <span>{t("notes.speaker.importedUnlabeled")}</span>
           )}
@@ -1097,7 +1095,7 @@ const SegmentRow = memo(function SegmentRow({
           {onUndoCorrection && rowAction?.undoAvailable && (
             <button
               type="button"
-              className="underline underline-offset-2 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+              className="underline underline-offset-2 hover:text-primary focus-visible:ring-2 focus-visible:ring-focus"
               onClick={() => onUndoCorrection(rowAction.id)}
             >
               {t("notes.speaker.restore")}
@@ -1121,21 +1119,21 @@ const SegmentRow = memo(function SegmentRow({
             "text-[13px] leading-relaxed",
             selfSide
               ? cn(
-                  "bg-primary/90 text-primary-foreground",
+                  "bg-brand-solid/90 text-on-solid",
                   sameSpeaker ? "rounded-lg rounded-ss-sm" : "rounded-lg rounded-es-sm"
                 )
               : cn(
-                  "bg-surface-2 border border-border/70 text-foreground",
+                  "bg-surface-primary border border-default/70 text-primary",
                   sameSpeaker ? "rounded-lg rounded-se-sm" : "rounded-lg rounded-ee-sm",
                   isSystemSpeaker && cn("border-s-2", SPEAKER_BORDER_COLORS[colorIdx])
                 ),
-            isSelected && "ring-2 ring-primary/60"
+            isSelected && "ring-2 ring-brand-solid/60"
           )}
         >
           <span dir="auto">{segment.text}</span>
         </div>
         {audioState && (
-          <div className="mt-1 px-1 text-[11px] text-muted-foreground">
+          <div className="mt-1 px-1 text-[11px] text-secondary">
             {audioUnavailableReason ? (
               <span>{t(`meetingAudio.${audioUnavailableReason}`)}</span>
             ) : (audioState === "complete" ||
@@ -1146,7 +1144,7 @@ const SegmentRow = memo(function SegmentRow({
               <button
                 type="button"
                 onClick={() => onPlayAudio(segment)}
-                className="rounded px-1 py-0.5 underline underline-offset-2 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                className="rounded px-1 py-0.5 underline underline-offset-2 hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
                 aria-label={
                   t(playing ? "meetingAudio.pause" : "meetingAudio.play") + ": " + segment.text
                 }
@@ -1184,11 +1182,11 @@ const SegmentRow = memo(function SegmentRow({
             type="button"
             title={row.text}
             onClick={onOpenSourceTodos}
-            className={`mt-1 flex max-w-full items-center gap-1.5 rounded-full border border-border/70 bg-muted/50 px-2 py-0.5 text-start text-[11px] hover:bg-muted ${groupFor(row) === "overdue" ? "text-destructive" : "text-muted-foreground"}`}
+            className={`mt-1 flex max-w-full items-center gap-1.5 rounded-full border border-default/70 bg-surface-secondary/50 px-2 py-0.5 text-start text-[11px] hover:bg-surface-secondary ${groupFor(row) === "overdue" ? "text-red-solid" : "text-secondary"}`}
           >
             <span
               aria-hidden="true"
-              className={`size-1.5 shrink-0 rounded-full ${groupFor(row) === "overdue" ? "bg-destructive" : "bg-primary"}`}
+              className={`size-1.5 shrink-0 rounded-full ${groupFor(row) === "overdue" ? "bg-red-solid" : "bg-brand-solid"}`}
             />
             <span className="min-w-0 truncate">{row.text}</span>
           </button>
@@ -1223,6 +1221,7 @@ interface MeetingTranscriptChatProps {
   sessionDiarizationEnabled?: boolean;
   sessionExpectedCount?: number | null;
   userTouchedStepper?: boolean;
+  liveSpeakerDetectionActive?: boolean;
   onSetSessionDiarizationEnabled?: (enabled: boolean) => void;
   onSetSessionExpectedCount?: (count: number) => void;
   onAssignSpeakerScope?: (
@@ -1255,6 +1254,8 @@ interface MeetingTranscriptChatProps {
   focusRowId?: string;
   /** Label for the recorder's own lines; "You" unless the note is someone else's. */
   recorderLabel?: string;
+  /** The live recording's microphone is muted; system audio is still transcribed. */
+  micMuted?: boolean;
 }
 
 export function MeetingTranscriptChat({
@@ -1275,6 +1276,7 @@ export function MeetingTranscriptChat({
   sessionDiarizationEnabled = true,
   sessionExpectedCount = null,
   userTouchedStepper = false,
+  liveSpeakerDetectionActive = false,
   onSetSessionDiarizationEnabled,
   onSetSessionExpectedCount,
   onMapSpeaker,
@@ -1289,6 +1291,7 @@ export function MeetingTranscriptChat({
   focusRowId,
   contentClassName,
   recorderLabel: recorderLabelProp,
+  micMuted = false,
 }: MeetingTranscriptChatProps) {
   const segments = useMemo(
     () => normalizeTranscriptSegments(projectSpeakerActions(providedSegments, speakerActionLog)),
@@ -1567,7 +1570,10 @@ export function MeetingTranscriptChat({
   );
 
   const clusterCounts = useMemo(() => {
-    const runs = new Map<TranscriptSegment["diarizationRunId"], Map<TranscriptSegment["speaker"], { total: number; selected: number }>>();
+    const runs = new Map<
+      TranscriptSegment["diarizationRunId"],
+      Map<TranscriptSegment["speaker"], { total: number; selected: number }>
+    >();
     for (const row of segments) {
       let clusters = runs.get(row.diarizationRunId);
       if (!clusters) runs.set(row.diarizationRunId, (clusters = new Map()));
@@ -1606,11 +1612,21 @@ export function MeetingTranscriptChat({
     return map;
   }, [speakerProfiles]);
 
+  const micMutedStatus = isRecording && micMuted && (
+    <span
+      role="status"
+      className="flex items-center gap-1 rounded-md bg-amber-surface px-1.5 py-0.5 text-xs text-amber"
+    >
+      <MicOff size={12} className="shrink-0 text-amber-solid" />
+      {t("notes.editor.micMuted")}
+    </span>
+  );
+
   if (!hasContent) {
     return (
       <div className="h-full flex flex-col">
         {audioStatus && audioStatus.state !== "unavailable" && (
-          <div className="px-4 py-2 text-xs text-muted-foreground" role="status">
+          <div className="px-4 py-2 text-xs text-secondary" role="status">
             {t(
               `meetingAudio.${
                 ["expired", "deleted", "evicted", "incomplete"].includes(audioStatus.state)
@@ -1632,7 +1648,7 @@ export function MeetingTranscriptChat({
                 <button
                   type="button"
                   onClick={() => void deleteAudio()}
-                  className="ms-2 underline focus-visible:ring-2 focus-visible:ring-ring"
+                  className="ms-2 underline focus-visible:ring-2 focus-visible:ring-focus"
                 >
                   {t("meetingAudio.delete")}
                 </button>
@@ -1640,9 +1656,10 @@ export function MeetingTranscriptChat({
           </div>
         )}
         <div className="flex-1 flex items-center justify-center px-5">
-          <p className="text-xs text-muted-foreground/70 select-none">
+          <p className="text-xs text-secondary/70 select-none">
             {t("notes.editor.conversationWillAppear")}
           </p>
+          {micMutedStatus}
         </div>
       </div>
     );
@@ -1659,7 +1676,7 @@ export function MeetingTranscriptChat({
     <div className="h-full flex flex-col">
       {audioStatus && (
         <div
-          className="shrink-0 flex flex-wrap items-center gap-2 px-4 py-1 text-[11px] text-muted-foreground"
+          className="shrink-0 flex flex-wrap items-center gap-2 px-4 py-1 text-[11px] text-secondary"
           role="status"
         >
           {audioUsage && (
@@ -1761,7 +1778,7 @@ export function MeetingTranscriptChat({
                         ?.then(refreshAudio)
                         .catch(() => setAudioMessage(t("meetingAudio.unavailable")));
                   }}
-                  className="underline underline-offset-2 focus-visible:ring-2 focus-visible:ring-ring"
+                  className="underline underline-offset-2 focus-visible:ring-2 focus-visible:ring-focus"
                 >
                   {t(audioStatus.keep ? "meetingAudio.unkeep" : "meetingAudio.keep")}
                 </button>
@@ -1769,7 +1786,7 @@ export function MeetingTranscriptChat({
                   <button
                     type="button"
                     onClick={() => void deleteAudio()}
-                    className="underline underline-offset-2 focus-visible:ring-2 focus-visible:ring-ring"
+                    className="underline underline-offset-2 focus-visible:ring-2 focus-visible:ring-focus"
                   >
                     {t("meetingAudio.delete")}
                   </button>
@@ -1779,7 +1796,7 @@ export function MeetingTranscriptChat({
           {noteId != null && (
             <button
               type="button"
-              className="underline underline-offset-2 focus-visible:ring-2 focus-visible:ring-ring"
+              className="underline underline-offset-2 focus-visible:ring-2 focus-visible:ring-focus"
               onClick={() =>
                 void window.electronAPI
                   ?.exportMeetingCalibration?.(noteId)
@@ -1802,16 +1819,16 @@ export function MeetingTranscriptChat({
       )}
       {(isRecording || isDiarizing) && (
         <div className={cn("shrink-0 px-4 pt-2 mb-1.5", contentClassName)}>
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-1.5 rounded-lg border border-border/70 bg-surface-2/40 text-xs text-foreground">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-1.5 rounded-lg border border-default/70 bg-surface-primary/40 text-xs text-primary">
             <div className="flex items-center gap-1.5 min-w-0">
               {isDiarizing ? (
-                <Loader2 size={12} className="animate-spin text-muted-foreground shrink-0" />
+                <Loader2 size={12} className="animate-spin text-secondary shrink-0" />
               ) : (
                 <Sparkles
                   size={12}
                   className={cn(
                     "shrink-0",
-                    sessionDiarizationEnabled ? "text-primary" : "text-muted-foreground"
+                    sessionDiarizationEnabled ? "text-brand-solid" : "text-secondary"
                   )}
                 />
               )}
@@ -1823,22 +1840,27 @@ export function MeetingTranscriptChat({
                     : t("notes.speaker.pill.notLabeled")}
               </span>
               {showAssumedHint && (
-                <span className="text-muted-foreground truncate">
-                  {t("notes.speaker.pill.assumedHint")}
+                <span className="text-secondary truncate">
+                  {/* The capture device can be active while the room is silent or
+                      the identification model is unavailable. */}
+                  {t(
+                    liveSpeakerDetectionActive
+                      ? "notes.speaker.pill.assumedHintAuto"
+                      : "notes.speaker.pill.assumedHint"
+                  )}
                 </span>
               )}
             </div>
+            {micMutedStatus}
             <div className="flex-1" />
             {!isDiarizing && sessionDiarizationEnabled && (
               <div className="flex items-center gap-1.5">
-                <span className="text-muted-foreground">
-                  {t("notes.speaker.pill.speakersLabel")}
-                </span>
-                <div className="flex items-center gap-0.5 rounded-md border border-border bg-surface-2/60">
+                <span className="text-secondary">{t("notes.speaker.pill.speakersLabel")}</span>
+                <div className="flex items-center gap-0.5 rounded-md border border-default bg-surface-primary/60">
                   <button
                     onClick={() => onSetSessionExpectedCount?.((sessionExpectedCount ?? 2) - 1)}
                     disabled={sessionExpectedCount == null || sessionExpectedCount <= 1}
-                    className="px-1.5 py-0.5 rounded-s-md hover:bg-accent focus-visible:bg-accent focus-visible:outline-none disabled:opacity-30 disabled:pointer-events-none transition-colors"
+                    className="px-1.5 py-0.5 rounded-s-md hover:bg-accent-solid focus-visible:bg-accent-solid focus-visible:outline-none disabled:opacity-30 disabled:pointer-events-none transition-colors"
                     aria-label={t("notes.speaker.pill.decAria")}
                   >
                     −
@@ -1853,7 +1875,7 @@ export function MeetingTranscriptChat({
                     disabled={
                       sessionExpectedCount != null && sessionExpectedCount >= MAX_SPEAKER_COUNT
                     }
-                    className="px-1.5 py-0.5 rounded-e-md hover:bg-accent focus-visible:bg-accent focus-visible:outline-none disabled:opacity-30 disabled:pointer-events-none transition-colors"
+                    className="px-1.5 py-0.5 rounded-e-md hover:bg-accent-solid focus-visible:bg-accent-solid focus-visible:outline-none disabled:opacity-30 disabled:pointer-events-none transition-colors"
                     aria-label={t("notes.speaker.pill.incAria")}
                   >
                     +
@@ -1865,7 +1887,7 @@ export function MeetingTranscriptChat({
               <div className="flex items-center gap-1.5">
                 <button
                   onClick={() => onSetSessionDiarizationEnabled?.(!sessionDiarizationEnabled)}
-                  className="text-muted-foreground hover:text-foreground transition-colors focus-visible:outline-none focus-visible:underline"
+                  className="text-secondary hover:text-primary transition-colors focus-visible:outline-none focus-visible:underline"
                   aria-label={t("notes.speaker.pill.toggleAria")}
                 >
                   {t("notes.speaker.pill.labelToggle")}
@@ -1884,7 +1906,7 @@ export function MeetingTranscriptChat({
       {isRecording &&
         sessionDiarizationEnabled &&
         speakerProfiles?.every((profile) => !profile.voice_usable) && (
-          <p className={cn("px-7 pb-2 text-xs text-muted-foreground", contentClassName)}>
+          <p className={cn("px-7 pb-2 text-xs text-secondary", contentClassName)}>
             {t("notes.speaker.noApprovedVoices")}
           </p>
         )}
@@ -1931,7 +1953,7 @@ export function MeetingTranscriptChat({
                   tabIndex={-1}
                   data-index={virtualItem.index}
                   ref={virtualizer.measureElement}
-                  className="pb-1.5 focus:outline-none focus:ring-2 focus:ring-primary/50 focus:rounded-md"
+                  className="pb-1.5 focus:outline-none focus:ring-2 focus:ring-brand-solid/50 focus:rounded-md"
                   style={{
                     position: "absolute",
                     top: 0,
@@ -1968,8 +1990,13 @@ export function MeetingTranscriptChat({
                     onSplitCluster={onSplitCluster}
                     onUndoCorrection={onUndoCorrection}
                     selectedRowIds={selectedSegmentIds}
-                    selectedClusterCount={clusterCounts.get(segment.diarizationRunId)?.get(segment.speaker)?.selected ?? 0}
-                    clusterRowCount={clusterCounts.get(segment.diarizationRunId)?.get(segment.speaker)?.total ?? 0}
+                    selectedClusterCount={
+                      clusterCounts.get(segment.diarizationRunId)?.get(segment.speaker)?.selected ??
+                      0
+                    }
+                    clusterRowCount={
+                      clusterCounts.get(segment.diarizationRunId)?.get(segment.speaker)?.total ?? 0
+                    }
                     onConfirmSuggestion={onConfirmSuggestion}
                     onDismissSuggestion={onDismissSuggestion}
                     onAttachSpeakerEmail={onAttachSpeakerEmail}

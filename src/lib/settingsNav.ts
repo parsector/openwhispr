@@ -11,7 +11,8 @@ export type SettingsSectionType =
   | "speechToText"
   | "llms"
   | "privacyData"
-  | "system";
+  | "system"
+  | "help";
 
 export type SettingsNavGroup = "account" | "workspace" | "aiModels" | "system";
 
@@ -33,6 +34,8 @@ export interface SettingsNavInput {
 // error toast) are live deep-links, not legacy aliases. "workspace" was the
 // single workspace page before it split into General, People and Developer.
 export const SECTION_ALIASES: Record<string, SettingsSectionType> = {
+  support: "help",
+  feedback: "help",
   aiModels: "llms",
   agentConfig: "llms",
   agentMode: "llms",
@@ -103,6 +106,7 @@ export function buildSettingsNav({
     { id: "llms", group: "aiModels" },
     { id: "privacyData", group: "system" },
     { id: "system", group: "system" },
+    { id: "help", group: "system" },
   ];
 }
 

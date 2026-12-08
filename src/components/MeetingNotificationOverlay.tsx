@@ -11,6 +11,7 @@ import {
 import { useTranslation } from "react-i18next";
 import type {
   Commitment,
+  MeetingDetectionApp,
   MeetingNotificationData,
   MeetingDestinationContext,
   MeetingError,
@@ -24,6 +25,8 @@ import { Check, ChevronDown, X } from "./icons";
 import ProposalsBanner from "./todos/ProposalsBanner";
 import PreMeetingBrief from "./todos/PreMeetingBrief";
 import { buildPreMeetingBrief, parseBriefAttendees } from "./todos/preMeetingBriefModel";
+
+import { useSettingsStore } from "../stores/settingsStore";
 import "../styles/meeting-notification.css";
 import {
   getMeetingNotificationPresentation,
@@ -306,13 +309,14 @@ export default function MeetingNotificationOverlay(): ReactElement {
       operation.current = op;
       setBusy(true);
       loadGeneration.current++;
+      const closesCard = action === "dismiss" || action === "ignore";
       try {
         if (isPostMeetingCommitments(current) && action === "dismiss") {
           setIsVisible(false);
           await window.electronAPI.meetingNotificationDismissCommitments?.();
           return;
         }
-        if (action === "dismiss") {
+        if (closesCard) {
           // Main closes the window as soon as it handles a dismiss: slide out first.
           setIsVisible(false);
           await new Promise<void>((resolve) => setTimeout(resolve, 200));
@@ -322,15 +326,24 @@ export default function MeetingNotificationOverlay(): ReactElement {
           action,
           context?.existingNote ? { existingNote: context.existingNote } : {}
         );
-        // A dismiss that fails leaves nothing to choose, so it never opens the picker.
-        if (result?.success === true || action === "dismiss") setIsVisible(false);
-        else {
+        // A dismiss or ignore that fails leaves nothing to choose, so it never opens the picker.
+        if (result?.success === true || closesCard) setIsVisible(false);
+        else if (
+          current.joinUrl &&
+          (result?.code === "POLICY_EXTERNAL_ATTENDEES" ||
+            result?.code === "POLICY_ATTENDEES_UNVERIFIABLE")
+        ) {
+          const updated = { ...current, recordingRefusal: result.code };
+          dataRef.current = updated;
+          setData(updated);
+          changeMode("closed", false);
+        } else {
           if (result?.context) setContext(result.context);
           changeMode("list");
           setError(result?.code ?? "START_FAILED");
         }
       } catch {
-        if (action === "dismiss") setIsVisible(false);
+        if (closesCard) setIsVisible(false);
         else {
           changeMode("list");
           setError("START_FAILED");
@@ -348,6 +361,19 @@ export default function MeetingNotificationOverlay(): ReactElement {
   const dismiss = useCallback((): void => {
     void respond("dismiss");
   }, [respond]);
+
+  const ignoreApp = useCallback(
+    (app: MeetingDetectionApp): void => {
+      const { meetingDetectionIgnoredApps, setMeetingDetectionIgnoredApps } =
+        useSettingsStore.getState();
+      setMeetingDetectionIgnoredApps([
+        ...meetingDetectionIgnoredApps.filter((ignored) => ignored.id !== app.id),
+        app,
+      ]);
+      void respond("ignore");
+    },
+    [respond]
+  );
 
   const handleMouseEnter = useCallback((): void => {
     setIsHovered(true);
@@ -427,6 +453,7 @@ export default function MeetingNotificationOverlay(): ReactElement {
 
   const title = presentation.title ?? t(presentation.titleKey);
   const body = t(presentation.bodyKey);
+  const appToIgnore = presentation.ignoreApp;
 
   const isDragging = dragX !== null;
   const motionStyle: CSSProperties = isDragging
@@ -472,12 +499,12 @@ export default function MeetingNotificationOverlay(): ReactElement {
       >
         <div data-meeting-region="card">
           {isPostMeetingCommitments(data) ? (
-            <div className="relative rounded-xl bg-background p-4 shadow-[0_20px_42px_color-mix(in_srgb,var(--color-foreground)_18%,transparent)]">
+            <div className="relative rounded-xl bg-surface-primary p-4 shadow-[0_20px_42px_color-mix(in_srgb,var(--color-text-primary)_18%,transparent)]">
               <button
                 type="button"
                 onClick={() => void respond("dismiss")}
                 aria-label={t("meetingNotification.folders.dismiss")}
-                className="absolute end-3 top-2 text-sm text-muted-foreground hover:text-foreground"
+                className="absolute end-3 top-2 text-sm text-secondary hover:text-primary"
               >
                 <X size={14} />
               </button>
@@ -550,6 +577,12 @@ export default function MeetingNotificationOverlay(): ReactElement {
                 ) : undefined
               }
               onDismiss={presentation.dismissible ? dismiss : undefined}
+              ignoreLabel={
+                appToIgnore
+                  ? t("meetingNotification.ignoreApp", { app: appToIgnore.name })
+                  : undefined
+              }
+              onIgnore={appToIgnore ? () => ignoreApp(appToIgnore) : undefined}
               closeVisible={isHovered}
               onMouseEnter={handleMouseEnter}
               onMouseLeave={handleMouseLeave}

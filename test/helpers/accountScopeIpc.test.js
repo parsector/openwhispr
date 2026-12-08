@@ -1,13 +1,80 @@
+function restoreUpdaterState(t) {
+  const previous = {
+    updateManager: fakeThis.updateManager,
+    databaseManager: fakeThis.databaseManager,
+    windowManager: fakeThis.windowManager,
+    metaActivation: fakeThis.metaActivation,
+    productEvents: fakeThis.productEvents,
+  };
+  const previousTokenState = tokenState;
+  t.after(() => {
+    fakeThis.updateManager.cleanup();
+    Object.assign(fakeThis, previous);
+    tokenState = previousTokenState;
+  });
+}
+
+function createUpdater() {
+  const previousEnvironment = process.env.NODE_ENV;
+  const previousAppImage = process.env.APPIMAGE;
+  try {
+    process.env.NODE_ENV = "development";
+    if (process.platform === "linux") process.env.APPIMAGE = "/tmp/OpenWhispr.AppImage";
+    const UpdateManager = require("../../src/updater");
+    return new UpdateManager({ getPolicy: (options) => fakeThis.getUpdatePolicy(options) });
+  } finally {
+    if (previousEnvironment === undefined) delete process.env.NODE_ENV;
+    else process.env.NODE_ENV = previousEnvironment;
+    if (previousAppImage === undefined) delete process.env.APPIMAGE;
+    else process.env.APPIMAGE = previousAppImage;
+  }
+}
+const { createSessionOwners } = require("./harness/sessionOwners");
+const sessionOwners = createSessionOwners();
+async function signOutUpdater(t, generation) {
+  restoreUpdaterState(t);
+  tokenState = { token: `sign-out-token-${generation}`, generation };
+  fakeThis.databaseManager = scopedDatabase("departing-account");
+  const win = {
+    isDestroyed: () => false,
+    webContents: { session: { cookies: { get: async () => [] } } },
+  };
+  fakeThis.windowManager = { controlPanelWindow: win, retireMeetingNotificationScope() {} };
+  // Setting the fixture's signed-in scope starts collectors and a policy read.
+  // Keep that setup work separate from the sign-out behavior under test.
+  fakeThis.metaActivation = { flush: async () => {}, close: async () => {} };
+  fakeThis.productEvents = { flush: async () => {} };
+  await setScope("departing-account", generation);
+  await fakeThis.refreshEffectivePolicy();
+  fakeThis.updateManager = createUpdater();
+  fakeThis.updateManager.updatePolicy({
+    success: true,
+    managed: true,
+    policy: { updates: { mode: "it_managed" } },
+  });
+  return { manager: fakeThis.updateManager, win };
+}
+
+const { deferred } = require("./harness/deferred");
+
 const { withDevicePolicy } = require("./harness/devicePolicy");
+
 const createTempDir = require("../lib/tempDir");
+
 const test = require("node:test");
+
 const assert = require("node:assert/strict");
+
 const fs = require("node:fs");
+
 const os = require("node:os");
+
 const path = require("node:path");
+
 const Module = require("node:module");
 
 const handlersModulePath = require.resolve("../../src/helpers/ipcHandlers");
+
 const originalLoad = Module._load;
 
 // Registers the real handler closures against a fake `this` (the scaffolding
@@ -15,10 +82,15 @@ const originalLoad = Module._load;
 // and the binding file in a temporary userData directory, so the scope
 // handlers run against the real accountScopeBinding.
 const handlers = new Map();
+
 const eventHandlers = new Map();
+
 const broadcasts = [];
+
 const userDataDirectory = createTempDir(path.join(os.tmpdir(), "account-scope-ipc-"));
+
 let tokenState = { token: null, generation: 0 };
+
 const autoUpdater = { checkForUpdates: async () => null };
 
 const electronStub = {
@@ -35,14 +107,14 @@ const electronStub = {
     on: (channel, fn) => eventHandlers.set(channel, fn),
     removeHandler: () => {},
   },
-  net: {
+  net: sessionOwners.net({
     fetch: async () => ({
       ok: true,
       status: 200,
       json: async () => ({ data: { managed: false, policy: null, policyUpdatedAt: null } }),
       text: async () => "{}",
     }),
-  },
+  }),
   BrowserWindow: class BrowserWindow {
     static getAllWindows() {
       return [];
@@ -84,6 +156,7 @@ Module._load = function loadWithMocks(request, parent, isMain) {
       return {
         get: () => tokenState.token,
         getState: () => ({ ...tokenState }),
+        beginDeviceErase: (generation) => generation === tokenState.generation && !tokenState.token,
         clear: () => {
           tokenState = { token: null, generation: tokenState.generation + 1 };
           handleAuthTokenChange(tokenState);
@@ -117,6 +190,7 @@ function anything() {
 // Each call with the binding file as it stood then: a connect must be stopped
 // only once the scope it ran under is gone.
 const connectorCalls = [];
+
 const connectorManager = {
   accountChanged: () => connectorCalls.push(["accountChanged", readBinding()?.accountId ?? null]),
   notifyStatusChanged: async () => connectorCalls.push(["notifyStatusChanged"]),
@@ -127,8 +201,10 @@ function readBinding() {
 }
 
 const databaseScopes = [];
+
 // The scope in force at each default-folder seeding: it must have moved first.
 const seededScopes = [];
+
 const databaseManager = new Proxy(
   {
     activeAccountId: null,
@@ -160,7 +236,9 @@ function buildFakeThis() {
 }
 
 let fakeThis;
+
 let handleAuthTokenChange;
+
 let ipcPrototype;
 
 test.before(() => {
@@ -182,8 +260,12 @@ test.after(() => {
 });
 
 const getScope = () => handlers.get("get-active-account-scope")();
-const setScope = (accountId, generation) =>
-  handlers.get("set-active-account-scope")({}, accountId, generation);
+
+// A scope the renderer learned from get-session: the bearer is that account's.
+const setScope = (accountId, generation) => {
+  if (accountId !== null && tokenState.token) sessionOwners.owners.set(tokenState.token, accountId);
+  return claimScope(accountId, generation);
+};
 
 test("no scope is readable before a session has been validated", async () => {
   tokenState = { token: "token-a", generation: 1 };
@@ -210,7 +292,7 @@ test("a rotated bearer hides the scope until the session is validated again", as
 test("a rejected scope request changes nothing and broadcasts nothing", async () => {
   tokenState = { token: "token-b", generation: 3 };
   broadcasts.length = 0;
-  const result = await setScope("account-b", 2);
+  const result = await claimScope("account-b", 2);
   assert.equal(result.success, false);
   assert.equal(result.code, "AUTH_CONTEXT_CHANGED");
   assert.deepEqual(broadcasts, []);
@@ -720,8 +802,11 @@ for (const outcome of [
     await setScope("completion-account", generation);
     await fakeThis.refreshEffectivePolicy();
     fakeThis.effectivePolicyManager.updateWorkspace({
-      success: true, managed: true, policy: require("../../src/helpers/managedDevicePolicy").defaultDevicePolicy(),
-      accountId: "completion-account", authGeneration: generation,
+      success: true,
+      managed: true,
+      policy: require("../../src/helpers/managedDevicePolicy").defaultDevicePolicy(),
+      accountId: "completion-account",
+      authGeneration: generation,
     });
     fakeThis.refreshEffectivePolicy = () => refreshed.promise;
     fakeThis._stopRemoteProductWork = IPCHandlers.prototype._stopRemoteProductWork.bind(fakeThis);
@@ -874,8 +959,11 @@ for (const provider of ["whisper", "parakeet"]) {
         let result;
         void pending.then((value) => (result = value));
         await new Promise(setImmediate);
-        assert.deepEqual(result, { success: true, text: "guest dictation" },
-          "a lookup cannot block a local dictation before management is established");
+        assert.deepEqual(
+          result,
+          { success: true, text: "guest dictation" },
+          "a lookup cannot block a local dictation before management is established"
+        );
         policyReady.resolve();
       }
       const result = await pending;
@@ -997,6 +1085,7 @@ test("account deletion updates deleted and relocated note mirrors when the enter
   const rewritten = [];
   const relocatedNote = { id: 13, folder_id: null, account_id: "another-account" };
   tokenState = { token: "delete-token", generation: 90 };
+  await setScope("deleted-account", 90);
   connectorManager.disconnectAll = async () => {};
   databaseManager.deleteAccountData = () => ({
     deletedNoteIds: [11, 12],
@@ -1019,6 +1108,9 @@ test("account deletion updates deleted and relocated note mirrors when the enter
   assert.equal(result.success, true);
   assert.deepEqual(mirrored, [11, 12]);
   assert.deepEqual(rewritten, [relocatedNote]);
+  // Other accounts' rows are for the mirror only, never the renderer.
+  assert.equal("relocatedNotes" in result, false);
+  assert.deepEqual(result.deletedNoteIds, [11, 12]);
 });
 
 test("folder ownership evidence is fenced at the queued IPC boundary", async () => {
@@ -1541,8 +1633,14 @@ for (const overlap of ["before account switch", "after account switch"]) {
         0,
         "account retirement drops held audio immediately"
       );
-      if (overlap === "after account switch")
-        assert.deepEqual(await duplicate(), { success: false, error: "Operation in progress" });
+      if (overlap === "after account switch") {
+        // Account retirement cancels the in-flight connect right away, so a start
+        // after the switch is no longer wedged on "Operation in progress" and
+        // starts fresh (never retaining the old account's socket).
+        const nextResult = await duplicate();
+        assert.equal(nextResult.success, false);
+        assert.notEqual(nextResult.error, "Operation in progress");
+      }
       if (peer.readyState === peer.OPEN)
         peer.send(JSON.stringify({ type: "Begin", id: "old-owner-session" }));
       assert.equal((await first).code, "AUTH_CONTEXT_CHANGED");
@@ -1559,7 +1657,8 @@ for (const overlap of ["before account switch", "after account switch"]) {
       assert.equal(streaming.onFinalTranscript, null);
       assert.equal(streaming.onError, null);
       assert.equal(streaming.onSessionEnd, null);
-      assert.equal(fakeThis.assemblyAiStreaming, null);
+      if (overlap === "before account switch") assert.equal(fakeThis.assemblyAiStreaming, null);
+      else assert.notEqual(fakeThis.assemblyAiStreaming, streaming);
     }
   );
 }
@@ -1668,7 +1767,10 @@ function useTestApi(t) {
 // unmanaged installs intentionally do not wait on a policy lookup in this fork.
 function markManagedPending() {
   fakeThis.effectivePolicyManager.updateWorkspace({
-    success: false, status: "loading", managed: true, policy: null,
+    success: false,
+    status: "loading",
+    managed: true,
+    policy: null,
     accountId: fakeThis.databaseManager.activeAccountId,
     authGeneration: tokenState.generation,
   });
@@ -1898,7 +2000,7 @@ for (const boundary of ["another account", "away and back", "same-account rotati
         generation: tokenState.generation + 1,
       });
       await setScope(firstAccount, tokenState.generation);
-    markManagedPending();
+      markManagedPending();
     }
     await fakeThis.refreshEffectivePolicy();
     answer.resolve();
@@ -2042,8 +2144,14 @@ for (const provider of ["google", "microsoft"]) {
         new (require("../../src/helpers/agentStreamRequestRegistry"))();
       const entered = deferred(),
         finish = deferred();
-      const calendarDb = { getGoogleAccounts: () => [], getMicrosoftAccounts: () => [] };
-      const manager = provider === "google" ? new Manager(calendarDb, {}, {}) : new Manager(calendarDb, {});
+      const calendarDb = {
+        getGoogleAccounts: () => [],
+        getMicrosoftAccounts: () => [],
+        getGoogleTokensByEmail: () => ({ refresh_token: "test" }),
+        getMicrosoftTokensByEmail: () => ({ refresh_token: "test" }),
+      };
+      const manager =
+        provider === "google" ? new Manager(calendarDb, {}, {}) : new Manager(calendarDb, {});
       let pending,
         signal,
         syncs = 0;
@@ -2128,6 +2236,8 @@ test("calendar product retirement blocks focus and wake until policy resumes aut
       getGoogleAccounts: () => accounts,
       getMicrosoftAccounts: () => accounts,
       getMicrosoftOwnAddresses: () => [],
+      getGoogleTokensByEmail: () => ({}),
+      getMicrosoftTokensByEmail: () => ({}),
     },
     { get: (value, key) => (key in value ? value[key] : () => {}) }
   );
@@ -2507,6 +2617,7 @@ test("account deletion clears audio, note mirrors and credentials with no teleme
   const mirrored = [];
   const credentials = [];
   tokenState = { token: "delete-token", generation: 91 };
+  await setScope("deleted-account", 91);
   connectorManager.disconnectAll = async () => {};
   databaseManager.deleteAccountData = () => ({
     deletedNoteIds: [11, 12],
@@ -2543,8 +2654,13 @@ test("sign-in and policy changes cannot install telemetry or creator IPC", async
     handleAuthTokenChange({ token: account, generation: tokenState.generation + 1 });
     await setScope(account, tokenState.generation);
     await fakeThis.refreshEffectivePolicy();
-    for (const channel of ["product-events-record-app-session", "product-events-record-onboarding-completed",
-      "affiliate-save-candidate", "affiliate-get-candidate", "affiliate-open-checkout"]) {
+    for (const channel of [
+      "product-events-record-app-session",
+      "product-events-record-onboarding-completed",
+      "affiliate-save-candidate",
+      "affiliate-get-candidate",
+      "affiliate-open-checkout",
+    ]) {
       assert.equal(handlers.has(channel), false, channel);
     }
     for (const file of ["product-events.json", "affiliate-candidate.json", "activation.json"]) {
@@ -2559,15 +2675,1003 @@ test("generic cloud IPC refuses telemetry uploads before sending a request", asy
   await setScope("no-upload", tokenState.generation);
   await fakeThis.refreshEffectivePolicy();
   const requests = [];
-  t.mock.method(electronStub.net, "fetch", async (url) => { requests.push(url); return Response.json({}); });
-  for (const endpoint of ["/api/product-events/app-session", "/api/product-events/batch",
-    "/api/activation/device", "/api/activation/batch"]) {
-    const result = await handlers.get("cloud-api-request")({sender: {}}, {
-      path: endpoint, method: "POST", body: {}, expectedAuthGeneration: tokenState.generation,
-    });
+  t.mock.method(electronStub.net, "fetch", async (url) => {
+    requests.push(url);
+    return Response.json({});
+  });
+  for (const endpoint of [
+    "/api/product-events/app-session",
+    "/api/product-events/batch",
+    "/api/activation/device",
+    "/api/activation/batch",
+  ]) {
+    const result = await handlers.get("cloud-api-request")(
+      { sender: {} },
+      {
+        path: endpoint,
+        method: "POST",
+        body: {},
+        expectedAuthGeneration: tokenState.generation,
+      }
+    );
     assert.equal(result.success, false);
     assert.equal(result.code, "FEATURE_REMOVED");
     assert.equal(result.requestSent, false);
   }
-  assert.deepEqual(requests.filter(url => /product-events|activation/.test(url)), []);
+  assert.deepEqual(
+    requests.filter((url) => /product-events|activation/.test(url)),
+    []
+  );
 });
+
+// The auth server's get-session: the account each bearer belongs to.
+
+const claimScope = (accountId, generation) =>
+  handlers.get("set-active-account-scope")({}, accountId, generation);
+
+test("a scope claim for an account the bearer doesn't belong to changes nothing", async () => {
+  tokenState = { token: "token-bob", generation: 10 };
+  assert.deepEqual(await setScope("account-bob", 10), { success: true });
+  broadcasts.length = 0;
+  databaseScopes.length = 0;
+  connectorCalls.length = 0;
+  // Bob's own bearer, already bound to Bob, and a bearer with no session.
+  for (const token of ["token-bob", "token-unknown"]) {
+    tokenState = { token, generation: 10 };
+    const result = await claimScope("account-alice", 10);
+    assert.equal(result.success, false);
+    assert.equal(result.code, "ACCOUNT_MISMATCH");
+  }
+  tokenState = { token: "token-bob", generation: 10 };
+  assert.deepEqual(await getScope(), { accountId: "account-bob", authGeneration: 10 });
+  assert.equal(readBinding().accountId, "account-bob");
+  assert.deepEqual(broadcasts, []);
+  assert.deepEqual(databaseScopes, []);
+  assert.deepEqual(connectorCalls, []);
+});
+
+test("a scope the auth server doesn't answer for is refused as unverified", async (t) => {
+  t.after(() => {
+    sessionOwners.server = null;
+  });
+  sessionOwners.server = async () => {
+    throw new Error("offline");
+  };
+  tokenState = { token: "token-offline", generation: 11 };
+  broadcasts.length = 0;
+  databaseScopes.length = 0;
+  const result = await setScope("account-offline", 11);
+  assert.equal(result.success, false);
+  assert.equal(result.code, "ACCOUNT_UNVERIFIED");
+  assert.equal(await getScope(), null);
+  assert.deepEqual(broadcasts, []);
+  assert.deepEqual(databaseScopes, []);
+
+  // The renderer retries a refused scope; the next answer settles it.
+  sessionOwners.server = null;
+  assert.deepEqual(await setScope("account-offline", 11), { success: true });
+});
+
+test("a bearer's owner is looked up once, however many windows scope it", async () => {
+  tokenState = { token: "token-shared", generation: 12 };
+  sessionOwners.lookups.length = 0;
+  const results = await Promise.all([
+    setScope("account-shared", 12),
+    setScope("account-shared", 12),
+    setScope("account-shared", 12),
+  ]);
+  assert.deepEqual(results, [{ success: true }, { success: true }, { success: true }]);
+  // The binding vouches for the bearer from here on.
+  assert.deepEqual(await setScope("account-shared", 12), { success: true });
+  assert.deepEqual(sessionOwners.lookups, ["token-shared"]);
+});
+
+test("a credential replaced while its owner is looked up is not scoped", async (t) => {
+  t.after(() => {
+    sessionOwners.server = null;
+  });
+  const answer = deferred();
+  sessionOwners.server = () => answer.promise;
+  tokenState = { token: "token-replaced", generation: 13 };
+  databaseScopes.length = 0;
+  const pending = setScope("account-replaced", 13);
+  await new Promise((resolve) => setImmediate(resolve));
+  tokenState = { token: "token-next", generation: 14 };
+  answer.resolve();
+  const result = await pending;
+  assert.equal(result.success, false);
+  assert.equal(result.code, "AUTH_CONTEXT_CHANGED");
+  assert.equal(await getScope(), null);
+  assert.deepEqual(databaseScopes, []);
+});
+
+test("a newer guest verdict supersedes a pending lookup for the same credential", async (t) => {
+  t.after(() => {
+    sessionOwners.server = null;
+  });
+  tokenState = { token: "session-expiring", generation: 101 };
+  const answer = deferred();
+  sessionOwners.server = () => answer.promise;
+  const pending = setScope("expiring", 101);
+  assert.deepEqual(await setScope(null, 101), { success: true });
+  answer.resolve();
+  assert.equal((await pending).code, "AUTH_CONTEXT_CHANGED");
+  assert.equal(await getScope(), null);
+  assert.equal(databaseManager.activeAccountId, null);
+});
+
+// Sets process.env values for one test; NODE_ENV=development reads VITE_AUTH_URL from
+// the environment as the dev server does.
+function withEnv(t, values) {
+  const previous = Object.fromEntries(Object.keys(values).map((k) => [k, process.env[k]]));
+  t.after(() => {
+    for (const [key, value] of Object.entries(previous)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  });
+  Object.assign(process.env, values);
+}
+
+test("self-hosted sign-in uses the renderer's session route", async (t) => {
+  withEnv(t, { NODE_ENV: "development" });
+  const previous = process.env.VITE_AUTH_URL;
+  t.after(() => {
+    if (previous === undefined) delete process.env.VITE_AUTH_URL;
+    else process.env.VITE_AUTH_URL = previous;
+  });
+  const answer = sessionOwners.answer.bind(sessionOwners);
+  t.mock.method(sessionOwners, "answer", (url, init) => {
+    if (String(url).endsWith("/get-session") && new URL(url).pathname !== "/api/auth/get-session")
+      return new Response(null, { status: 404 });
+    return answer(url, init);
+  });
+  for (const suffix of ["", "/", "/api/auth"]) {
+    process.env.VITE_AUTH_URL = `https://auth.example.test${suffix}`;
+    tokenState = { token: `self-hosted-${suffix}`, generation: tokenState.generation + 1 };
+    assert.deepEqual(await setScope("self-hosted", tokenState.generation), { success: true });
+  }
+});
+
+test("the owner check ignores an AUTH_URL the renderer never reads", async (t) => {
+  withEnv(t, { NODE_ENV: "development" });
+  const previous = { AUTH_URL: process.env.AUTH_URL, VITE_AUTH_URL: process.env.VITE_AUTH_URL };
+  t.after(() => {
+    for (const [key, value] of Object.entries(previous)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  });
+  const asked = [];
+  const answer = sessionOwners.answer.bind(sessionOwners);
+  t.mock.method(sessionOwners, "answer", (url, init) => {
+    if (String(url).endsWith("/get-session")) asked.push(new URL(url).origin);
+    if (new URL(url).origin === "https://other-app.example.test")
+      return new Response(null, { status: 401 });
+    return answer(url, init);
+  });
+  process.env.AUTH_URL = "https://other-app.example.test";
+  process.env.VITE_AUTH_URL = "https://auth.example.test";
+  tokenState = { token: "shell-auth-url", generation: tokenState.generation + 1 };
+  assert.deepEqual(await setScope("shell-auth-url", tokenState.generation), { success: true });
+  assert.deepEqual(asked, ["https://auth.example.test"]);
+});
+
+test("a managed device's control plane is the auth server the renderer signed in with", (t) => {
+  withEnv(t, {
+    NODE_ENV: "development",
+    AUTH_URL: "https://other-app.example.test",
+    VITE_AUTH_URL: "https://auth.example.test",
+  });
+  // Sign-in required but no workspace verdict: only the control plane is reachable.
+  const policyManager = fakeThis.effectivePolicyManager;
+  const current = policyManager.getCurrent.bind(policyManager);
+  t.mock.method(policyManager, "getCurrent", () => ({
+    ...current(),
+    deviceReady: true,
+    deviceManaged: true,
+    status: "error",
+  }));
+  assert.equal(
+    fakeThis.isProductNetworkAllowed("https://auth.example.test/api/auth/get-session"),
+    true
+  );
+  assert.equal(
+    fakeThis.isProductNetworkAllowed("https://other-app.example.test/api/auth/get-session"),
+    false
+  );
+});
+
+function trackLocalAccountCleanup(t) {
+  const deleted = [];
+  t.after(() => {
+    delete databaseManager.deleteAccountData;
+    delete connectorManager.disconnectAll;
+  });
+  connectorManager.disconnectAll = async () => {};
+  databaseManager.deleteAccountData = (id) => {
+    deleted.push(id);
+    return { deletedNoteIds: [], relocatedNotes: [], deletedTranscriptionIds: [] };
+  };
+  return deleted;
+}
+
+test("a failed binding write keeps the verified account eligible for cleanup", async (t) => {
+  const deleted = trackLocalAccountCleanup(t);
+  tokenState = { token: "disk-unavailable", generation: 105 };
+  const write = fs.writeFileSync;
+  const failedWrite = t.mock.method(fs, "writeFileSync", (file, ...args) => {
+    if (path.basename(file) === "account-scope-binding.json") throw new Error("disk unavailable");
+    return write(file, ...args);
+  });
+  assert.deepEqual(await setScope("disk-unavailable", 105), { success: true });
+  assert.deepEqual(await getScope(), { accountId: "disk-unavailable", authGeneration: 105 });
+  assert.equal(
+    (await handlers.get("delete-account-data")({}, "disk-unavailable", 105)).success,
+    true
+  );
+  assert.deepEqual(deleted, ["disk-unavailable"]);
+  failedWrite.mock.restore();
+  assert.deepEqual(await setScope("disk-unavailable", 105), { success: true });
+  const saved = fs.readFileSync(path.join(userDataDirectory, "account-scope-binding.json"), "utf8");
+  assert.equal(JSON.parse(saved).accountId, "disk-unavailable");
+});
+
+test("a failed binding removal cannot undo a guest verdict and retries when storage recovers", async (t) => {
+  tokenState = { token: "binding-locked", generation: 115 };
+  const file = path.join(userDataDirectory, "account-scope-binding.json");
+  assert.deepEqual(await setScope("binding-locked", 115), { success: true });
+  const blocked = ["rmSync", "writeFileSync"].map((name) => {
+    const original = fs[name];
+    return t.mock.method(fs, name, (target, ...args) => {
+      if (target === file) throw new Error("storage unavailable");
+      return original(target, ...args);
+    });
+  });
+  assert.deepEqual(await setScope(null, 115), { success: true });
+  assert.equal(databaseManager.activeAccountId, null);
+  assert.equal(await getScope(), null);
+
+  // The file can now be overwritten, even though removal is still blocked.
+  blocked[1].mock.restore();
+  assert.deepEqual(await setScope(null, 115), { success: true });
+  assert.equal(JSON.parse(fs.readFileSync(file, "utf8")), null);
+  blocked[0].mock.restore();
+  assert.deepEqual(await setScope("binding-locked", 115), { success: true });
+  assert.deepEqual(await getScope(), { accountId: "binding-locked", authGeneration: 115 });
+});
+
+test("remote deletion still permits matching cleanup after a guest verdict", async (t) => {
+  const deleted = trackLocalAccountCleanup(t);
+  useTestApi(t);
+  tokenState = { token: "remote-deletion", generation: 106 };
+  assert.deepEqual(await setScope("departing", 106), { success: true });
+  t.mock.method(electronStub.net, "fetch", async () => Response.json({ success: true }));
+  const request = {
+    method: "DELETE",
+    path: "/api/auth/delete-account",
+    expectedAuthGeneration: 106,
+  };
+  const remote = await handlers.get("cloud-api-request")({}, request);
+  assert.equal(remote.success, true);
+  assert.deepEqual(await setScope(null, 106), { success: true });
+  const cleanup = handlers.get("delete-account-data");
+  assert.equal((await cleanup({}, "other", 106)).code, "ACCOUNT_MISMATCH");
+  assert.equal((await cleanup({}, "departing", 106)).success, true);
+  assert.equal((await cleanup({}, "departing", 106)).code, "ACCOUNT_MISMATCH");
+  assert.deepEqual(deleted, ["departing"]);
+  const unverified = await handlers.get("cloud-api-request")({}, request);
+  assert.equal(unverified.requestSent, false);
+});
+
+test("DELETE /api/auth/delete-account path variants stay gated by the verified binding", async (t) => {
+  useTestApi(t);
+  tokenState = { token: "unverified-delete-variants", generation: 118 };
+  assert.deepEqual(await setScope(null, 118), { success: true });
+  let fetchCalls = 0;
+  t.mock.method(electronStub.net, "fetch", async () => {
+    fetchCalls += 1;
+    return Response.json({ success: true });
+  });
+  for (const variant of [
+    "/api/auth/delete-account?",
+    "/api/auth/delete-account/",
+    "/api/auth/./delete-account",
+    "/api/auth//delete-account",
+    "/api/auth/%64elete-account",
+  ]) {
+    const response = await handlers.get("cloud-api-request")(
+      {},
+      { method: "DELETE", path: variant, expectedAuthGeneration: 118 }
+    );
+    assert.equal(response.success, false, variant);
+    assert.equal(response.code, "AUTH_CONTEXT_UNVALIDATED", variant);
+    assert.equal(response.requestSent, false, variant);
+  }
+  assert.equal(fetchCalls, 0);
+});
+
+test("delete-account-data retry succeeds after a transient failure once binding was cleared", async (t) => {
+  const deleted = trackLocalAccountCleanup(t);
+  useTestApi(t);
+  tokenState = { token: "retry-after-transient-failure", generation: 119 };
+  assert.deepEqual(await setScope("departing", 119), { success: true });
+  t.mock.method(electronStub.net, "fetch", async () => Response.json({ success: true }));
+  const remote = await handlers.get("cloud-api-request")(
+    {},
+    { method: "DELETE", path: "/api/auth/delete-account", expectedAuthGeneration: 119 }
+  );
+  assert.equal(remote.success, true);
+  assert.deepEqual(await setScope(null, 119), { success: true });
+
+  let failOnce = true;
+  connectorManager.disconnectAll = async () => {
+    if (failOnce) {
+      failOnce = false;
+      throw new Error("transient revoke failure");
+    }
+  };
+
+  const cleanup = handlers.get("delete-account-data");
+  const failed = await cleanup({}, "departing", 119);
+  assert.equal(failed.success, false);
+  assert.equal(failed.code, "LOCAL_ACCOUNT_CLEANUP_FAILED");
+  assert.deepEqual(deleted, []);
+
+  const retried = await cleanup({}, "departing", 119);
+  assert.equal(retried.success, true);
+  assert.deepEqual(deleted, ["departing"]);
+
+  const afterSuccess = await cleanup({}, "departing", 119);
+  assert.equal(afterSuccess.code, "ACCOUNT_MISMATCH");
+});
+
+test("delete-account-data preserves AUTH_CONTEXT_CHANGED when session changes during connector cleanup", async (t) => {
+  const deleted = trackLocalAccountCleanup(t);
+  tokenState = { token: "connector-fence-token", generation: 120 };
+  assert.deepEqual(await setScope("departing", 120), { success: true });
+  connectorManager.disconnectAll = async () => {
+    tokenState = { token: "replacement-token", generation: 121 };
+  };
+  const result = await handlers.get("delete-account-data")({}, "departing", 120);
+  assert.equal(result.success, false);
+  assert.equal(result.code, "AUTH_CONTEXT_CHANGED");
+  assert.deepEqual(deleted, []);
+});
+
+for (const change of ["credential replacement", "remote work retirement"]) {
+  test(`a dispatched deletion still respects ${change} after guest refresh`, async (t) => {
+    useTestApi(t);
+    const generation = 107;
+    tokenState = { token: "retiring-deletion", generation };
+    const deleted = trackLocalAccountCleanup(t);
+    await setScope("departing", generation);
+    let dispatched = false;
+    t.mock.method(electronStub.net, "fetch", async (url, init) => {
+      if (url.endsWith("/api/auth/delete-account")) {
+        dispatched = true;
+        await setScope(null, generation);
+        if (change === "credential replacement") {
+          tokenState = { token: "next-account", generation: generation + 1 };
+        } else {
+          fakeThis._remoteProductRetirement.abort();
+          fakeThis._remoteProductRetirement = new AbortController();
+        }
+        init.signal.throwIfAborted();
+      }
+      return Response.json({ success: true });
+    });
+    const remote = await handlers.get("cloud-api-request")(
+      {},
+      { method: "DELETE", path: "/api/auth/delete-account", expectedAuthGeneration: generation }
+    );
+    assert.equal(dispatched, true);
+    assert.equal(remote.success, false);
+    const cleanup = await handlers.get("delete-account-data")({}, "departing", generation);
+    assert.equal(cleanup.success, false);
+    assert.deepEqual(deleted, []);
+  });
+}
+
+test("account deletion is refused for an account the bearer wasn't verified for", async (t) => {
+  t.after(() => {
+    delete connectorManager.disconnectAll;
+    delete databaseManager.deleteAccountData;
+  });
+  const deleted = [];
+  connectorManager.disconnectAll = async () => deleted.push("connectors");
+  databaseManager.deleteAccountData = (accountId) => {
+    deleted.push(accountId);
+    return { deletedNoteIds: [], relocatedNotes: [], deletedTranscriptionIds: [] };
+  };
+  tokenState = { token: "delete-token-b", generation: 15 };
+  assert.deepEqual(await setScope("account-b", 15), { success: true });
+  const result = await handlers.get("delete-account-data")({}, "account-a", 15);
+  assert.equal(result.success, false);
+  assert.equal(result.code, "ACCOUNT_MISMATCH");
+  assert.deepEqual(deleted, []);
+});
+
+function watchCalendarScope(t) {
+  watchScopeWork(t);
+  const original = Object.getOwnPropertyDescriptors(fakeThis);
+  const overrides = {
+    _claimSignedOutCalendarLogins: ipcPrototype._claimSignedOutCalendarLogins,
+    _calendarAccountsChanged: ipcPrototype._calendarAccountsChanged,
+    _calendarClaimPending: false,
+    _pendingCalendarReloads: [],
+    _remoteCalendarsReady: false,
+    _remoteCalendarsStarted: false,
+    googleCalendarManager: null,
+    microsoftCalendarManager: null,
+  };
+  Object.assign(fakeThis, overrides);
+  databaseManager.claimSignedOutCalendarLogins = () => 0;
+  t.after(() => {
+    delete databaseManager.claimSignedOutCalendarLogins;
+    for (const name of Object.keys(overrides)) {
+      if (original[name]) Object.defineProperty(fakeThis, name, original[name]);
+      else delete fakeThis[name];
+    }
+  });
+}
+
+test("a failed guest calendar claim retries without rebroadcasting the account scope", async (t) => {
+  watchCalendarScope(t);
+  let attempts = 0;
+  let reloads = 0;
+  databaseManager.claimSignedOutCalendarLogins = () => {
+    if (++attempts === 1) throw new Error("temporary claim failure");
+    return 1;
+  };
+  fakeThis.googleCalendarManager = { accountChanged: () => reloads++, stop() {} };
+  tokenState = { token: "guest-claim-token", generation: 81 };
+  await setScope("guest-claim-account", 81);
+  assert.equal(reloads, 1);
+  broadcasts.length = 0;
+  await setScope("guest-claim-account", 81);
+  await setScope("guest-claim-account", 81);
+  assert.equal(attempts, 2);
+  assert.equal(reloads, 2, "a successful claim reloads the newly visible logins once");
+  assert.deepEqual(broadcasts, []);
+});
+
+function installCalendarManagers(t, read) {
+  const Google = require("../../src/helpers/googleCalendarManager");
+  const Microsoft = require("../../src/helpers/microsoftCalendarManager");
+  const scheduler = { scheduleNextMeeting() {} };
+  const db = {
+    getGoogleAccounts: () => read("google"),
+    getMicrosoftAccounts: () => read("microsoft"),
+  };
+  const google = new Google(db, {}, scheduler);
+  const microsoft = new Microsoft(db, scheduler);
+  fakeThis.googleCalendarManager = google;
+  fakeThis.microsoftCalendarManager = microsoft;
+  google.fetchCalendars = microsoft.fetchCalendars = async () => {};
+  google.syncEvents = microsoft.syncEvents = async () => {};
+  t.after(() => {
+    google.stop();
+    microsoft.stop();
+  });
+  return { google, microsoft };
+}
+
+test("a failed calendar switch or sign-out clears addresses and retries only the failed provider", async (t) => {
+  watchCalendarScope(t);
+  const updates = [];
+  t.mock.method(electronStub.BrowserWindow, "getAllWindows", () => [
+    {
+      isDestroyed: () => false,
+      webContents: { send: (channel, data) => updates.push([channel, data.accounts]) },
+    },
+  ]);
+  let failing;
+  const read = (provider) => {
+    if (failing === provider) throw new Error("temporary read failure");
+    const email = `${databaseManager.activeAccountId ?? "guest"}@test`;
+    return provider === "google" ? [{ email }] : [{ email, tenantId: "tenant" }];
+  };
+  const { google, microsoft } = installCalendarManagers(t, read);
+  tokenState = { token: "calendar-switch-a", generation: 82 };
+  await setScope("a", 82);
+  google.start();
+  assert.equal(google.isConnected(), true);
+  assert.equal(microsoft.isConnected(), true);
+
+  for (const [provider, manager, channel] of [
+    ["google", google, "gcal"],
+    ["microsoft", microsoft, "mcal"],
+  ]) {
+    const previousSignal = manager._syncAbort.signal;
+    failing = provider;
+    updates.length = 0;
+    if (provider === "google") {
+      tokenState = { token: "calendar-switch-b", generation: 83 };
+      await setScope("b", 83);
+    } else {
+      handleAuthTokenChange({ token: null, generation: 84 });
+    }
+    assert.equal(previousSignal.aborted, true);
+    assert.equal(manager.isConnected(), false);
+    assert.equal(manager.syncRunner.timer, null);
+    assert.deepEqual(updates.find(([name]) => name === `${channel}-connection-changed`)[1], []);
+    assert.ok(updates.some(([name]) => name === `${channel}-events-synced`));
+
+    const retry = () => setScope(databaseManager.activeAccountId, tokenState.generation);
+    await retry();
+    const shouldRun = Boolean(manager._started);
+    failing = null;
+    updates.length = 0;
+    broadcasts.length = 0;
+    await retry();
+    await retry();
+    assert.deepEqual(updates, [
+      [`${channel}-connection-changed`, read(provider)],
+      [`${channel}-events-synced`, undefined],
+    ]);
+    assert.deepEqual(broadcasts, []);
+    assert.equal(manager.isConnected(), true);
+    assert.equal(Boolean(manager.syncRunner.timer), shouldRun);
+  }
+});
+
+test("policy starts both calendar providers independently and a retry respects a policy stop", async (t) => {
+  useProductLifecycle(t);
+  watchCalendarScope(t);
+  fakeThis.databaseManager = databaseManager;
+  t.mock.method(electronStub.net, "fetch", async () =>
+    Response.json({ data: { managed: false, policy: null, policyUpdatedAt: null } })
+  );
+  const move = async (account) => {
+    handleAuthTokenChange({ token: `policy-${account}`, generation: tokenState.generation + 1 });
+    await setScope(account, tokenState.generation);
+    await fakeThis.refreshEffectivePolicy();
+  };
+  let failRead = false;
+  const { google, microsoft } = installCalendarManagers(t, (provider) => {
+    const account = databaseManager.activeAccountId;
+    if (failRead && provider === "google" && (account === "c" || google._started))
+      throw new Error("temporary read failure");
+    return [{ email: `${account}@test` }];
+  });
+  await move("a");
+  ipcPrototype.startPolicyCalendars.call(fakeThis);
+  assert.ok(google.syncRunner.timer && microsoft.syncRunner.timer);
+
+  // B fails only on policy startup. C also fails on the initial scope reload.
+  for (const account of ["b", "c"]) {
+    failRead = true;
+    await move(account);
+    assert.equal(google.syncRunner.timer, null);
+    const healthyTimer = microsoft.syncRunner.timer;
+    assert.ok(healthyTimer);
+    assert.deepEqual(fakeThis._pendingCalendarReloads, [google]);
+    failRead = false;
+    if (account === "c") fakeThis._stopRemoteProductWork();
+    await setScope(account, tokenState.generation);
+    assert.deepEqual(fakeThis._pendingCalendarReloads, []);
+    if (account === "c") {
+      assert.equal(google.syncRunner.timer, null);
+      assert.equal(microsoft.syncRunner.timer, null);
+      fakeThis._startRemoteProductWork();
+    } else {
+      assert.equal(microsoft.syncRunner.timer, healthyTimer);
+    }
+    assert.ok(google.syncRunner.timer && microsoft.syncRunner.timer);
+  }
+});
+
+test("account deletion cannot clear, reset, or restart a replacement sign-in", async (t) => {
+  const { win } = await signOutUpdater(t, 204);
+  const replacement = { token: "replacement", generation: 205 };
+  win.webContents.session.clearStorageData = async () => {
+    tokenState = replacement;
+  };
+  t.mock.method(electronStub.BrowserWindow, "fromWebContents", () => win);
+  const event = { sender: {} };
+  const clear = handlers.get("auth-clear-session");
+  assert.equal((await clear(event, 204)).code, "AUTH_CONTEXT_CHANGED");
+  for (const [channel, args] of [
+    ["auth-clear-session", [204]],
+    ["db-shared-dictionary-clear", [undefined, 204]],
+    ["cleanup-app", [204]],
+  ]) {
+    assert.equal(
+      (await handlers.get(channel)(event, ...args)).code,
+      "AUTH_CONTEXT_CHANGED",
+      channel
+    );
+  }
+  // The unguarded handler would try to call app.relaunch/quit, absent in this stub.
+  await handlers.get("relaunch-app")(event, 204);
+  assert.deepEqual(tokenState, replacement);
+});
+
+test("folder handlers mirror other accounts' released notes without returning them", async (t) => {
+  const originals = {
+    _mirrorRemovedFolder: fakeThis._mirrorRemovedFolder,
+    _asyncMirrorWrite: fakeThis._asyncMirrorWrite,
+  };
+  t.after(() => {
+    Object.assign(fakeThis, originals);
+    delete databaseManager.deleteFolder;
+    delete databaseManager.hardDeleteFolder;
+    delete databaseManager.relocateRevokedFolder;
+  });
+  const released = [
+    { id: 21, title: "Salary review", account_id: "other-account", deleted_at: null },
+  ];
+  const mirroredResults = [];
+  const rewritten = [];
+  fakeThis._mirrorRemovedFolder = (result) => mirroredResults.push(result);
+  fakeThis._asyncMirrorWrite = (note) => rewritten.push(note.id);
+  databaseManager.deleteFolder = (id) => ({
+    success: true,
+    id,
+    folderIds: [id],
+    noteIds: [3],
+    relocatedNotes: released,
+  });
+  const unfiled = { id: 4, title: "Mine", account_id: "active-account" };
+  databaseManager.hardDeleteFolder = (id) => ({
+    success: true,
+    id,
+    noteIds: [3],
+    relocatedNotes: [...released, unfiled],
+    preservedNotes: [],
+    unfiledNotes: [unfiled],
+  });
+  const fork = { id: 30, title: "Draft (fork)" };
+  databaseManager.relocateRevokedFolder = () => ({
+    success: true,
+    folder: null,
+    relocatedNotes: [fork],
+    unfiledNotes: [],
+    deletedNoteIds: [],
+    releasedNotes: released,
+  });
+
+  const deleted = await handlers.get("db-delete-folder")({}, 7);
+  assert.deepEqual(deleted, { success: true, id: 7, folderIds: [7], noteIds: [3] });
+  const hardDeleted = await handlers.get("db-hard-delete-folder")({}, 7);
+  assert.deepEqual(hardDeleted, {
+    success: true,
+    id: 7,
+    noteIds: [3],
+    preservedNotes: [],
+    unfiledNotes: [unfiled],
+  });
+  // Main still rewrote the released notes' mirror files.
+  assert.deepEqual(
+    mirroredResults.map((result) => result.relocatedNotes.map((note) => note.id)),
+    [[21], [21, 4]]
+  );
+
+  const relocated = await handlers.get("db-relocate-revoked-folder")({}, 7, 1, false);
+  assert.deepEqual(relocated, {
+    success: true,
+    folder: null,
+    relocatedNotes: [fork],
+    unfiledNotes: [],
+    deletedNoteIds: [],
+  });
+  assert.deepEqual(rewritten.sort(), [21, 30]);
+  // Let the handlers' deferred broadcasts land here, not in a later test.
+  await new Promise((resolve) => setImmediate(resolve));
+  broadcasts.length = 0;
+});
+
+test("device erasure revokes the deleted account's Google logins, by refresh token, before removing its rows", async (t) => {
+  const originalTokenState = tokenState;
+  const originalManager = fakeThis.googleCalendarManager;
+  const calls = [];
+  const GoogleCalendarManager = require("../../src/helpers/googleCalendarManager");
+  const google = new GoogleCalendarManager({
+    getAllGoogleTokens: () => [
+      { account_id: "deleted-account", access_token: "expired", refresh_token: "deleted" },
+      { account_id: "deleted-account", access_token: "no-refresh" },
+      { account_id: "another-account", access_token: "other", refresh_token: "other" },
+    ],
+  });
+  google.oauth.revokeToken = async (token) => calls.push(`revoke ${token}`);
+  google.accountChanged = () => {};
+  t.after(() => {
+    fakeThis.googleCalendarManager = originalManager;
+    delete connectorManager.disconnectAll;
+    delete databaseManager.deleteAccountData;
+    tokenState = originalTokenState;
+  });
+  tokenState = { token: "delete-calendar-token", generation: 92 };
+  await setScope("deleted-account", 92);
+  fakeThis.googleCalendarManager = google;
+  connectorManager.disconnectAll = async ({ erasingDevice }) =>
+    calls.push(erasingDevice ? "revoke shared grants" : "keep shared grants");
+  databaseManager.deleteAccountData = () => {
+    calls.push("delete");
+    return { deletedNoteIds: [], relocatedNotes: [] };
+  };
+  const remove = (erasingDevice) =>
+    handlers.get("delete-account-data")({}, "deleted-account", 92, { erasingDevice });
+  assert.equal((await remove(false)).success, true);
+  assert.equal((await remove(true)).success, true);
+  assert.deepEqual(calls, [
+    "keep shared grants",
+    "delete",
+    "revoke deleted",
+    "revoke no-refresh",
+    "revoke shared grants",
+    "delete",
+  ]);
+
+  calls.length = 0;
+  google.oauth.revokeToken = async () => {
+    tokenState = { token: "replacement", generation: 93 };
+  };
+  assert.equal((await remove(true)).code, "AUTH_CONTEXT_CHANGED");
+  assert.deepEqual(calls, [], "a changed sign-in stops connector and local cleanup");
+});
+
+for (const boundary of ["token rotation", "account switch", "sign-out", "away and back"]) {
+  test(`a disconnected Sarvam capture retains its original account through batch fallback after ${boundary}`, async (t) => {
+    const { EventEmitter } = require("node:events");
+    const originalAccount = databaseManager.activeAccountId;
+    const originalToken = tokenState;
+    const overrides = [
+      "_dictationStreaming",
+      "_dictationConnectPromise",
+      "_dictationIdleTimer",
+      "environmentManager",
+    ];
+    const previous = Object.getOwnPropertyDescriptors(fakeThis);
+    let keyReads = 0;
+    Object.assign(fakeThis, {
+      _dictationStreaming: null,
+      _dictationConnectPromise: null,
+      _dictationIdleTimer: null,
+      environmentManager: {
+        getSarvamKey() {
+          keyReads++;
+          if (keyReads === 1) throw new Error("Network disconnected");
+          return "";
+        },
+      },
+    });
+    const messages = [];
+    const sender = Object.assign(new EventEmitter(), {
+      id: 17,
+      send: (channel, data) => messages.push({ channel, data }),
+    });
+    t.after(() => {
+      sender.emit("destroyed");
+      databaseManager.activeAccountId = originalAccount;
+      tokenState = originalToken;
+      for (const key of overrides) {
+        if (previous[key]) Object.defineProperty(fakeThis, key, previous[key]);
+        else delete fakeThis[key];
+      }
+    });
+    const signIn = async (accountId) => {
+      handleAuthTokenChange({ token: "test-bearer", generation: tokenState.generation + 1 });
+      await setScope(accountId, tokenState.generation);
+      await fakeThis.refreshEffectivePolicy();
+    };
+    await signIn("sarvam-owner");
+    eventHandlers.get("dictation-realtime-reserve")({ sender }, "take");
+    const first = await handlers.get("dictation-realtime-start")(
+      { sender },
+      {
+        provider: "sarvam",
+        mode: "byok",
+        model: "saaras:v4",
+        sarvamCaptureId: "take",
+      }
+    );
+    assert.equal(first.error, "Network disconnected");
+    assert.equal(fakeThis._dictationStreaming, null);
+    if (boundary === "sign-out") {
+      handleAuthTokenChange({ token: null, generation: tokenState.generation + 1 });
+    } else {
+      await signIn(boundary === "token rotation" ? "sarvam-owner" : "other");
+      if (boundary === "away and back") await signIn("sarvam-owner");
+    }
+    const result = await handlers.get("proxy-sarvam-transcription")(
+      { sender },
+      {
+        sarvamCaptureId: "take",
+        model: "saaras:v4",
+        audioBuffer: new Uint8Array(20).buffer,
+      }
+    );
+    const sameOwner = boundary === "token rotation";
+    assert.equal(result.code, sameOwner ? "API_KEY_MISSING" : "AUTH_CONTEXT_CHANGED");
+    assert.equal(keyReads, sameOwner ? 2 : 1);
+    assert.equal(
+      messages.some(
+        ({ data }) => data?.code === "AUTH_CONTEXT_CHANGED" && data.sarvamCaptureId === "take"
+      ),
+      !sameOwner
+    );
+  });
+}
+
+test("a Sarvam capture begun signed out falls back to batch for the account that signs in", async (t) => {
+  const { EventEmitter } = require("node:events");
+  const originalAccount = databaseManager.activeAccountId;
+  const originalToken = tokenState;
+  const overrides = [
+    "_dictationStreaming",
+    "_dictationConnectPromise",
+    "_dictationIdleTimer",
+    "environmentManager",
+  ];
+  const previous = Object.getOwnPropertyDescriptors(fakeThis);
+  let keyReads = 0;
+  Object.assign(fakeThis, {
+    _dictationStreaming: null,
+    _dictationConnectPromise: null,
+    _dictationIdleTimer: null,
+    environmentManager: {
+      getSarvamKey() {
+        keyReads++;
+        if (keyReads === 1) throw new Error("Network disconnected");
+        return "";
+      },
+    },
+  });
+  const messages = [];
+  const sender = Object.assign(new EventEmitter(), {
+    id: 18,
+    send: (channel, data) => messages.push({ channel, data }),
+  });
+  t.after(() => {
+    sender.emit("destroyed");
+    databaseManager.activeAccountId = originalAccount;
+    tokenState = originalToken;
+    for (const key of overrides) {
+      if (previous[key]) Object.defineProperty(fakeThis, key, previous[key]);
+      else delete fakeThis[key];
+    }
+  });
+  handleAuthTokenChange({ token: null, generation: tokenState.generation + 1 });
+  await fakeThis.refreshEffectivePolicy();
+  eventHandlers.get("dictation-realtime-reserve")({ sender }, "guest-take");
+  const first = await handlers.get("dictation-realtime-start")(
+    { sender },
+    { provider: "sarvam", mode: "byok", model: "saaras:v4", sarvamCaptureId: "guest-take" }
+  );
+  assert.equal(first.error, "Network disconnected");
+  handleAuthTokenChange({ token: "test-bearer", generation: tokenState.generation + 1 });
+  await setScope("new-member", tokenState.generation);
+  await fakeThis.refreshEffectivePolicy();
+  const result = await handlers.get("proxy-sarvam-transcription")(
+    { sender },
+    { sarvamCaptureId: "guest-take", model: "saaras:v4", audioBuffer: new Uint8Array(20).buffer }
+  );
+  // The fallback reached the key, so the recording was not dropped as another account's.
+  assert.equal(result.code, "API_KEY_MISSING");
+  assert.equal(keyReads, 2);
+  assert.equal(
+    messages.some(({ data }) => data?.code === "AUTH_CONTEXT_CHANGED"),
+    false
+  );
+});
+
+for (const provider of ["google", "microsoft"]) {
+  const stages = [
+    "token",
+    "calendar",
+    "event page",
+    "retry",
+    "event body",
+    ...(provider === "microsoft" ? ["calendar page", "address", "backfill"] : []),
+  ];
+  for (const stage of stages) {
+    test(`retired ${provider} ${stage} cannot continue or disturb a resumed calendar runner`, async (t) => {
+      const context = await calendarPolicyScenario(t, provider, stage);
+      context.start();
+      await context.entered.promise;
+      await context.boundary("stop");
+      if (context.signal()) assert.equal(context.signal().aborted, true);
+      context.resume("stop");
+      await new Promise(setImmediate);
+      const timer = context.manager.syncRunner.timer;
+      context.manager.syncRunner._consecutiveFailures = 2;
+      const before = [context.requests.length, context.writes.length, context.reminders.length];
+      context.finish.resolve();
+      await new Promise(setImmediate);
+      assert.deepEqual(
+        [context.requests.length, context.writes.length, context.reminders.length],
+        before
+      );
+      assert.equal(context.manager.syncRunner.timer, timer);
+      assert.equal(context.manager.syncRunner._consecutiveFailures, 2);
+      context.manager.stop();
+      const requests = context.requests.length;
+      await context.manager.syncEvents();
+      assert.ok(
+        context.requests.length > requests,
+        "fresh manual synchronization remains permitted"
+      );
+      assert.equal(context.manager.syncRunner.timer, null);
+    });
+  }
+  for (const boundary of [
+    "policy revocation",
+    "account departure",
+    "sign-out",
+    "same-account rotation",
+  ]) {
+    test(`${provider} pending startup follows ${boundary} without reviving retired work`, async (t) => {
+      const context = await calendarPolicyScenario(t, provider, "calendar");
+      context.start();
+      const originalTimer = context.manager.syncRunner.timer;
+      await context.entered.promise;
+      await context.boundary(boundary);
+      const retired = boundary !== "same-account rotation";
+      assert.equal(context.signal().aborted, retired);
+      if (boundary === "policy revocation") assert.equal(context.manager.syncRunner.timer, null);
+      context.resume(boundary);
+      await new Promise(setImmediate);
+      const before = [context.requests.length, context.writes.length, context.reminders.length];
+      const timer = context.manager.syncRunner.timer;
+      context.finish.resolve();
+      await new Promise(setImmediate);
+      if (retired)
+        assert.deepEqual(
+          [context.requests.length, context.writes.length, context.reminders.length],
+          before
+        );
+      else {
+        assert.ok(context.requests.length > before[0]);
+        assert.ok(context.reminders.length > before[2]);
+        assert.equal(timer, originalTimer);
+      }
+      assert.equal(context.manager.syncRunner.timer, timer);
+      assert.notEqual(timer, null);
+    });
+  }
+  for (const selected of [false, true]) {
+    test(`permitted offline ${provider} startup schedules cached reminders, selected=${selected}`, async (t) => {
+      const context = await calendarPolicyScenario(t, provider, "offline");
+      if (!selected) context.calendars.length = 0;
+      context.start();
+      await new Promise(setImmediate);
+      assert.ok(context.requests.length > 0);
+      assert.equal(context.reminders.length, 1);
+      assert.notEqual(context.manager.syncRunner.timer, null);
+    });
+  }
+}
+
+for (const provider of ["google", "microsoft"]) {
+  for (const operation of ["wake", "primary selection"]) {
+    test(`retired ${provider} ${operation} cannot finalize into a resumed calendar runner`, async (t) => {
+      const context = await calendarPolicyScenario(t, provider, "event body");
+      context.manager.addAccount("saved@example.test");
+      context.manager.syncRunner.start();
+      const pending =
+        operation === "wake"
+          ? context.manager.onWakeFromSleep()
+          : context.manager.setPrimaryOnly(false);
+      const settled = Promise.allSettled([pending]);
+      await context.entered.promise;
+      context.manager.stop();
+      assert.equal(context.signal().aborted, true);
+      context.manager.start();
+      await new Promise(setImmediate);
+      context.manager.syncRunner._consecutiveFailures = 2;
+      const timer = context.manager.syncRunner.timer;
+      const before = [context.requests.length, context.writes.length, context.reminders.length];
+      context.finish.resolve();
+      await settled;
+      await new Promise(setImmediate);
+      assert.deepEqual(
+        [context.requests.length, context.writes.length, context.reminders.length],
+        before
+      );
+      assert.equal(context.manager.syncRunner.timer, timer);
+      assert.equal(context.manager.syncRunner._consecutiveFailures, 2);
+    });
+  }
+}

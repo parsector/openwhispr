@@ -1,14 +1,24 @@
+const createTempDir = require("../lib/tempDir");
 const test = require("node:test");
+
 const assert = require("node:assert/strict");
+
 const Module = require("node:module");
+
 const fs = require("node:fs");
+
 const os = require("node:os");
+
 const path = require("node:path");
+
 const vm = require("node:vm");
+
 const crypto = require("node:crypto");
+
 const ts = require("typescript");
 
 const handlersModulePath = require.resolve("../../src/helpers/ipcHandlers");
+
 const originalLoad = Module._load;
 
 // ipcHandlers and diarization.js reach for electron at load time; speaker
@@ -54,9 +64,13 @@ Module._load = function loadWithMocks(request, parent, isMain) {
 };
 
 const IPCHandlers = require(handlersModulePath);
+
 const DiarizationManager = require("../../src/helpers/diarization.js");
+
 const { mergeSessionDiarization } = require("../../src/utils/diarizationCompletion.ts");
+
 const { parseTranscriptSegments } = require("../../src/utils/parseTranscriptSegments.ts");
+
 const { serializeTranscriptSegments } = require("../../src/utils/transcriptSpeakerState.ts");
 
 test.after(() => {
@@ -72,9 +86,24 @@ const START_MS = 1792414000000;
 
 // Runs main's real _startOrSkipDiarization and resolves with the payload it
 // sends. `outcome` picks the diarized, skipped or failed path.
-const runMainDiarization = (mainSegments, { retracted = [], outcome = "diarized", finalName,
-  diarizedSource = "system", sessionConfig = null, diarizedSegments = null, onDiarize = null,
-  audioStore = null, whisperManager = null } = {}) =>
+const runMainDiarization = (
+  mainSegments,
+  {
+    retracted = [],
+    outcome = "diarized",
+    finalName,
+    diarizedSource = "system",
+    sessionConfig = null,
+    diarizedSegments = null,
+    onDiarize = null,
+    rawPcmPath = "/nonexistent/meeting.pcm",
+    captureClock = null,
+    diarizationSegments = null,
+    onMerge = null,
+    audioStore = null,
+    whisperManager = null,
+  } = {}
+) =>
   new Promise((resolve) => {
     const diarizationManager = new DiarizationManager();
     diarizationManager.isAvailable = () => outcome !== "skipped";
@@ -87,17 +116,25 @@ const runMainDiarization = (mainSegments, { retracted = [], outcome = "diarized"
     };
     diarizationManager.diarize = async (_wavPath, options) => {
       onDiarize?.(options);
-      return diarizedSegments ?? [{ start: 0, end: 120, speaker: "speaker_00" }];
+      return diarizationSegments ?? diarizedSegments ?? [{ start: 0, end: 120, speaker: "speaker_00" }];
     };
+    if (onMerge) {
+      const merge = diarizationManager.mergeWithTranscript.bind(diarizationManager);
+      diarizationManager.mergeWithTranscript = (rows, ...args) => {
+        onMerge(rows);
+        return merge(rows, ...args);
+      };
+    }
     if (finalName) {
       const merge = diarizationManager.mergeWithTranscript.bind(diarizationManager);
-      diarizationManager.mergeWithTranscript = (...args) => merge(...args).map((seg) => ({ ...seg, speakerName: finalName }));
+      diarizationManager.mergeWithTranscript = (...args) =>
+        merge(...args).map((seg) => ({ ...seg, speakerName: finalName }));
     }
 
     const handlers = Object.create(IPCHandlers.prototype);
     Object.assign(handlers, {
       diarizationManager,
-      speakerDiarizationEnabled: true,
+      speakerDiarizationEnabled: outcome !== "disabled",
       _diarizationSpeakerReservations: new Map(),
       _reconcileLiveSpeakerState: () => new Map(),
       meetingAudioStore: audioStore,
@@ -110,7 +147,7 @@ const runMainDiarization = (mainSegments, { retracted = [], outcome = "diarized"
 
     handlers._startOrSkipDiarization(
       "diar-1",
-      "/nonexistent/meeting.pcm",
+      rawPcmPath,
       START_MS,
       mainSegments,
       win,
@@ -119,7 +156,9 @@ const runMainDiarization = (mainSegments, { retracted = [], outcome = "diarized"
       1,
       diarizedSource,
       0,
-      retracted
+      retracted,
+      null,
+      captureClock
     );
   });
 
@@ -137,6 +176,7 @@ const runRendererCompletion = (live, payload, seed = []) => {
 };
 
 const stripIds = (segments) => segments.map(({ id: _id, ...segment }) => segment);
+
 const rows = (segments) => segments.map((segment) => [segment.source, segment.text]);
 
 const assertNoEpochTimestamps = (segments) => {
@@ -149,6 +189,7 @@ const assertNoEpochTimestamps = (segments) => {
 };
 
 const echoed = "let's ship the pricing page on friday";
+
 const liveWithEcho = [
   { id: "seg-1", source: "mic", text: "morning everyone", timestamp: START_MS + 2000 },
   { id: "seg-2", source: "system", text: echoed, timestamp: START_MS + 10000 },
@@ -165,11 +206,19 @@ const liveWithEcho = [
 
 test("main final analysis finds the prior row by its ingestion id", async () => {
   // Execute the real main-process ingestion helpers with a captured IPC send.
-  const source = ts.createSourceFile("ipcHandlers.js", fs.readFileSync(handlersModulePath, "utf8"), ts.ScriptTarget.Latest, true);
+  const source = ts.createSourceFile(
+    "ipcHandlers.js",
+    fs.readFileSync(handlersModulePath, "utf8"),
+    ts.ScriptTarget.Latest,
+    true
+  );
   const arrows = new Map();
   const visit = (node) => {
-    if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) &&
-        ["storeMeetingDiarizationSegment", "sendMeetingFinalSegment"].includes(node.name.text)) {
+    if (
+      ts.isVariableDeclaration(node) &&
+      ts.isIdentifier(node.name) &&
+      ["storeMeetingDiarizationSegment", "sendMeetingFinalSegment"].includes(node.name.text)
+    ) {
       arrows.set(node.name.text, node.initializer.getText(source));
     }
     ts.forEachChild(node, visit);
@@ -177,14 +226,28 @@ test("main final analysis finds the prior row by its ingestion id", async () => 
   visit(source);
   const stored = [];
   const sent = [];
-  const context = { crypto, meetingConnectionOptions: { sessionId: "diar-1" }, meetingNoteId: null,
-    meetingDiarizationSegments: stored, appendMeetingLocalTranscript() {} };
+  const context = {
+    crypto,
+    require: Module.createRequire(handlersModulePath),
+    liveSpeakerIdentifier: { activeRunId: null },
+    meetingLiveIdentifications: [],
+    pickIdentificationForPoint: require("../../src/helpers/speakerRangeMatch").pickIdentificationForPoint,
+    meetingConnectionOptions: { sessionId: "diar-1" },
+    meetingNoteId: null,
+    meetingDiarizationSegments: stored,
+    appendMeetingLocalTranscript() {},
+  };
   const store = vm.runInNewContext(`(${arrows.get("storeMeetingDiarizationSegment")})`, context);
   const sendFinal = vm.runInNewContext(`(${arrows.get("sendMeetingFinalSegment")})`, {
-    ...context, storeMeetingDiarizationSegment: store,
+    ...context,
+    storeMeetingDiarizationSegment: store,
   });
-  sendFinal({ text: "hello", source: "system", timestamp: START_MS + 1000,
-    send: (channel, row) => sent.push([channel, row]) });
+  sendFinal({
+    text: "hello",
+    source: "system",
+    timestamp: START_MS + 1000,
+    send: (channel, row) => sent.push([channel, row]),
+  });
   const id = stored[0].id;
   assert.match(id, /^[0-9a-f]{8}-[0-9a-f-]{27,}$/i);
   assert.equal(stored[0].diarizationRunId, "diar-1");
@@ -194,7 +257,10 @@ test("main final analysis finds the prior row by its ingestion id", async () => 
   assert.equal(payload.segments[0].id, id);
   assert.deepEqual(payload.segments[0].uncertainty, { reason: "changed_after_final" });
   assert.deepEqual(payload.segments[0].finalRevision, {
-    fromSpeaker: undefined, toSpeaker: "speaker_0", fromName: "Alex", toName: "Sam",
+    fromSpeaker: undefined,
+    toSpeaker: "speaker_0",
+    fromName: "Alex",
+    toName: "Sam",
   });
   // This fixture injects an automatic name without an owning note or acoustic
   // evaluation. The final commit correctly refuses it; ingestion-id matching
@@ -202,33 +268,45 @@ test("main final analysis finds the prior row by its ingestion id", async () => 
   assert.equal(payload.segments[0].speakerName, null);
   assert.equal(payload.segments[0].speakerDecision.scopeFailure, "note_missing");
   assert.equal(payload.segments[0].speakerDecision.acceptedProfileId, null);
-  const merged = runRendererCompletion([
-    { id, source: "system", text: "hello", timestamp: START_MS + 1000, speakerName: "Alex" },
-  ], payload);
+  const merged = runRendererCompletion(
+    [{ id, source: "system", text: "hello", timestamp: START_MS + 1000, speakerName: "Alex" }],
+    payload
+  );
   assert.equal(merged.length, 1);
   assert.equal(merged[0].id, id);
   assert.equal(merged[0].timestamp, 1);
   assert.equal(merged[0].speakerName, undefined);
   assert.equal(merged[0].speakerIsPlaceholder, true);
   assert.equal(merged[0].speakerBoundary.refusalReason, "scope_missing");
-  assert.equal(merged[0].speakerBoundary.proposedDecisionId, payload.segments[0].speakerDecision.decisionId);
+  assert.equal(
+    merged[0].speakerBoundary.proposedDecisionId,
+    payload.segments[0].speakerDecision.decisionId
+  );
 });
 
 test("two-person expectation leaves remote clustering automatic and preserves two voices", async () => {
   let diarizeOptions;
-  const payload = await runMainDiarization([
-    { id: "remote-1", source: "system", text: "hello", timestamp: START_MS + 1000 },
-    { id: "remote-2", source: "system", text: "goodbye", timestamp: START_MS + 11000 },
-  ], {
-    sessionConfig: { enabled: true, explicit: true, expectedCount: 2 },
-    diarizedSegments: [
-      { start: 0, end: 6, speaker: "speaker_00" },
-      { start: 10, end: 16, speaker: "speaker_01" },
+  const payload = await runMainDiarization(
+    [
+      { id: "remote-1", source: "system", text: "hello", timestamp: START_MS + 1000 },
+      { id: "remote-2", source: "system", text: "goodbye", timestamp: START_MS + 11000 },
     ],
-    onDiarize: (options) => { diarizeOptions = options; },
-  });
+    {
+      sessionConfig: { enabled: true, explicit: true, expectedCount: 2 },
+      diarizedSegments: [
+        { start: 0, end: 6, speaker: "speaker_00" },
+        { start: 10, end: 16, speaker: "speaker_01" },
+      ],
+      onDiarize: (options) => {
+        diarizeOptions = options;
+      },
+    }
+  );
   assert.equal(Object.hasOwn(diarizeOptions, "numSpeakers"), false);
-  assert.deepEqual(payload.segments.map((row) => row.speaker), ["speaker_0", "speaker_1"]);
+  assert.deepEqual(
+    payload.segments.map((row) => row.speaker),
+    ["speaker_0", "speaker_1"]
+  );
 });
 
 test("a bleed-flagged mic segment that duplicates system text never keeps its epoch timestamp", async () => {
@@ -244,16 +322,19 @@ test("a bleed-flagged mic segment that duplicates system text never keeps its ep
 });
 
 const racing = "sounds good to me";
+
 // During disconnect a system final retracted seg-2 in main; the retract event
 // arrived after the renderer's stop and was ignored.
 const liveWithLateRetract = [
   { id: "seg-1", source: "system", text: "any objections", timestamp: START_MS + 1000 },
   { id: "seg-2", source: "mic", text: racing, timestamp: START_MS + 4000 },
 ];
+
 const mainAfterLateRetract = [
   { source: "system", text: "any objections", timestamp: START_MS + 1000 },
   { source: "system", text: racing, timestamp: START_MS + 4500 },
 ];
+
 const lateRetracts = [{ source: "mic", text: racing, timestamp: START_MS + 4000 }];
 
 test("a mic segment retracted after the renderer stopped listening is removed from the note", async () => {
@@ -315,11 +396,14 @@ test("post-session mic dedupe only looks at system text within 6 seconds", () =>
 });
 
 test("resumed diarization persists recording-relative seconds instead of session seconds", async () => {
-  const payload = await runMainDiarization([
-    { id: "resumed", source: "system", text: "hello", timestamp: START_MS + 10000 },
-  ], {
-    audioStore: { status: () => ({ startedAt: START_MS - 600000, recordingId: "recording-uuid" }) },
-  });
+  const payload = await runMainDiarization(
+    [{ id: "resumed", source: "system", text: "hello", timestamp: START_MS + 10000 }],
+    {
+      audioStore: {
+        status: () => ({ startedAt: START_MS - 600000, recordingId: "recording-uuid" }),
+      },
+    }
+  );
   const [row] = runRendererCompletion([], payload);
   assert.equal(row.timestamp, 610);
   assert.equal(row.recordingOrigin, START_MS - 600000);
@@ -329,19 +413,128 @@ test("resumed diarization persists recording-relative seconds instead of session
 
 test("undiarized alignment uses the manifest UUID and keeps its source track", async () => {
   const audioStore = {
-    status: () => ({ startedAt: START_MS, recordingId: "recording-uuid", tracks: {
-      system: { sampleCount: 5 * 24000, chunks: [{ startSample: 0, sampleCount: 5 * 24000 }] },
-    } }),
+    status: () => ({
+      startedAt: START_MS,
+      recordingId: "recording-uuid",
+      tracks: {
+        system: { sampleCount: 5 * 24000, chunks: [{ startSample: 0, sampleCount: 5 * 24000 }] },
+      },
+    }),
     span: () => ({ state: "available", wav: Buffer.from("wav"), partial: false }),
   };
-  const whisperManager = { currentServerModel: "tiny", serverManager: {
-    ready: true, isRemote: false,
-    transcribe: async () => ({ segments: [{ text: "hello", start: 1, end: 1.6 }] }),
-  } };
-  const payload = await runMainDiarization([
-    { id: "undiarized", source: "system", text: "hello", timestamp: START_MS + 3000 },
-  ], { outcome: "skipped", audioStore, whisperManager });
+  const whisperManager = {
+    currentServerModel: "tiny",
+    serverManager: {
+      ready: true,
+      isRemote: false,
+      transcribe: async () => ({ segments: [{ text: "hello", start: 1, end: 1.6 }] }),
+    },
+  };
+  const payload = await runMainDiarization(
+    [{ id: "undiarized", source: "system", text: "hello", timestamp: START_MS + 3000 }],
+    { outcome: "skipped", audioStore, whisperManager }
+  );
   assert.deepEqual(payload.segments[0].audioSpan, {
-    recordingId: "recording-uuid", trackId: "system", startSample: 24000, endSample: 38400,
+    recordingId: "recording-uuid",
+    trackId: "system",
+    startSample: 24000,
+    endSample: 38400,
   });
+});
+
+test("an interrupted PCM copy closes and removes the partial WAV", async (t) => {
+  const dir = createTempDir(path.join(os.tmpdir(), "ow-pcm-copy-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const raw = path.join(dir, "meeting.pcm");
+  fs.writeFileSync(raw, Buffer.alloc(48000));
+  const create = fs.createWriteStream;
+  let output;
+  t.mock.method(fs, "createWriteStream", (file, options) => {
+    output = create(file, options);
+    output.once("open", (fd) => {
+      fs.writeSync(fd, "RIFF");
+      output.destroy(Object.assign(new Error("Disk full"), { code: "ENOSPC" }));
+    });
+    return output;
+  });
+  await assert.rejects(new DiarizationManager().convertRawPcmToWav(raw, 24000), { code: "ENOSPC" });
+  assert.ok(output.closed);
+  assert.equal(fs.existsSync(output.path), false);
+  assert.equal(fs.statSync(raw).size, 48000);
+});
+
+test("disabled or unavailable diarization removes the recording and delivers the transcript", async (t) => {
+  const dir = createTempDir(path.join(os.tmpdir(), "ow-diarization-skip-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const rawPcmPath = path.join(dir, "meeting.pcm");
+  const segments = [{ source: "mic", text: "Good morning", timestamp: START_MS }];
+  for (const outcome of ["disabled", "skipped"]) {
+    fs.writeFileSync(rawPcmPath, "audio");
+    const result = await runMainDiarization(segments, { outcome, rawPcmPath });
+    assert.deepEqual(rows(result.segments), rows(segments));
+    assert.equal(fs.existsSync(rawPcmPath), false);
+  }
+});
+
+test("speaker matching uses wall time across gaps while stored audio stays compact", async () => {
+  const { createMeetingCaptureClock } = require("../../src/helpers/meetingCaptureClock");
+  const clock = createMeetingCaptureClock();
+  clock.append(Buffer.alloc(48000), START_MS);
+  clock.append(Buffer.alloc(48000 * 6), START_MS + 60000);
+  const payload = await runMainDiarization(
+    [
+      { text: "After the pause.", source: "system", timestamp: START_MS + 60000 },
+      { text: "Another voice.", source: "system", timestamp: START_MS + 64000 },
+    ],
+    {
+      captureClock: clock,
+      diarizationSegments: [
+        { start: 1, end: 4, speaker: "speaker_00" },
+        { start: 4, end: 7, speaker: "speaker_01" },
+      ],
+    }
+  );
+  assert.deepEqual(
+    payload.segments.map(({ timestamp, speaker }) => [timestamp, speaker]),
+    [
+      [60, "speaker_0"],
+      [64, "speaker_1"],
+    ]
+  );
+});
+
+test("an epoch end time is normalized with its start, and never sent", async () => {
+  const payload = await runMainDiarization(
+    [
+      {
+        source: "system",
+        text: "a ranged row",
+        timestamp: START_MS + 200,
+        endTimestamp: START_MS + 4800,
+        speaker: "speaker_0",
+      },
+    ],
+    { outcome: "skipped" }
+  );
+
+  const [segment] = payload.segments;
+  assert.equal(segment.speaker, "speaker_0");
+  assert.equal("endTimestamp" in segment, false);
+});
+
+test("the merge receives a ranged row's end in seconds", async () => {
+  let mergedRows = null;
+  await runMainDiarization(
+    [
+      {
+        source: "system",
+        text: "a ranged row",
+        timestamp: START_MS + 200,
+        endTimestamp: START_MS + 4800,
+      },
+    ],
+    { onMerge: (rows) => (mergedRows = rows) }
+  );
+
+  assert.deepEqual([mergedRows[0].timestamp, mergedRows[0].endTimestamp], [0.2, 4.8]);
 });

@@ -247,19 +247,19 @@ test("arrow keys select the active row and only the explicit create row creates"
   assert.ok(
     happyWindow.document
       .querySelector('[data-speaker-picker-index="0"]')
-      .className.includes("bg-foreground/10")
+      .className.includes("bg-text-primary/10")
   );
   await act(() => pressKey("ArrowDown"));
   assert.ok(
     happyWindow.document
       .querySelector('[data-speaker-picker-index="1"]')
-      .className.includes("bg-foreground/10")
+      .className.includes("bg-text-primary/10")
   );
   await act(() => pressKey("ArrowUp"));
   assert.ok(
     happyWindow.document
       .querySelector('[data-speaker-picker-index="0"]')
-      .className.includes("bg-foreground/10")
+      .className.includes("bg-text-primary/10")
   );
   await act(() => pressKey("ArrowDown"));
   await act(() => pressEnter());

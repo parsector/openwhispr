@@ -76,7 +76,7 @@ const chip = (email, state = { status: "draft" }) => ({ email, state });
 const bars = (markup) =>
   [...markup.matchAll(/<div[^>]*role="alert"[^>]*class="([^"]*)"[^>]*>([\s\S]*?)<\/div>/g)].map(
     ([, className, body]) => ({
-      tone: className.includes("bg-warning") ? "warning" : "error",
+      tone: className.includes("bg-amber-solid") ? "warning" : "error",
       body,
       action: body.match(/<button[^>]*>([^<]*)<\/button>/)?.[1] ?? null,
     })
@@ -326,7 +326,7 @@ test("a clean run keeps the form with Send turned into its confirmation", async 
   });
 
   // The host closes the dialog after a moment; until then the button says what happened.
-  const [button] = markup.match(/<button[^>]*bg-success[^>]*>[\s\S]*?<\/button>/) ?? [""];
+  const [button] = markup.match(/<button[^>]*bg-green-solid[^>]*>[\s\S]*?<\/button>/) ?? [""];
   assert.match(button, /workspaces\.invite\.sentTitle\|\{&quot;count&quot;:2\}/);
   assert.match(button, /disabled=""/);
   assert.doesNotMatch(markup, /common\.cancel/);
@@ -383,8 +383,16 @@ test("suggestions render as a listbox while typing", async (t) => {
 
 test("fork invitation has no billing warning or ceiling: the seats warning offers Upgrade to billing managers and keeps Send enabled", async (t) => {
   const { render } = await loadView(t);
-  const markup = render({recipients: drafts(3), seats: {purchasedLeft: 0, ceilingLeft: 0}},
-    {canManageBilling: true, billingManager: "owner", onUpgrade() { throw new Error("checkout"); }});
+  const markup = render(
+    { recipients: drafts(3), seats: { purchasedLeft: 0, ceilingLeft: 0 } },
+    {
+      canManageBilling: true,
+      billingManager: "owner",
+      onUpgrade() {
+        throw new Error("checkout");
+      },
+    }
+  );
   assert.doesNotMatch(markup, /invite\.(?:upgrade|seatsNone|seatsWarning|overCeiling|seatLimit)/);
   assert.doesNotMatch(primaryButton(markup), /disabled=""/);
   assert.match(primaryButton(markup), /workspaces\.invite\.submit/);
@@ -393,8 +401,16 @@ test("fork invitation has no billing warning or ceiling: the seats warning offer
 
 test("fork invitation has no billing warning or ceiling: Upgrade isn't offered while a send is running", async (t) => {
   const { render } = await loadView(t);
-  const markup = render({recipients: drafts(3), seats: {purchasedLeft: 0, ceilingLeft: 0}},
-    {canManageBilling: true, billingManager: "owner", onUpgrade() { throw new Error("checkout"); }});
+  const markup = render(
+    { recipients: drafts(3), seats: { purchasedLeft: 0, ceilingLeft: 0 } },
+    {
+      canManageBilling: true,
+      billingManager: "owner",
+      onUpgrade() {
+        throw new Error("checkout");
+      },
+    }
+  );
   assert.doesNotMatch(markup, /invite\.(?:upgrade|seatsNone|seatsWarning|overCeiling|seatLimit)/);
   assert.doesNotMatch(primaryButton(markup), /disabled=""/);
   assert.match(primaryButton(markup), /workspaces\.invite\.submit/);
@@ -403,8 +419,16 @@ test("fork invitation has no billing warning or ceiling: Upgrade isn't offered w
 
 test("fork invitation has no billing warning or ceiling: admins without billing are told to ask the owner", async (t) => {
   const { render } = await loadView(t);
-  const markup = render({recipients: drafts(3), seats: {purchasedLeft: 0, ceilingLeft: 0}},
-    {canManageBilling: true, billingManager: "owner", onUpgrade() { throw new Error("checkout"); }});
+  const markup = render(
+    { recipients: drafts(3), seats: { purchasedLeft: 0, ceilingLeft: 0 } },
+    {
+      canManageBilling: true,
+      billingManager: "owner",
+      onUpgrade() {
+        throw new Error("checkout");
+      },
+    }
+  );
   assert.doesNotMatch(markup, /invite\.(?:upgrade|seatsNone|seatsWarning|overCeiling|seatLimit)/);
   assert.doesNotMatch(primaryButton(markup), /disabled=""/);
   assert.match(primaryButton(markup), /workspaces\.invite\.submit/);
@@ -413,8 +437,16 @@ test("fork invitation has no billing warning or ceiling: admins without billing 
 
 test("fork invitation has no billing warning or ceiling: no seats left offers Upgrade to billing managers and never says to remove everyone", async (t) => {
   const { render } = await loadView(t);
-  const markup = render({recipients: drafts(3), seats: {purchasedLeft: 0, ceilingLeft: 0}},
-    {canManageBilling: true, billingManager: "owner", onUpgrade() { throw new Error("checkout"); }});
+  const markup = render(
+    { recipients: drafts(3), seats: { purchasedLeft: 0, ceilingLeft: 0 } },
+    {
+      canManageBilling: true,
+      billingManager: "owner",
+      onUpgrade() {
+        throw new Error("checkout");
+      },
+    }
+  );
   assert.doesNotMatch(markup, /invite\.(?:upgrade|seatsNone|seatsWarning|overCeiling|seatLimit)/);
   assert.doesNotMatch(primaryButton(markup), /disabled=""/);
   assert.match(primaryButton(markup), /workspaces\.invite\.submit/);
@@ -423,8 +455,16 @@ test("fork invitation has no billing warning or ceiling: no seats left offers Up
 
 test("fork invitation has no billing warning or ceiling: no seats left tells admins without billing to ask the owner", async (t) => {
   const { render } = await loadView(t);
-  const markup = render({recipients: drafts(3), seats: {purchasedLeft: 0, ceilingLeft: 0}},
-    {canManageBilling: true, billingManager: "owner", onUpgrade() { throw new Error("checkout"); }});
+  const markup = render(
+    { recipients: drafts(3), seats: { purchasedLeft: 0, ceilingLeft: 0 } },
+    {
+      canManageBilling: true,
+      billingManager: "owner",
+      onUpgrade() {
+        throw new Error("checkout");
+      },
+    }
+  );
   assert.doesNotMatch(markup, /invite\.(?:upgrade|seatsNone|seatsWarning|overCeiling|seatLimit)/);
   assert.doesNotMatch(primaryButton(markup), /disabled=""/);
   assert.match(primaryButton(markup), /workspaces\.invite\.submit/);
@@ -433,8 +473,16 @@ test("fork invitation has no billing warning or ceiling: no seats left tells adm
 
 test("fork invitation has no billing warning or ceiling: no seats left with nobody to ask has no action", async (t) => {
   const { render } = await loadView(t);
-  const markup = render({recipients: drafts(3), seats: {purchasedLeft: 0, ceilingLeft: 0}},
-    {canManageBilling: true, billingManager: "owner", onUpgrade() { throw new Error("checkout"); }});
+  const markup = render(
+    { recipients: drafts(3), seats: { purchasedLeft: 0, ceilingLeft: 0 } },
+    {
+      canManageBilling: true,
+      billingManager: "owner",
+      onUpgrade() {
+        throw new Error("checkout");
+      },
+    }
+  );
   assert.doesNotMatch(markup, /invite\.(?:upgrade|seatsNone|seatsWarning|overCeiling|seatLimit)/);
   assert.doesNotMatch(primaryButton(markup), /disabled=""/);
   assert.match(primaryButton(markup), /workspaces\.invite\.submit/);
@@ -443,8 +491,16 @@ test("fork invitation has no billing warning or ceiling: no seats left with nobo
 
 test("fork invitation has no billing warning or ceiling: over the ceiling blocks Send with the ceiling copy", async (t) => {
   const { render } = await loadView(t);
-  const markup = render({recipients: drafts(3), seats: {purchasedLeft: 0, ceilingLeft: 0}},
-    {canManageBilling: true, billingManager: "owner", onUpgrade() { throw new Error("checkout"); }});
+  const markup = render(
+    { recipients: drafts(3), seats: { purchasedLeft: 0, ceilingLeft: 0 } },
+    {
+      canManageBilling: true,
+      billingManager: "owner",
+      onUpgrade() {
+        throw new Error("checkout");
+      },
+    }
+  );
   assert.doesNotMatch(markup, /invite\.(?:upgrade|seatsNone|seatsWarning|overCeiling|seatLimit)/);
   assert.doesNotMatch(primaryButton(markup), /disabled=""/);
   assert.match(primaryButton(markup), /workspaces\.invite\.submit/);
@@ -453,8 +509,16 @@ test("fork invitation has no billing warning or ceiling: over the ceiling blocks
 
 test("fork invitation has no billing warning or ceiling: over the ceiling shows only the ceiling bar, not the seats warning too", async (t) => {
   const { render } = await loadView(t);
-  const markup = render({recipients: drafts(3), seats: {purchasedLeft: 0, ceilingLeft: 0}},
-    {canManageBilling: true, billingManager: "owner", onUpgrade() { throw new Error("checkout"); }});
+  const markup = render(
+    { recipients: drafts(3), seats: { purchasedLeft: 0, ceilingLeft: 0 } },
+    {
+      canManageBilling: true,
+      billingManager: "owner",
+      onUpgrade() {
+        throw new Error("checkout");
+      },
+    }
+  );
   assert.doesNotMatch(markup, /invite\.(?:upgrade|seatsNone|seatsWarning|overCeiling|seatLimit)/);
   assert.doesNotMatch(primaryButton(markup), /disabled=""/);
   assert.match(primaryButton(markup), /workspaces\.invite\.submit/);
@@ -463,8 +527,16 @@ test("fork invitation has no billing warning or ceiling: over the ceiling shows 
 
 test("fork invitation has no billing warning or ceiling: no room under the ceiling uses the seat limit copy", async (t) => {
   const { render } = await loadView(t);
-  const markup = render({recipients: drafts(3), seats: {purchasedLeft: 0, ceilingLeft: 0}},
-    {canManageBilling: true, billingManager: "owner", onUpgrade() { throw new Error("checkout"); }});
+  const markup = render(
+    { recipients: drafts(3), seats: { purchasedLeft: 0, ceilingLeft: 0 } },
+    {
+      canManageBilling: true,
+      billingManager: "owner",
+      onUpgrade() {
+        throw new Error("checkout");
+      },
+    }
+  );
   assert.doesNotMatch(markup, /invite\.(?:upgrade|seatsNone|seatsWarning|overCeiling|seatLimit)/);
   assert.doesNotMatch(primaryButton(markup), /disabled=""/);
   assert.match(primaryButton(markup), /workspaces\.invite\.submit/);
@@ -632,8 +704,8 @@ test("when no email was delivered, Done doesn't read as a success", async (t) =>
 
   assert.match(markup, /workspaces\.invite\.createdTitle\|\{&quot;count&quot;:2\}/);
   assert.match(markup, /workspaces\.invite\.noEmail\|\{&quot;count&quot;:2\}/);
-  assert.doesNotMatch(markup, /sentTitle|sentMany|text-success/);
-  assert.match(markup, /text-warning/);
+  assert.doesNotMatch(markup, /sentTitle|sentMany|text-green/);
+  assert.match(markup, /text-amber/);
   // In the description, not again in a bar beside it.
   assert.deepEqual(bars(markup), []);
 });
@@ -656,8 +728,16 @@ test("a partial send says what went out while chips still need attention", async
 
 test("fork invitation has no billing warning or ceiling: a send that's too big offers to remove the excess", async (t) => {
   const { render } = await loadView(t);
-  const markup = render({recipients: drafts(3), seats: {purchasedLeft: 0, ceilingLeft: 0}},
-    {canManageBilling: true, billingManager: "owner", onUpgrade() { throw new Error("checkout"); }});
+  const markup = render(
+    { recipients: drafts(3), seats: { purchasedLeft: 0, ceilingLeft: 0 } },
+    {
+      canManageBilling: true,
+      billingManager: "owner",
+      onUpgrade() {
+        throw new Error("checkout");
+      },
+    }
+  );
   assert.doesNotMatch(markup, /invite\.(?:upgrade|seatsNone|seatsWarning|overCeiling|seatLimit)/);
   assert.doesNotMatch(primaryButton(markup), /disabled=""/);
   assert.match(primaryButton(markup), /workspaces\.invite\.submit/);

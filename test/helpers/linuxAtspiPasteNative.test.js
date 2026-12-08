@@ -1,9 +1,15 @@
 const createTempDir = require("../lib/tempDir");
+
 const test = require("node:test");
+
 const assert = require("node:assert/strict");
+
 const fs = require("node:fs");
+
 const os = require("node:os");
+
 const path = require("node:path");
+
 const { spawnSync } = require("node:child_process");
 
 function runNativePasteTest(t, run = spawnSync) {
@@ -86,3 +92,65 @@ for (const [reason, probe] of [
     assert.equal(skip.mock.callCount(), 1);
   });
 }
+
+const _PASTE_FIXTURE = {
+  source: "linuxAtspiPaste.c",
+  packages: ["atspi-2", "gobject-2.0", "x11", "xtst", "xext"],
+  passed: /AT-SPI paste detection and cleanup checks passed/,
+};
+
+const TEXT_MONITOR_FIXTURE = {
+  source: "linuxTextMonitorAtspi.c",
+  packages: ["atspi-2", "gobject-2.0"],
+  passed: /AT-SPI text monitor connection checks passed/,
+};
+
+// Compiles a test/native fixture, which includes a resources/ helper with libatspi
+// stubbed out, and runs it.
+function runNativeFixture(t, fixture, run) {
+  const flags = run("pkg-config", ["--cflags", "--libs", ...fixture.packages], {
+    encoding: "utf8",
+    timeout: 5000,
+  });
+  if (flags.error?.code === "ENOENT") {
+    t.skip("pkg-config unavailable");
+    return;
+  }
+  assert.ifError(flags.error);
+  assert.equal(flags.signal, null, "pkg-config terminated by a signal");
+  if (flags.status !== 0) {
+    t.skip(`development libraries unavailable (${fixture.packages.join(", ")})`);
+    return;
+  }
+  const directory = createTempDir(path.join(os.tmpdir(), "openwhispr-atspi-native-"));
+  t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
+  const binary = path.join(directory, "fixture");
+  const compiled = run(
+    "cc",
+    [
+      path.join(__dirname, "../native", fixture.source),
+      "-o",
+      binary,
+      ...flags.stdout.trim().split(/\s+/),
+      "-lm",
+    ],
+    { encoding: "utf8", timeout: 10_000 }
+  );
+  if (compiled.error?.code === "ENOENT") {
+    t.skip("C compiler unavailable");
+    return;
+  }
+  assert.ifError(compiled.error);
+  assert.equal(compiled.status, 0, compiled.stderr);
+
+  const result = run(binary, [], { encoding: "utf8", timeout: 5000 });
+  assert.ifError(result.error);
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, fixture.passed);
+}
+
+test(
+  "native text monitor starts AT-SPI with direct application connections disabled",
+  { skip: process.platform !== "linux", timeout: 30_000 },
+  (t) => runNativeFixture(t, TEXT_MONITOR_FIXTURE, spawnSync)
+);

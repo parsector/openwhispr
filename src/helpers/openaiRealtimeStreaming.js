@@ -1,7 +1,16 @@
 const { textLength } = require("./logRedaction");
 const WebSocket = require("ws");
 const debugLogger = require("./debugLogger");
+const {
+  closedBeforeReady,
+  connectTimeoutError,
+  tagWebSocketError,
+} = require("./streamingCloseError");
 const { i18nMain } = require("./i18nMain");
+const {
+  DEFAULT_OPENAI_REALTIME_MODEL,
+  getHostedTranscriptionLanguageHint,
+} = require("../utils/languageSupport.ts");
 
 const WEBSOCKET_TIMEOUT_MS = 15000;
 const DISCONNECT_TIMEOUT_MS = 3000;
@@ -45,7 +54,7 @@ async function createSocketWithTimeout(createSocket, timeoutMs, controller) {
     timer = setTimeout(() => {
       controller.abort();
       socketPromise.then((socket) => socket?.close?.()).catch(() => {});
-      reject(new Error("Realtime socket setup timeout"));
+      reject(connectTimeoutError("Realtime socket setup timeout"));
     }, timeoutMs);
   });
   try {
@@ -57,11 +66,11 @@ async function createSocketWithTimeout(createSocket, timeoutMs, controller) {
 
 // Realtime transcription takes ISO-639-1 like the batch endpoint, so a
 // registry code such as "zh-TW" is reduced to its base; "auto" means no pin.
-function normalizeLanguage(language) {
+function normalizeLanguage(language, model = DEFAULT_OPENAI_REALTIME_MODEL) {
   if (typeof language !== "string") return null;
   const trimmed = language.trim().toLowerCase();
   if (!trimmed || trimmed === "auto") return null;
-  return trimmed.split("-")[0];
+  return getHostedTranscriptionLanguageHint(model, trimmed.split("-")[0]) ?? null;
 }
 
 class OpenAIRealtimeStreaming {
@@ -96,7 +105,7 @@ class OpenAIRealtimeStreaming {
     this.vadThreshold = DEFAULT_VAD_THRESHOLD;
     this.speechStartedCount = 0;
     this._vadEventCount = 0;
-    this.model = "gpt-4o-mini-transcribe";
+    this.model = DEFAULT_OPENAI_REALTIME_MODEL;
     this.language = null;
     this.inputRate = SAMPLE_RATE;
     this.captureRate = SAMPLE_RATE;
@@ -145,8 +154,8 @@ class OpenAIRealtimeStreaming {
     if (!this.bufferingAudio) this.beginConnecting();
 
     this.isConnecting = true;
-    this.model = model || "gpt-4o-mini-transcribe";
-    this.language = normalizeLanguage(language);
+    this.model = model || DEFAULT_OPENAI_REALTIME_MODEL;
+    this.language = normalizeLanguage(language, this.model);
     this.preconfigured = !!preconfigured;
     this.managed = options.mode === "enterprise";
     this.protocol = options.protocol ?? "openai-transcription-ga";
@@ -167,6 +176,8 @@ class OpenAIRealtimeStreaming {
     this._vadEventCount = 0;
     this._sessionExpired = false;
     this._connectionLossNotified = false;
+    this._setupError = null;
+    this._usesSocketFactory = Boolean(createSocket);
 
     const url = "wss://api.openai.com/v1/realtime?intent=transcription";
     debugLogger.debug(`${this.providerLabel} connecting`, this._logContext({ model: this.model }));
@@ -186,7 +197,7 @@ class OpenAIRealtimeStreaming {
     } catch (err) {
       this.isConnecting = false;
       this.cleanup();
-      throw this._safeError(err);
+      throw this._safeError(tagWebSocketError(err));
     } finally {
       if (this._socketSetupAbort === setupController) this._socketSetupAbort = null;
     }
@@ -198,21 +209,28 @@ class OpenAIRealtimeStreaming {
       this.connectionTimeout = setTimeout(() => {
         this.isConnecting = false;
         this.cleanup();
-        reject(new Error(`${this.providerLabel} connection timeout`));
+        reject(this._setupError ?? connectTimeoutError(`${this.providerLabel} connection timeout`));
       }, this.connectTimeoutMs);
 
       this.ws = ws;
+      // A socket this client already let go of (a cancelled or timed-out connect)
+      // still reports its own events; none may reach the callbacks.
+      const socket = ws;
 
       this.ws.on("open", () => {
+        if (this.ws !== socket) return;
         debugLogger.debug(`${this.providerLabel} WebSocket opened`, this._logContext());
       });
 
       this.ws.on("message", (data) => {
+        if (this.ws !== socket) return;
         this.handleMessage(data);
       });
 
       this.ws.on("error", (error) => {
-        error = this._safeError(error);
+        if (this.ws !== socket) return;
+        // Tagged before an enterprise session hides the message that identifies it.
+        error = this._safeError(tagWebSocketError(error));
         const wasActive = this.isConnected;
         debugLogger.error(
           `${this.providerLabel} WebSocket error`,
@@ -221,7 +239,7 @@ class OpenAIRealtimeStreaming {
         this.isConnecting = false;
         this.cleanup();
         if (this.pendingReject) {
-          this.pendingReject(error);
+          this.pendingReject(this._setupError ?? error);
           this.pendingReject = null;
           this.pendingResolve = null;
         }
@@ -233,6 +251,7 @@ class OpenAIRealtimeStreaming {
       });
 
       this.ws.on("close", (code, reason) => {
+        if (this.ws !== socket) return;
         const wasActive = this.isConnected;
         this.isConnecting = false;
         debugLogger.debug(
@@ -244,7 +263,8 @@ class OpenAIRealtimeStreaming {
           })
         );
         if (this.pendingReject) {
-          this.pendingReject(new Error(`WebSocket closed before ready (code: ${code})`));
+          const error = closedBeforeReady(`WebSocket closed before ready (code: ${code})`, code);
+          this.pendingReject(this._setupError ?? error);
           this.pendingReject = null;
           this.pendingResolve = null;
         }
@@ -455,7 +475,23 @@ class OpenAIRealtimeStreaming {
               })
             );
           }
-          this.onError?.(new Error(errMsg));
+          const error = new Error(errMsg);
+          if (this.pendingReject && !isEmptyBuffer) {
+            if (this.preconfigured || !this._usesSocketFactory) {
+              // Nothing is sent before a preconfigured session is ready, and OpenAI
+              // refuses a session.update whole, so this session will never be ready.
+              this.pendingReject(error);
+              this.pendingReject = null;
+              this.pendingResolve = null;
+              this.cleanup();
+            } else {
+              // An OpenAI-compatible server may refuse one field and apply the rest.
+              // If it never becomes ready, its own error explains why, not a timeout.
+              this._setupError ??= error;
+            }
+            break;
+          }
+          this.onError?.(error);
           break;
         }
 
@@ -476,6 +512,7 @@ class OpenAIRealtimeStreaming {
       code: /^Unexpected server response: (401|403)$/.test(error.message)
         ? "MANAGED_AUTH_REJECTED"
         : error.code,
+      ...(error.networkCode && { networkCode: error.networkCode }),
     });
   }
 
@@ -502,6 +539,7 @@ class OpenAIRealtimeStreaming {
   }
 
   _markConnected() {
+    this._setupError = null;
     this.isConnected = true;
     this.isConnecting = false;
     clearTimeout(this.connectionTimeout);
@@ -656,6 +694,16 @@ class OpenAIRealtimeStreaming {
         readyState: this.ws?.readyState,
       })
     );
+
+    if (this.pendingReject) {
+      this.pendingReject(new Error("Realtime connection cancelled"));
+      this.pendingReject = null;
+      this.pendingResolve = null;
+      this.isDisconnecting = true;
+      this.cleanup();
+      this.isDisconnecting = false;
+      return { text: this.getFullTranscript() };
+    }
 
     if (!this.ws) return { text: this.getFullTranscript() };
 

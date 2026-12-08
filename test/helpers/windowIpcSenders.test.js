@@ -1,15 +1,20 @@
 const test = require("node:test");
+
 const assert = require("node:assert/strict");
+
 const Module = require("node:module");
+
 const { EventEmitter } = require("node:events");
 
 const handlersModulePath = require.resolve("../../src/helpers/ipcHandlers");
+
 const originalLoad = Module._load;
 
 // Captures every ipcMain.handle/on registration so the registered handler
 // closures can be invoked directly against a fake `this`, mirroring the
 // scaffolding in test/helpers/retryTranscriptionHandler.test.js.
 const handlers = new Map();
+
 const onHandlers = new Map();
 
 const electronStub = {
@@ -93,6 +98,7 @@ function anything() {
 // handler closures observe the swap on their next invocation — they read
 // `this.windowManager` fresh each call, they don't capture it at registration.
 let target;
+
 function buildFakeThis() {
   target = {
     sessionId: "test-session",
@@ -120,8 +126,8 @@ function makeWindowManagerStub() {
   const mainContents = makeContents();
   const stub = {
     mainWindow: { isDestroyed: () => false, webContents: mainContents },
-    setDictationLifecycleState: (state) => {
-      calls.lifecycle.push(state);
+    setDictationLifecycleState: (...args) => {
+      calls.lifecycle.push(args);
     },
     openAgentWindow: () => calls.agent.push(["open"]),
     agentWindow: {
@@ -182,7 +188,7 @@ test("lifecycle reports are accepted only from the dictation renderer", async ()
   assert.equal(await lifecycleHandler({ sender: {} }, "recording", "take-1"), false);
   assert.deepEqual(calls.lifecycle, []);
   await lifecycleHandler(frameOf(mainContents), "recording", "take-1");
-  assert.deepEqual(calls.lifecycle, ["recording"]);
+  assert.deepEqual(calls.lifecycle, [["recording", "take-1", undefined]]);
 });
 
 test("only the dictation window opens the agent window or hands it a wake-word command", async () => {
@@ -376,4 +382,28 @@ test("conversation recovery has one owner and releases on renderer loss or commi
     (await handlers.get("db-get-agent-conversation")(frameOf(peer), 501)).has_active_turn,
     false
   );
+});
+
+test("a command transcribed in another workspace never reaches the agent window", async () => {
+  const { stub, calls, mainContents } = makeWindowManagerStub();
+  installWindowManager(stub);
+  target.databaseManager = { accountChangedSince: () => false, activeWorkspaceId: "workspace-b" };
+  const command = { text: "workspace A's question", workspaceId: "workspace-a" };
+  assert.equal(
+    await handlers.get("agent-window-submit-command")(frameOf(mainContents), command),
+    false
+  );
+  assert.deepEqual(calls.agent, []);
+});
+
+test("a personal-route command still reaches the agent window after a workspace switch", async () => {
+  const { stub, calls, mainContents } = makeWindowManagerStub();
+  installWindowManager(stub);
+  target.databaseManager = { accountChangedSince: () => false, activeWorkspaceId: "workspace-b" };
+  const command = { text: "a personal question", inferenceRoute: "personal" };
+  assert.equal(
+    await handlers.get("agent-window-submit-command")(frameOf(mainContents), command),
+    true
+  );
+  assert.deepEqual(calls.agent, [["command", command]]);
 });

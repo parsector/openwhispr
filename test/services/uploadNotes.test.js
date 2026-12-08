@@ -1,8 +1,12 @@
 const test = require("node:test");
+
 const assert = require("node:assert/strict");
 
 const load = () => import("../../src/services/uploadNotes.ts");
+
 const { MAX_SPEAKER_COUNT } = require("../../src/constants/speakerDetection.json");
+const { readTranscriptDocument } = require("../../src/helpers/transcriptDocument");
+
 const withoutIds = (transcript) => {
   const rows = JSON.parse(transcript);
   assert.equal(new Set(rows.map((row) => row.id)).size, rows.length);
@@ -81,8 +85,13 @@ test("provider segments serialize into the meeting-path transcript shape", async
   // later meeting recording on the same note share the base instead of mixing
   // relative seconds with Date.now() values.
   assert.deepEqual(withoutIds(transcript), [
-    { text: "Hello world.", timestamp: anchorMs },
-    { text: "Named part.", timestamp: anchorMs + 4200, speaker: "speaker_0" },
+    { text: "Hello world.", timestamp: anchorMs, endTimestamp: anchorMs + 4200 },
+    {
+      text: "Named part.",
+      timestamp: anchorMs + 4200,
+      endTimestamp: anchorMs + 7500,
+      speaker: "speaker_0",
+    },
   ]);
 });
 
@@ -121,8 +130,8 @@ test("upload transcripts mixed with later live meeting segments export sane SRT 
   const appended = [{ text: "Live follow-up.", source: "mic", timestamp: anchorMs + 60_000 }];
 
   const output = formatSrt([...seeded, ...appended], {});
-  assert.match(output, /^1\n00:00:00,000 --> 00:00:30,000\nUploaded intro\./);
-  assert.match(output, /\n2\n00:00:30,000 --> 00:01:00,000\nUploaded detail\./);
+  assert.match(output, /^1\n00:00:00,000 --> 00:00:03,000\nUploaded intro\./);
+  assert.match(output, /\n2\n00:00:30,000 --> 00:00:33,000\nUploaded detail\./);
   assert.match(output, /\n3\n00:01:00,000 --> 00:01:03,000\nUnknown speaker 1: Live follow-up\./);
 });
 
@@ -152,7 +161,9 @@ test("segments persist the transcript even when diarization is off", async () =>
     anchorMs
   );
 
-  assert.deepEqual(withoutIds(transcript), [{ text: "Hello.", timestamp: anchorMs }]);
+  assert.deepEqual(withoutIds(transcript), [
+    { text: "Hello.", timestamp: anchorMs, endTimestamp: anchorMs + 2000 },
+  ]);
   // The transcript must not drag the diarization columns along: a null
   // diarization_enabled still defers to the global speaker setting.
   assert.equal(noteUpdates, null);
@@ -169,8 +180,14 @@ test("diarization metadata follows the insert separately from the transcript", a
     anchorMs
   );
 
-  assert.deepEqual(withoutIds(transcript),
-    [{ text: "Hi.", timestamp: anchorMs + 1000, speaker: "speaker_0" }]);
+  assert.deepEqual(withoutIds(transcript), [
+    {
+      text: "Hi.",
+      timestamp: anchorMs + 1000,
+      recordingStartTimestamp: anchorMs,
+      speaker: "speaker_0",
+    },
+  ]);
   assert.deepEqual(noteUpdates, { diarization_enabled: 1 });
 });
 
@@ -234,4 +251,69 @@ test("upload titles fall back to the transcript, then the file name", async () =
     "one two three four five six..."
   );
   assert.equal(uploadTitleFallback("   ", "board-meeting.m4a"), "board-meeting");
+});
+
+// The record button on any editable note seeds a meeting recording from
+// note.transcript and appends Date.now()-stamped live segments. Pin that an
+// upload transcript mixed with those appends exports sane cue times — a
+// relative-seconds base would keep resolveRecordingStartMs at ~0, skip the
+// epoch rebase, and render the appended segments as ~481,000,000-hour cues.
+test("upload cue ends survive a note edit and a later live meeting append", async () => {
+  const { buildUploadTranscript } = await load();
+  const { parseSeedSegments } = await import("../../src/utils/parseTranscriptSegments.ts");
+  const { serializeTranscriptSegments } = await import("../../src/utils/transcriptSpeakerState.ts");
+  const { formatSrt } = require("../../src/helpers/transcriptFormatter");
+
+  const anchorMs = 1_700_000_000_000;
+  const seeded = parseSeedSegments(
+    buildUploadTranscript(
+      [
+        { text: "Uploaded intro.", start: 0, end: 3 },
+        { text: "Uploaded detail.", start: 30, end: 33 },
+      ],
+      anchorMs
+    )
+  );
+  const appended = { text: "Live follow-up.", source: "mic", timestamp: anchorMs + 60_000 };
+
+  const resaved = readTranscriptDocument(serializeTranscriptSegments([...seeded, appended])).rows;
+  const output = formatSrt(resaved, {});
+  assert.match(output, /^1\n00:00:00,000 --> 00:00:03,000\nUploaded intro\./);
+  assert.match(output, /\n2\n00:00:30,000 --> 00:00:33,000\nUploaded detail\./);
+  assert.match(output, /\n3\n00:01:00,000 --> 00:01:03,000\nUnknown speaker 1: Live follow-up\./);
+});
+
+test("a single timed upload keeps its subtitle end and known recording duration", async () => {
+  const { buildUploadNoteMetadata } = await load();
+  const { formatSrt, formatJson } = require("../../src/helpers/transcriptFormatter");
+  const { transcript, audioDurationSeconds } = buildUploadNoteMetadata(
+    { enabled: false, localModelsReady: false, numSpeakers: null },
+    26,
+    [{ text: "The whole recording.", start: 0, end: 26 }],
+    1_700_000_000_000
+  );
+  const segments = JSON.parse(transcript);
+  const note = { audio_duration_seconds: audioDurationSeconds };
+  assert.equal(
+    formatSrt(segments, {}, note),
+    "1\n00:00:00,000 --> 00:00:26,000\nThe whole recording.\n"
+  );
+  assert.equal(JSON.parse(formatJson(note, segments, {})).metadata.duration_seconds, 26);
+});
+
+test("upload cues stay aligned with the audio after an opening silence and a resave", async () => {
+  const { buildUploadTranscript } = await load();
+  const { parseSeedSegments } = await import("../../src/utils/parseTranscriptSegments.ts");
+  const { serializeTranscriptSegments } = await import("../../src/utils/transcriptSpeakerState.ts");
+  const { formatSrt, formatJson } = require("../../src/helpers/transcriptFormatter");
+  const transcript = buildUploadTranscript(
+    [{ text: "After the pause.", start: 5, end: 12 }],
+    1_700_000_000_000
+  );
+  const segments = readTranscriptDocument(
+    serializeTranscriptSegments(parseSeedSegments(transcript))
+  ).rows;
+
+  assert.equal(formatSrt(segments, {}), "1\n00:00:05,000 --> 00:00:12,000\nAfter the pause.\n");
+  assert.equal(JSON.parse(formatJson({}, segments, {})).metadata.duration_seconds, 12);
 });

@@ -5,27 +5,45 @@ const mockCreatorSessions: {
 }[] = [];
 
 import React, { useState } from 'react';
+
 import { Alert, Pressable, Text } from 'react-native';
+
 import { act, fireEvent, render, waitFor } from '@testing-library/react-native';
+
 import {
   DisabledSuperwallGateProvider,
   EnabledSuperwallGateProvider,
 } from '@/components/superwall/SuperwallGateProvider';
+
 import { useSuperwallGate } from '@/hooks/useSuperwallGate';
+
 import type {
   RegisterSuperwallGateOptions,
   SuperwallPurchaseCompletion,
 } from '@/hooks/useSuperwallGate';
+
 import { SUPERWALL_PLACEMENTS, type SuperwallPlacement } from '@/lib/superwall';
+
 import { useAuthStore } from '@/store/useAuthStore';
+
 import { useUsageStore } from '@/store/useUsageStore';
+import {
+  SUPERWALL_IDENTITY_WAIT_MS,
+  useSuperwallIdentityStore,
+} from '@/store/useSuperwallIdentityStore';
 
 let mockPlacementCallbacks: Record<string, (...args: any[]) => void> = {};
+
 let mockNativeFeature: (() => void) | undefined;
+
 let mockResolveNativePlacement: (() => void) | undefined;
+
 let mockShouldPresent = true;
+
 let mockIsConfigured = true;
+
 let mockConfigurationError: string | null = null;
+
 const mockRegisterPlacement = jest.fn(
   ({ feature }: { feature?: () => void; placement?: string }) =>
     new Promise<void>((resolve) => {
@@ -36,11 +54,15 @@ const mockRegisterPlacement = jest.fn(
       }
     }),
 );
+
 let mockCreatorCodesEnabled = false;
 
 const mockReconcileStoreBilling = jest.fn();
+
 const mockLogPaywallViewed = jest.fn();
+
 const mockLogSubscription = jest.fn();
+
 const mockDismiss = jest.fn(async () => undefined);
 
 jest.mock('expo-router', () => ({
@@ -74,6 +96,7 @@ jest.mock('@/lib/billingReconciliation', () => ({
 }));
 
 const mockIdentifyRevenueCatUser = jest.fn();
+
 const mockRecordRevenueCatPurchase = jest.fn();
 
 jest.mock('@/lib/appStoreSubscriptions', () => ({
@@ -84,8 +107,6 @@ jest.mock('@/lib/appStoreSubscriptions', () => ({
 jest.mock('@/lib/sentry', () => ({
   Sentry: { addBreadcrumb: jest.fn(), captureException: jest.fn() },
 }));
-
-
 
 jest.mock('@/store/useAuthStore', () => {
   let state = {
@@ -156,7 +177,7 @@ function GateConsumer({
             onPurchaseComplete,
             onPresent,
             signal,
-                      requiresAccount,
+            requiresAccount,
           };
           register(options).then((granted) => setResult(String(granted)));
         }}
@@ -212,6 +233,7 @@ describe('SuperwallGateProvider', () => {
       usage,
       load: jest.fn().mockResolvedValue({ status: 'loaded', usage, loadedAt: Date.now() }),
     });
+    useSuperwallIdentityStore.setState({ identifiedBillingUserId: usage.billingUserId });
   });
 
   it('retires an aborted onboarding offer and dismisses late presentation without affecting later billing', async () => {
@@ -481,13 +503,17 @@ describe('SuperwallGateProvider', () => {
 
   it('reconciles purchases without observer attribution when usage is unavailable', async () => {
     useUsageStore.setState({ usage: null });
+    jest.mocked(useUsageStore.getState().load).mockImplementation(async () => {
+      useUsageStore.setState({ usage });
+      return { status: 'loaded', usage, loadedAt: Date.now() };
+    });
     const screen = render(
       <EnabledSuperwallGateProvider>
         <GateConsumer placement={SUPERWALL_PLACEMENTS.accountBillingOpen} />
       </EnabledSuperwallGateProvider>,
     );
 
-    fireEvent.press(screen.getByText('register'));
+    await act(async () => fireEvent.press(screen.getByText('register')));
     act(() =>
       mockPlacementCallbacks.onDismiss?.({}, { type: 'purchased', productId: 'pro.monthly' }),
     );
@@ -565,8 +591,6 @@ describe('SuperwallGateProvider', () => {
     expect(mockLogSubscription).not.toHaveBeenCalled();
   });
 
-
-
   it('does not report a presentation for a paywall that is skipped', async () => {
     mockShouldPresent = false;
     const onPresent = jest.fn();
@@ -579,10 +603,6 @@ describe('SuperwallGateProvider', () => {
     act(() => mockPlacementCallbacks.onSkip?.({ type: 'Holdout', experiment: { id: 'x' } }));
     expect(onPresent).not.toHaveBeenCalled();
   });
-
-
-
-
 
   it('reports a confirmed restoration', async () => {
     const onPurchaseComplete = jest.fn();
@@ -1130,4 +1150,171 @@ describe('SuperwallGateProvider', () => {
     },
   );
 
+  it('a transactional placement is not registered before the identity is set', async () => {
+    jest.useFakeTimers();
+    const alertSpy = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    useSuperwallIdentityStore.setState({ identifiedBillingUserId: null });
+    const screen = render(
+      <EnabledSuperwallGateProvider>
+        <GateConsumer placement={SUPERWALL_PLACEMENTS.accountBillingOpen} />
+      </EnabledSuperwallGateProvider>,
+    );
+
+    fireEvent.press(screen.getByText('register'));
+    await act(async () => {
+      jest.advanceTimersByTime(SUPERWALL_IDENTITY_WAIT_MS - 100);
+    });
+    expect(mockRegisterPlacement).not.toHaveBeenCalled();
+
+    await act(async () => {
+      jest.advanceTimersByTime(200);
+    });
+    expect(screen.getByTestId('result').props.children).toBe('false');
+    expect(mockRegisterPlacement).not.toHaveBeenCalled();
+    expect(alertSpy).toHaveBeenCalledWith('Billing Unavailable', expect.any(String));
+    alertSpy.mockRestore();
+    jest.useRealTimers();
+  });
+
+  it('presents a transactional placement once the identity arrives during the wait', async () => {
+    useSuperwallIdentityStore.setState({ identifiedBillingUserId: null });
+    const screen = render(
+      <EnabledSuperwallGateProvider>
+        <GateConsumer placement={SUPERWALL_PLACEMENTS.accountBillingOpen} />
+      </EnabledSuperwallGateProvider>,
+    );
+
+    fireEvent.press(screen.getByText('register'));
+    expect(mockRegisterPlacement).not.toHaveBeenCalled();
+    await act(async () => {
+      useSuperwallIdentityStore.setState({ identifiedBillingUserId: usage.billingUserId });
+    });
+
+    await waitFor(() => expect(mockRegisterPlacement).toHaveBeenCalledTimes(1));
+  });
+
+  it('loads missing usage while a transactional placement waits for the identity', async () => {
+    useUsageStore.setState({ usage: null });
+    useSuperwallIdentityStore.setState({ identifiedBillingUserId: null });
+    const screen = render(
+      <EnabledSuperwallGateProvider>
+        <GateConsumer placement={SUPERWALL_PLACEMENTS.accountBillingOpen} />
+      </EnabledSuperwallGateProvider>,
+    );
+
+    fireEvent.press(screen.getByText('register'));
+    expect(useUsageStore.getState().load).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      useUsageStore.setState({ usage });
+      useSuperwallIdentityStore.setState({ identifiedBillingUserId: usage.billingUserId });
+    });
+
+    await waitFor(() => expect(mockRegisterPlacement).toHaveBeenCalledTimes(1));
+  });
+
+  it('opens existing subscriber billing when the identity never arrives', async () => {
+    jest.useFakeTimers();
+    const alertSpy = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    const onAccessGrantedWithoutPurchase = jest.fn();
+    useUsageStore.setState({ usage: { ...usage, isSubscribed: true, plan: 'pro' } });
+    useSuperwallIdentityStore.setState({ identifiedBillingUserId: null });
+    const screen = render(
+      <EnabledSuperwallGateProvider>
+        <GateConsumer
+          placement={SUPERWALL_PLACEMENTS.accountBillingOpen}
+          onAccessGrantedWithoutPurchase={onAccessGrantedWithoutPurchase}
+        />
+      </EnabledSuperwallGateProvider>,
+    );
+
+    fireEvent.press(screen.getByText('register'));
+    await act(async () => {
+      jest.advanceTimersByTime(SUPERWALL_IDENTITY_WAIT_MS);
+    });
+
+    expect(screen.getByTestId('result').props.children).toBe('true');
+    expect(onAccessGrantedWithoutPurchase).toHaveBeenCalledTimes(1);
+    expect(mockRegisterPlacement).not.toHaveBeenCalled();
+    expect(alertSpy).not.toHaveBeenCalled();
+    alertSpy.mockRestore();
+    jest.useRealTimers();
+  });
+
+  it('an abort during the identity wait ends quietly', async () => {
+    const alertSpy = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    useSuperwallIdentityStore.setState({ identifiedBillingUserId: null });
+    const controller = new AbortController();
+    const screen = render(
+      <EnabledSuperwallGateProvider>
+        <GateConsumer
+          placement={SUPERWALL_PLACEMENTS.accountBillingOpen}
+          signal={controller.signal}
+        />
+      </EnabledSuperwallGateProvider>,
+    );
+
+    fireEvent.press(screen.getByText('register'));
+    await act(async () => controller.abort());
+
+    expect(screen.getByTestId('result').props.children).toBe('false');
+    expect(mockRegisterPlacement).not.toHaveBeenCalled();
+    expect(alertSpy).not.toHaveBeenCalled();
+    alertSpy.mockRestore();
+  });
+
+  it('a non-transactional placement runs its feature at once without presenting while the identity is not ready', async () => {
+    useSuperwallIdentityStore.setState({ identifiedBillingUserId: null });
+    const feature = jest.fn();
+    const onAccessGrantedWithoutPurchase = jest.fn();
+    const screen = render(
+      <EnabledSuperwallGateProvider>
+        <GateConsumer
+          placement={SUPERWALL_PLACEMENTS.noteChatStart}
+          feature={feature}
+          onAccessGrantedWithoutPurchase={onAccessGrantedWithoutPurchase}
+          requiresAccount={false}
+        />
+      </EnabledSuperwallGateProvider>,
+    );
+
+    fireEvent.press(screen.getByText('register'));
+
+    expect(feature).toHaveBeenCalledTimes(1);
+    expect(onAccessGrantedWithoutPurchase).toHaveBeenCalledTimes(1);
+    expect(mockRegisterPlacement).not.toHaveBeenCalled();
+    await waitFor(() => expect(screen.getByTestId('result').props.children).toBe('true'));
+  });
+
+  it("a guest's non-transactional placement runs its feature without presenting", async () => {
+    useAuthStore.setState({ user: null, isGuest: true, sessionCookie: null });
+    useSuperwallIdentityStore.setState({ identifiedBillingUserId: null });
+    const feature = jest.fn();
+    const screen = render(
+      <EnabledSuperwallGateProvider>
+        <GateConsumer
+          placement={SUPERWALL_PLACEMENTS.noteChatStart}
+          feature={feature}
+          requiresAccount={false}
+        />
+      </EnabledSuperwallGateProvider>,
+    );
+
+    fireEvent.press(screen.getByText('register'));
+
+    await waitFor(() => expect(screen.getByTestId('result').props.children).toBe('true'));
+    expect(feature).toHaveBeenCalledTimes(1);
+    expect(mockRegisterPlacement).not.toHaveBeenCalled();
+  });
+
+  it('registers a non-transactional placement as before once the identity is ready', async () => {
+    const screen = render(
+      <EnabledSuperwallGateProvider>
+        <GateConsumer placement={SUPERWALL_PLACEMENTS.noteChatStart} requiresAccount={false} />
+      </EnabledSuperwallGateProvider>,
+    );
+
+    fireEvent.press(screen.getByText('register'));
+
+    await waitFor(() => expect(mockRegisterPlacement).toHaveBeenCalledTimes(1));
+  });
 });

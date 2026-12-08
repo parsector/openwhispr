@@ -48,6 +48,11 @@ async function loadSection(t, { storedTab, realTeamsTab = false } = {}) {
       "react-i18next": `
         export const useTranslation = () => ({ t: (key) => key });
       `,
+      "/lib/authRequestContext": `
+        export const hasValidatedAuthContext = () => true;
+        export const getValidatedAuthGeneration = () => 1;
+        export const subscribeAuthRequestContext = () => () => {};
+      `,
       "/stores/workspaceStore": `
         const state = () => ({
           workspaces: [globalThis.__workspace],
@@ -347,7 +352,10 @@ test("Add hands the workspace and known roster to the multi-address invite dialo
   assert.equal(globalThis.__dialogProps.workspaceId, "w1");
   assert.equal(globalThis.__dialogProps.workspaceName, "Acme");
   assert.equal(globalThis.__dialogProps.open, false);
-  assert.deepEqual(globalThis.__dialogProps.knownEmails, { members: ["olivia@example.com", "mia@example.com"], invited: ["pending@example.com"] });
+  assert.deepEqual(globalThis.__dialogProps.knownEmails, {
+    members: ["olivia@example.com", "mia@example.com"],
+    invited: ["pending@example.com"],
+  });
 });
 
 test("inviting reloads the list and closing the dialog afterwards opens Invitations", async (t) => {
@@ -466,7 +474,10 @@ test("complete rosters skip existing addresses without enforcing a paid ceiling"
   );
   await React.act(async () => globalThis.__inviteViewProps.onSend());
   assert.deepEqual(globalThis.__sendCalls, [["new@example.com", "extra@example.com"]]);
-  assert.deepEqual(globalThis.__inviteViewProps.state.seats, { purchasedLeft: null, ceilingLeft: null });
+  assert.deepEqual(globalThis.__inviteViewProps.state.seats, {
+    purchasedLeft: null,
+    ceilingLeft: null,
+  });
 });
 
 test("opening Add reads the roster when the store doesn't hold this workspace's", async (t) => {

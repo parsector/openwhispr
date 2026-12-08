@@ -47,7 +47,7 @@ export default function PreSummaryTemplateCallout({
         <button
           type="button"
           aria-label={t("notes.templates.select")}
-          className="inline-flex max-w-56 items-center gap-1 rounded-sm px-1 text-xs text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className="inline-flex max-w-56 items-center gap-1 rounded-sm px-1 text-xs text-secondary transition-colors hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
         >
           <span dir="auto" className="truncate">
             {getActionName(current, t)}

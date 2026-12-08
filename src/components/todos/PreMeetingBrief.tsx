@@ -8,7 +8,7 @@ function BriefRow({ row, onComplete }: { row: Commitment; onComplete: (row: Comm
   const [expanded, setExpanded] = useState(false);
   const { t } = useTranslation();
   return (
-    <div className="border-t border-border/50 py-1.5 text-[11px]">
+    <div className="border-t border-default/50 py-1.5 text-[11px]">
       <div className="flex items-start gap-2">
         <button
           type="button"
@@ -26,12 +26,12 @@ function BriefRow({ row, onComplete }: { row: Commitment; onComplete: (row: Comm
         >
           <span className="block truncate">{plainTodoText(row.text)}</span>
         </button>
-        <span className="shrink-0 rounded-full bg-muted px-1.5 text-muted-foreground">
+        <span className="shrink-0 rounded-full bg-surface-secondary px-1.5 text-secondary">
           {row.due_date || t("todos.briefNoDate")}
         </span>
       </div>
       {expanded && row.quote && (
-        <blockquote className="ms-5 mt-1 border-s border-border ps-2 text-muted-foreground">
+        <blockquote className="ms-5 mt-1 border-s border-default ps-2 text-secondary">
           “{row.quote}”
         </blockquote>
       )}
@@ -51,11 +51,11 @@ export default function PreMeetingBrief({
   const { t } = useTranslation();
   if (!people.length) return null;
   return (
-    <section className="mt-2 max-h-72 overflow-y-auto border-t border-border/70 pt-2 text-foreground">
+    <section className="mt-2 max-h-72 overflow-y-auto border-t border-default/70 pt-2 text-primary">
       <h2 className="text-xs font-semibold">{t("todos.briefTitle")}</h2>
       {people.map((person) => (
         <div key={person.label} className="mt-2">
-          <h3 className="text-[11px] font-medium text-muted-foreground">{person.label}</h3>
+          <h3 className="text-[11px] font-medium text-secondary">{person.label}</h3>
           {(
             [
               ["briefOwe", person.owe, person.oweMore],

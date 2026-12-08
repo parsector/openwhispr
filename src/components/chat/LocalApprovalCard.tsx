@@ -59,33 +59,31 @@ export function LocalApprovalCard({
   if (compact)
     return (
       <section
-        className="flex flex-wrap items-center gap-2 rounded-md border border-border bg-surface-1 px-3 py-2 text-xs"
+        className="flex flex-wrap items-center gap-2 rounded-md border border-default bg-surface-secondary px-3 py-2 text-xs"
         aria-label={t("agentJobs.card.title")}
       >
-        <span className="min-w-0 flex-1 text-foreground">{entry.summary}</span>
-        <span className="text-muted-foreground">{t(guaranteeKey(entry.harness, entry.mode))}</span>
+        <span className="min-w-0 flex-1 text-primary">{entry.summary}</span>
+        <span className="text-secondary">{t(guaranteeKey(entry.harness, entry.mode))}</span>
         {entry.harness === "cursor-agent" && (
-          <span className="text-muted-foreground">
-            {t(cursorTrustKey(Boolean(entry.trustWorkspace)))}
-          </span>
+          <span className="text-secondary">{t(cursorTrustKey(Boolean(entry.trustWorkspace)))}</span>
         )}
         {entry.mode === "write" && entry.branch && (
-          <span className="break-all text-muted-foreground">
+          <span className="break-all text-secondary">
             {t("agentJobs.card.branch")}: {entry.branch}
           </span>
         )}
-        <span className="text-muted-foreground" role="status">
+        <span className="text-secondary" role="status">
           {t(`agentJobs.card.${entry.state}`)}
         </span>
         {entry.authWarning && (
-          <span className="text-warning">{t("agentJobs.pane.authSoftWarning")}</span>
+          <span className="text-amber-solid">{t("agentJobs.pane.authSoftWarning")}</span>
         )}
         {pending && (
           <div className="flex items-center gap-2">
             <button
               type="button"
               disabled={busy}
-              className="rounded px-2 py-1 text-primary hover:bg-muted disabled:opacity-50"
+              className="rounded px-2 py-1 text-primary hover:bg-surface-secondary disabled:opacity-50"
               onClick={() => void approveLocal(entry.key)}
             >
               {t("agentJobs.card.approve")}
@@ -93,7 +91,7 @@ export function LocalApprovalCard({
             <button
               type="button"
               disabled={busy}
-              className="rounded px-2 py-1 text-muted-foreground hover:bg-muted disabled:opacity-50"
+              className="rounded px-2 py-1 text-secondary hover:bg-surface-secondary disabled:opacity-50"
               onClick={() => void cancelLocal(entry.key)}
             >
               {t("agentJobs.card.cancel")}
@@ -101,7 +99,7 @@ export function LocalApprovalCard({
           </div>
         )}
         {entry.error && (
-          <span role="alert" className="text-destructive">
+          <span role="alert" className="text-red-solid">
             {entry.error}
           </span>
         )}
@@ -109,45 +107,43 @@ export function LocalApprovalCard({
     );
   return (
     <section
-      className="rounded-md border border-border bg-surface-1 p-3 space-y-2"
+      className="rounded-md border border-default bg-surface-secondary p-3 space-y-2"
       aria-label={t("agentJobs.card.title")}
     >
       <p className="text-sm font-medium">{entry.summary}</p>
-      <p className="text-xs text-muted-foreground">
+      <p className="text-xs text-secondary">
         {entry.mode &&
           entry.mode !== "write" &&
           `${t(entry.mode === "read-only" ? "agentJobs.pane.readOnly" : `agentJobs.mode.${entry.mode}`)} · `}
         {t(guaranteeKey(entry.harness, entry.mode))}
       </p>
       {entry.harness === "cursor-agent" && (
-        <p className="text-xs text-muted-foreground">
-          {t(cursorTrustKey(Boolean(entry.trustWorkspace)))}
-        </p>
+        <p className="text-xs text-secondary">{t(cursorTrustKey(Boolean(entry.trustWorkspace)))}</p>
       )}
       {entry.authWarning && entry.harness === "claude" && (
-        <p className="text-xs text-warning" role="status">
+        <p className="text-xs text-amber-solid" role="status">
           {t("agentJobs.pane.authSoftWarning")}
         </p>
       )}
       {entry.mode === "write" && entry.branch && (
-        <p className="text-xs text-muted-foreground break-all">
+        <p className="text-xs text-secondary break-all">
           {t("agentJobs.card.branch")}: {entry.branch}
         </p>
       )}
       {contextTitle && (
         <>
-          <p className="text-xs text-muted-foreground">
+          <p className="text-xs text-secondary">
             {t("agentJobs.card.context", { title: contextTitle, count: contextChars })}
           </p>
-          <p className="text-xs text-warning">{t("agentJobs.card.contextPrivacy")}</p>
+          <p className="text-xs text-amber-solid">{t("agentJobs.card.contextPrivacy")}</p>
         </>
       )}
       {entry.contextDropped && (
-        <p className="text-xs text-warning" role="status">
+        <p className="text-xs text-amber-solid" role="status">
           {t("agentJobs.card.contextDropped")}
         </p>
       )}
-      <p className="text-xs text-muted-foreground" role="status">
+      <p className="text-xs text-secondary" role="status">
         {t(`agentJobs.card.${entry.state}`)}
       </p>
       {pending && (
@@ -156,7 +152,7 @@ export function LocalApprovalCard({
             <label className="block text-xs">
               {t("agentJobs.card.attachNote")}
               <select
-                className="ml-2 rounded border border-border bg-background"
+                className="ml-2 rounded border border-default bg-surface-primary"
                 value={selectedNoteId ?? ""}
                 onChange={(event) =>
                   setSelectedNoteId(event.target.value ? Number(event.target.value) : undefined)
@@ -177,7 +173,7 @@ export function LocalApprovalCard({
           </label>
           <textarea
             id={`agent-prompt-${entry.key}`}
-            className="w-full min-h-28 rounded-md border border-border bg-background p-2 text-sm"
+            className="w-full min-h-28 rounded-md border border-default bg-surface-primary p-2 text-sm"
             value={entry.prompt}
             onChange={(event) => updateLocalPrompt(entry.key, event.target.value)}
             disabled={busy}
@@ -197,7 +193,7 @@ export function LocalApprovalCard({
         </>
       )}
       {entry.error && (
-        <p role="alert" className="text-xs text-destructive">
+        <p role="alert" className="text-xs text-red-solid">
           {t("agentJobs.pane.actionError")}: {entry.error}
         </p>
       )}

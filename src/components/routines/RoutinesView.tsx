@@ -102,7 +102,7 @@ function PlainTextField({
       onKeyDown={(event) => {
         if (!multiline && event.key === "Enter") event.preventDefault();
       }}
-      className={`w-full outline-none focus-visible:ring-2 focus-visible:ring-primary/30 whitespace-pre-wrap empty:before:text-muted-foreground empty:before:content-[attr(data-placeholder)] ${title ? "rounded-sm border-b border-transparent px-0 py-1 text-lg hover:border-border" : `rounded-md border border-border bg-background px-3 py-2 text-sm ${multiline ? "min-h-32" : "min-h-10"}`}`}
+      className={`w-full outline-none focus-visible:ring-2 focus-visible:ring-brand-solid/30 whitespace-pre-wrap empty:before:text-secondary empty:before:content-[attr(data-placeholder)] ${title ? "rounded-sm border-b border-transparent px-0 py-1 text-lg hover:border-default" : `rounded-md border border-default bg-surface-primary px-3 py-2 text-sm ${multiline ? "min-h-32" : "min-h-10"}`}`}
     />
   );
 }
@@ -392,21 +392,21 @@ export default function RoutinesView({ onOpenNote }: { onOpenNote: (id: number) 
     : "";
 
   return (
-    <div className="mx-auto w-full max-w-4xl space-y-6 p-6 text-foreground">
+    <div className="mx-auto w-full max-w-4xl space-y-6 p-6 text-primary">
       <div className="flex items-center justify-between gap-4">
         <div>
           <h1 className="text-xl font-semibold">{t("routines.title")}</h1>
-          <p className="text-sm text-muted-foreground">{t("routines.description")}</p>
+          <p className="text-sm text-secondary">{t("routines.description")}</p>
         </div>
         {!draft && <Button onClick={() => choose()}>{t("routines.new")}</Button>}
       </div>
       {!draft && error && (
-        <p role="alert" className="text-sm text-destructive">
+        <p role="alert" className="text-sm text-red-solid">
           {error}
         </p>
       )}
       {draft ? (
-        <section className="space-y-4 rounded-xl border border-border p-5">
+        <section className="space-y-4 rounded-xl border border-default p-5">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="min-w-48 flex-1 text-lg font-semibold">
               <PlainTextField
@@ -418,12 +418,12 @@ export default function RoutinesView({ onOpenNote }: { onOpenNote: (id: number) 
                 onChange={(value) => setDraft({ ...draft, name: value })}
               />
             </div>
-            <span className="text-xs text-muted-foreground">
+            <span className="text-xs text-secondary">
               {draft.id ? t("routines.edit") : t("routines.new")}
             </span>
           </div>
           {fromPreset && (
-            <p className="text-xs text-muted-foreground">
+            <p className="text-xs text-secondary">
               {fromPreset.needs
                 .filter((key) =>
                   key.endsWith("pickFolders")
@@ -436,15 +436,15 @@ export default function RoutinesView({ onOpenNote }: { onOpenNote: (id: number) 
                 .join(" · ")}
             </p>
           )}
-          <div className="space-y-3 rounded-xl border border-border bg-muted/20 p-4 text-sm">
+          <div className="space-y-3 rounded-xl border border-default bg-surface-secondary/20 p-4 text-sm">
             <div className="relative">
               <div className="flex flex-wrap items-start gap-2">
-                <span className="pt-2 text-muted-foreground">{t("routines.editor.every")}</span>
+                <span className="pt-2 text-secondary">{t("routines.editor.every")}</span>
                 <button
                   type="button"
                   aria-expanded={whenOpen}
                   onClick={() => setWhenOpen(!whenOpen)}
-                  className="rounded-full border border-border bg-background px-3 py-2 text-start"
+                  className="rounded-full border border-default bg-surface-primary px-3 py-2 text-start"
                 >
                   {whenLabel || t("routines.editor.chooseWhen")} ▾
                 </button>
@@ -456,13 +456,13 @@ export default function RoutinesView({ onOpenNote }: { onOpenNote: (id: number) 
                   onKeyDown={(event) => {
                     if (event.key === "Escape") setWhenOpen(false);
                   }}
-                  className="absolute inset-x-0 top-full z-20 mt-2 max-h-[65vh] space-y-3 overflow-y-auto rounded-lg border border-border bg-background p-3 shadow-xl"
+                  className="absolute inset-x-0 top-full z-20 mt-2 max-h-[65vh] space-y-3 overflow-y-auto rounded-lg border border-default bg-surface-primary p-3 shadow-xl"
                 >
                   <label className="block">
                     {t("routines.trigger")}
                     <select
                       dir="auto"
-                      className="ml-2 rounded-md border bg-background p-2"
+                      className="ml-2 rounded-md border bg-surface-primary p-2"
                       value={draft.trigger_type}
                       onChange={(event) => {
                         const type = event.target.value;
@@ -504,7 +504,7 @@ export default function RoutinesView({ onOpenNote }: { onOpenNote: (id: number) 
                     <div className="space-y-3">
                       <span className="text-sm font-medium">{t("routines.timeTrigger")}</span>
                       {(draft.trigger_config.slots || []).map((slot, index) => (
-                        <div key={index} className="rounded-lg border border-border p-3 space-y-2">
+                        <div key={index} className="rounded-lg border border-default p-3 space-y-2">
                           <div className="flex items-center gap-2">
                             <select
                               aria-label={t("routines.hour")}
@@ -516,7 +516,7 @@ export default function RoutinesView({ onOpenNote }: { onOpenNote: (id: number) 
                                   time: `${event.target.value}:${slot.time.slice(3)}`,
                                 })
                               }
-                              className="rounded-md border border-border bg-background p-2 text-sm"
+                              className="rounded-md border border-default bg-surface-primary p-2 text-sm"
                             >
                               {HOURS.map((hour) => (
                                 <option key={hour} value={hour}>
@@ -535,7 +535,7 @@ export default function RoutinesView({ onOpenNote }: { onOpenNote: (id: number) 
                                   time: `${slot.time.slice(0, 2)}:${event.target.value}`,
                                 })
                               }
-                              className="rounded-md border border-border bg-background p-2 text-sm"
+                              className="rounded-md border border-default bg-surface-primary p-2 text-sm"
                             >
                               {MINUTES.map((minute) => (
                                 <option key={minute} value={minute}>
@@ -568,7 +568,7 @@ export default function RoutinesView({ onOpenNote }: { onOpenNote: (id: number) 
                                 key={day}
                                 type="button"
                                 aria-pressed={slot.days.includes(day)}
-                                className={`rounded-md border px-2 py-1 text-xs ${slot.days.includes(day) ? "border-primary bg-primary/10" : "border-border"}`}
+                                className={`rounded-md border px-2 py-1 text-xs ${slot.days.includes(day) ? "border-brand-solid bg-brand-solid/10" : "border-default"}`}
                                 onClick={() =>
                                   updateSlot(index, {
                                     ...slot,
@@ -643,7 +643,7 @@ export default function RoutinesView({ onOpenNote }: { onOpenNote: (id: number) 
                             key={key}
                             type="button"
                             aria-pressed={!!draft.trigger_config[key]}
-                            className="block w-full rounded-md border border-border p-2 text-start"
+                            className="block w-full rounded-md border border-default p-2 text-start"
                             onClick={() =>
                               setDraft({
                                 ...draft,
@@ -667,7 +667,7 @@ export default function RoutinesView({ onOpenNote }: { onOpenNote: (id: number) 
                         <button
                           key={folder.id}
                           type="button"
-                          className="block w-full rounded-md border border-border p-2 text-start"
+                          className="block w-full rounded-md border border-default p-2 text-start"
                           aria-pressed={(draft.trigger_config.folder_ids || []).includes(folder.id)}
                           onClick={() => {
                             const selected = (draft.trigger_config.folder_ids || []).includes(
@@ -714,7 +714,7 @@ export default function RoutinesView({ onOpenNote }: { onOpenNote: (id: number) 
               )}
             </div>
             <div className="flex flex-wrap items-center gap-2">
-              <span className="text-muted-foreground">{t("routines.editor.read")}</span>
+              <span className="text-secondary">{t("routines.editor.read")}</span>
               {sources.map((source) => {
                 const state = sourceState(source, draft.allowed_tools);
                 const reason =
@@ -727,7 +727,7 @@ export default function RoutinesView({ onOpenNote }: { onOpenNote: (id: number) 
                     title={reason}
                     aria-label={`${source.label}: ${state === "disabled" ? reason : t(`routines.editor.${state}`)}`}
                     aria-pressed={state === "on"}
-                    className={`rounded-full border px-3 py-1.5 ${state === "disabled" ? "cursor-not-allowed opacity-50" : state === "on" ? "border-primary bg-primary/10" : "border-border"}`}
+                    className={`rounded-full border px-3 py-1.5 ${state === "disabled" ? "cursor-not-allowed opacity-50" : state === "on" ? "border-brand-solid bg-brand-solid/10" : "border-default"}`}
                     onClick={() => {
                       if (state !== "disabled")
                         setDraft({
@@ -750,22 +750,20 @@ export default function RoutinesView({ onOpenNote }: { onOpenNote: (id: number) 
               {(unlistedTools.length > 0 ||
                 sources.some(
                   (source) => sourceState(source, draft.allowed_tools) === "partial"
-                )) && (
-                <span className="text-xs text-muted-foreground">{t("routines.editor.custom")}</span>
-              )}
+                )) && <span className="text-xs text-secondary">{t("routines.editor.custom")}</span>}
             </div>
             {!draft.allowed_tools.length && (
-              <p className="text-xs text-muted-foreground">{t("routines.editor.noSources")}</p>
+              <p className="text-xs text-secondary">{t("routines.editor.noSources")}</p>
             )}
             {toolWarning && (
-              <p role="status" className="rounded-md border border-amber-500 p-2 text-amber-700">
+              <p role="status" className="rounded-md border border-amber p-2 text-amber">
                 {t("routines.needsToolModel", {
                   sources: draft.allowed_tools.map((name) => name.split("__")[0]).join(", "),
                 })}
               </p>
             )}
             <div className="flex items-start gap-2">
-              <span className="pt-2 text-muted-foreground">{t("routines.editor.tellMe")}</span>
+              <span className="pt-2 text-secondary">{t("routines.editor.tellMe")}</span>
               <PlainTextField
                 multiline
                 label={t("routines.prompt")}
@@ -779,14 +777,14 @@ export default function RoutinesView({ onOpenNote }: { onOpenNote: (id: number) 
                 type="button"
                 aria-expanded={notesOpen}
                 onClick={() => setNotesOpen(!notesOpen)}
-                className="rounded-full border border-border bg-background px-3 py-1.5"
+                className="rounded-full border border-default bg-surface-primary px-3 py-1.5"
               >
                 {t("routines.editor.noteSelection")} ▾
               </button>
               {notesOpen && (
-                <div className="grid gap-3 rounded-lg border border-border bg-background p-3 sm:grid-cols-2">
+                <div className="grid gap-3 rounded-lg border border-default bg-surface-primary p-3 sm:grid-cols-2">
                   <fieldset
-                    className={`space-y-1 ${missing.folders ? "rounded border border-destructive p-2" : ""}`}
+                    className={`space-y-1 ${missing.folders ? "rounded border border-red-solid p-2" : ""}`}
                   >
                     <legend>{t("routines.folders")}</legend>
                     <button
@@ -850,7 +848,7 @@ export default function RoutinesView({ onOpenNote }: { onOpenNote: (id: number) 
                     </button>
                   </fieldset>
                   <fieldset
-                    className={`space-y-1 ${missing.people ? "rounded border border-destructive p-2" : ""}`}
+                    className={`space-y-1 ${missing.people ? "rounded border border-red-solid p-2" : ""}`}
                   >
                     <legend>{t("routines.people")}</legend>
                     <button
@@ -917,17 +915,17 @@ export default function RoutinesView({ onOpenNote }: { onOpenNote: (id: number) 
               )}
             </div>
             <div className="flex items-center gap-2">
-              <span className="text-muted-foreground">{t("routines.editor.saveTo")}</span>
+              <span className="text-secondary">{t("routines.editor.saveTo")}</span>
               <button
                 type="button"
                 onClick={() => document.getElementById("routine-editor-name")?.focus()}
-                className="rounded-full border border-border bg-background px-3 py-1.5"
+                className="rounded-full border border-default bg-surface-primary px-3 py-1.5"
               >
                 {draft.name || t("routines.name")}
               </button>
             </div>
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <p className="text-xs text-muted-foreground">
+              <p className="text-xs text-secondary">
                 {nextRuns.length
                   ? t("routines.editor.nextRuns", {
                       runs: nextRuns
@@ -959,7 +957,7 @@ export default function RoutinesView({ onOpenNote }: { onOpenNote: (id: number) 
               <input
                 id="routine-title-template"
                 dir="auto"
-                className="w-full rounded-md border border-border bg-background px-3 py-2"
+                className="w-full rounded-md border border-default bg-surface-primary px-3 py-2"
                 value={draft.trigger_config.title_template ?? ""}
                 placeholder={defaultTitleTemplate(draft.trigger_type)}
                 onChange={(event) =>
@@ -969,10 +967,8 @@ export default function RoutinesView({ onOpenNote }: { onOpenNote: (id: number) 
                   })
                 }
               />
-              <p className="text-xs text-muted-foreground">
-                {t("routines.editor.titleTemplateHelp")}
-              </p>
-              <p className="text-xs text-muted-foreground">
+              <p className="text-xs text-secondary">{t("routines.editor.titleTemplateHelp")}</p>
+              <p className="text-xs text-secondary">
                 {t("routines.editor.titlePreview", { title: titlePreview })}
               </p>
             </div>
@@ -991,7 +987,7 @@ export default function RoutinesView({ onOpenNote }: { onOpenNote: (id: number) 
                   key={tool.name}
                   type="button"
                   aria-pressed={draft.allowed_tools.includes(tool.name)}
-                  className="flex w-full gap-2 rounded-md border border-border p-2 text-start text-sm"
+                  className="flex w-full gap-2 rounded-md border border-default p-2 text-start text-sm"
                   onClick={() =>
                     setDraft({
                       ...draft,
@@ -1012,7 +1008,7 @@ export default function RoutinesView({ onOpenNote }: { onOpenNote: (id: number) 
               {t("routines.lookbackDays")}
               <select
                 dir="ltr"
-                className="ml-2 rounded-md border bg-background p-2"
+                className="ml-2 rounded-md border bg-surface-primary p-2"
                 value={draft.source_config?.lookback_days ?? 7}
                 onChange={(event) =>
                   setDraft({
@@ -1035,7 +1031,7 @@ export default function RoutinesView({ onOpenNote }: { onOpenNote: (id: number) 
               <label className="block">
                 {t("routines.modelOverride")}
                 <select
-                  className="ml-2 rounded-md border border-border bg-background p-2"
+                  className="ml-2 rounded-md border border-default bg-surface-primary p-2"
                   value={draft.model_override ? "override" : "scope"}
                   onChange={(event) =>
                     setDraft({
@@ -1077,7 +1073,7 @@ export default function RoutinesView({ onOpenNote }: { onOpenNote: (id: number) 
                 </div>
               )}
               {draft.model_override && !overrideUsable && (
-                <p role="status" className="text-amber-700">
+                <p role="status" className="text-amber">
                   {t("routines.unusableOverride")}
                 </p>
               )}
@@ -1093,7 +1089,7 @@ export default function RoutinesView({ onOpenNote }: { onOpenNote: (id: number) 
             </label>
           </details>
           {error && (
-            <p role="alert" className="text-sm text-destructive">
+            <p role="alert" className="text-sm text-red-solid">
               {error}
             </p>
           )}
@@ -1106,15 +1102,13 @@ export default function RoutinesView({ onOpenNote }: { onOpenNote: (id: number) 
         </section>
       ) : (
         <>
-          {routines.length === 0 && (
-            <p className="text-sm text-muted-foreground">{t("routines.empty")}</p>
-          )}
+          {routines.length === 0 && <p className="text-sm text-secondary">{t("routines.empty")}</p>}
           <div className="space-y-3">
             {routines.map((routine) => (
-              <section key={routine.id} className="rounded-xl border border-border p-4 space-y-2">
+              <section key={routine.id} className="rounded-xl border border-default p-4 space-y-2">
                 <div className="flex items-center justify-between">
                   <h2 className="font-medium">{routine.name}</h2>
-                  <span className="text-xs text-muted-foreground">
+                  <span className="text-xs text-secondary">
                     {routine.paused
                       ? t("routines.paused")
                       : routine.last_status
@@ -1122,7 +1116,7 @@ export default function RoutinesView({ onOpenNote }: { onOpenNote: (id: number) 
                         : t("routines.active")}
                   </span>
                 </div>
-                <p className="text-xs text-muted-foreground">
+                <p className="text-xs text-secondary">
                   {routine.trigger_type === "time"
                     ? t("routines.timeTrigger")
                     : routine.trigger_type === "before_event"
@@ -1191,7 +1185,7 @@ export default function RoutinesView({ onOpenNote }: { onOpenNote: (id: number) 
               role="dialog"
               aria-modal="true"
               aria-label={t("routines.delete")}
-              className="rounded-xl border border-destructive p-4 space-y-3"
+              className="rounded-xl border border-red-solid p-4 space-y-3"
             >
               <p>{t("routines.deleteQuestion", { name: deleteTarget.name })}</p>
               <div className="flex flex-wrap gap-2">
@@ -1231,12 +1225,12 @@ export default function RoutinesView({ onOpenNote }: { onOpenNote: (id: number) 
               {history.map((run) => (
                 <button
                   key={run.id}
-                  className="block w-full rounded-md border border-border bg-transparent p-2 text-left text-sm"
+                  className="block w-full rounded-md border border-default bg-transparent p-2 text-left text-sm"
                   onClick={() => run.note_id && onOpenNote(run.note_id)}
                 >
                   <span
                     aria-hidden="true"
-                    className={`me-1.5 inline-block size-1.5 rounded-full ${run.note_id != null && unreadNoteIds.has(run.note_id) ? "bg-primary" : "bg-transparent"}`}
+                    className={`me-1.5 inline-block size-1.5 rounded-full ${run.note_id != null && unreadNoteIds.has(run.note_id) ? "bg-brand-solid" : "bg-transparent"}`}
                   />
                   {run.started_at ? new Date(run.started_at).toLocaleString() : t("routines.never")}{" "}
                   {run.note_id != null && unreadNoteIds.has(run.note_id) && (
@@ -1251,7 +1245,7 @@ export default function RoutinesView({ onOpenNote }: { onOpenNote: (id: number) 
             <h2 className="font-medium">{t("routines.gallery")}</h2>
             <div className="grid gap-3 sm:grid-cols-2">
               <button
-                className="rounded-xl border border-border p-4 text-left hover:bg-muted"
+                className="rounded-xl border border-default p-4 text-left hover:bg-surface-secondary"
                 onClick={() => choose()}
               >
                 <strong>{t("routines.scratch")}</strong>
@@ -1259,13 +1253,13 @@ export default function RoutinesView({ onOpenNote }: { onOpenNote: (id: number) 
               {presets.map((preset) => (
                 <button
                   key={preset.id}
-                  className="rounded-xl border border-border p-4 text-left hover:bg-muted"
+                  className="rounded-xl border border-default p-4 text-left hover:bg-surface-secondary"
                   onClick={() => choose(preset)}
                 >
                   <strong>{t(preset.nameKey)}</strong>
-                  <p className="mt-1 text-xs text-muted-foreground">{t(preset.descriptionKey)}</p>
+                  <p className="mt-1 text-xs text-secondary">{t(preset.descriptionKey)}</p>
                   {preset.needs.length > 0 && (
-                    <p className="mt-1 text-xs text-amber-700">
+                    <p className="mt-1 text-xs text-amber">
                       {preset.needs.map((key) => t(key)).join(" · ")}
                     </p>
                   )}

@@ -1,10 +1,17 @@
 const test = require("node:test");
+
 const assert = require("node:assert/strict");
+
 const fs = require("node:fs");
+
 const path = require("node:path");
+
 const vm = require("node:vm");
+
 const DeepgramStreaming = require("../../src/helpers/deepgramStreaming.js");
+
 const OpenAIRealtimeStreaming = require("../../src/helpers/openaiRealtimeStreaming");
+
 const {
   createRendererServer,
   installBrowserGlobals,
@@ -73,12 +80,17 @@ test("the meeting language wins, and spoken languages stand in for auto", () => 
   assert.deepEqual(fragmentFilterLanguages({ spokenLanguages: ["en", "ru"] }), ["en", "ru"]);
   assert.deepEqual(fragmentFilterLanguages({ language: "auto", spokenLanguages: ["de"] }), ["de"]);
   assert.deepEqual(fragmentFilterLanguages({}), []);
+  // Sarvam on auto keeps a short Indian-language reply even for an English speaker.
+  const sarvam = { provider: "sarvam-realtime", language: "auto", spokenLanguages: ["en"] };
+  assert.equal(isWrongScriptFragment("हाँ", fragmentFilterLanguages(sarvam)), false);
+  assert.deepEqual(fragmentFilterLanguages({ ...sarvam, language: "hi" }), ["hi"]);
   assert.deepEqual(fragmentFilterLanguages(null), []);
 });
 
 // Runs the real streaming final handler from ipcHandlers.js with its
 // collaborators stubbed, so the wiring is tested and not just the helper.
 const source = fs.readFileSync(path.join(__dirname, "../../src/helpers/ipcHandlers.js"), "utf8");
+
 const sliceBetween = (startMarker, endMarker) => {
   const start = source.indexOf(startMarker);
   const end = source.indexOf(endMarker, start);
@@ -99,6 +111,16 @@ function streamingHarness({ language, spokenLanguages, onSegment = () => {} }) {
   };
   const noSuppression = { suppress: false, reason: null };
   const context = {
+    require,
+    meetingLocalCapture: { mic: {}, system: {} },
+    liveSpeakerIdentifier: { activeRunId: "test" },
+    speakerScope: require("../../src/helpers/noteSpeakerScope"),
+    applyProvisionalSpeaker: require("../../src/helpers/speakerAssignmentPolicy")
+      .applyProvisionalSpeaker,
+    applySuggestedSpeaker: require("../../src/helpers/speakerAssignmentPolicy")
+      .applySuggestedSpeaker,
+    canAutoRelabelSpeaker: require("../../src/helpers/speakerAssignmentPolicy")
+      .canAutoRelabelSpeaker,
     DeepgramStreaming,
     crypto: globalThis.crypto,
     meetingAudioStore: {
@@ -111,6 +133,13 @@ function streamingHarness({ language, spokenLanguages, onSegment = () => {} }) {
     windowManager: { controlPanelWindow: win },
     _startOrSkipDiarization() {},
     meetingDiarizationSegments: accepted,
+    meetingLiveIdentifications: [],
+    ...require("../../src/helpers/speakerRangeMatch"),
+    cancelMeetingReconnect: null,
+    meetingReconnectPromise: null,
+    meetingTranscriptIncomplete: false,
+    drainingMeetingStreams: new Map(),
+    stopMeetingReconnect() {},
     meetingConnectionOptions: { language, spokenLanguages },
     fragmentFilterLanguages,
     isWrongScriptFragment,
@@ -143,6 +172,7 @@ function streamingHarness({ language, spokenLanguages, onSegment = () => {} }) {
       "const attachMeetingStreamingHandlers = ",
       "const resetMeetingReconnectAudio = "
     )}
+    ${sliceBetween("const drainMeetingStream = ", "const resetMeetingStreamingState = ")}
     ${sliceBetween("const disconnectMeetingStreaming = ", "const clearMeetingSystemAudioSilenceTimer = ")}
     ${sliceBetween("const stopMeetingTranscription = ", "const meetingTranscriptionLifecycle = ")}
     this.attach = attachMeetingStreamingHandlers;
@@ -273,7 +303,12 @@ test("valid speech finalized during disconnect still reaches the saved note", as
   streaming.finishOnStop("mic", "One last thing.");
   await store.stopRecording();
   assert.equal(store.useMeetingRecordingStore.getState().transcript, "One last thing.");
-  assert.equal(writes.at(-1).patch.transcript, "One last thing.");
+  assert.deepEqual(
+    require("../../src/helpers/transcriptDocument")
+      .readTranscriptDocument(writes.at(-1).patch.transcript)
+      .rows.map(({ text, source }) => ({ text, source })),
+    [{ text: "One last thing.", source: "mic" }]
+  );
 });
 
 test("a wrong-script final arriving during disconnect is not saved", async (t) => {
@@ -296,11 +331,23 @@ function localHarness({ language, text }) {
       _resolveWhisperVadOptions: () => ({}),
       whisperManager: { transcribeLocalWhisper: async () => ({ success: true, text }) },
     },
+    describeLocalChunk: require("../../src/helpers/meetingLocalChunk").describeLocalChunk,
     meetingConnectionOptions: { language },
     fragmentFilterLanguages,
     isWrongScriptFragment,
     Buffer,
-    meetingLocalBuffers: { mic: [Buffer.alloc(4800)], system: [Buffer.alloc(4800)] },
+    meetingLocalBuffers: {
+      mic: [
+        require("../../src/helpers/meetingLocalChunk").localBufferEntry(Buffer.alloc(4800), {
+          capturedAt: 0,
+        }),
+      ],
+      system: [
+        require("../../src/helpers/meetingLocalChunk").localBufferEntry(Buffer.alloc(4800), {
+          capturedAt: 0,
+        }),
+      ],
+    },
     meetingLocalCapture: { mic: { start: null, end: null }, system: { start: null, end: null } },
     meetingLocalProvider: "whisper",
     meetingLocalModel: "base",
@@ -344,4 +391,22 @@ test("a locally transcribed row in an expected script is kept", async () => {
   const run = localHarness({ language: "en", text: "OK." });
   await run.transcribe("system");
   assert.deepEqual(run.finals, ["OK."]);
+});
+
+const {
+  pickIdentificationForPoint: _pickIdentificationForPoint,
+} = require("../../src/helpers/speakerRangeMatch");
+
+const {
+  localBufferEntry: _localBufferEntry,
+  describeLocalChunk: _describeLocalChunk,
+} = require("../../src/helpers/meetingLocalChunk");
+
+const {
+  createMeetingUsageMeter: _createMeetingUsageMeter,
+} = require("../../src/helpers/meetingUsageMeter");
+
+test("an unsupported Sarvam language uses auto detection for short replies", () => {
+  const options = { provider: "sarvam-realtime", language: "fr", spokenLanguages: ["en"] };
+  assert.equal(isWrongScriptFragment("हाँ", fragmentFilterLanguages(options)), false);
 });

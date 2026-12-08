@@ -1,6 +1,6 @@
 import { useCallback } from "react";
 import { useTranslation } from "react-i18next";
-import type { NoteItem } from "../types/electron";
+import type { MeetingStartSource, NoteItem } from "../types/electron";
 import {
   revealContainer,
   setActiveContext,
@@ -17,12 +17,15 @@ import { parseSeedSegments } from "../utils/parseTranscriptSegments";
 import { readTranscriptDocument } from "../helpers/transcriptDocument";
 import { isExplicitSpeakerCount, resolveExpectedSpeakerCount } from "../utils/participants";
 import { isMeetingAutoEndEligible } from "../helpers/meetingRecordingSession";
+import { getMeetingNoteRecordingArgs } from "../helpers/meetingRecordingNote";
 
 /** Start a meeting recording seeded with the note's transcript and speaker setup. */
 export function startRecordingForNote(
   note: NoteItem | null,
-  recorderName?: string,
-  canAutoStart?: () => boolean
+  recorderName: string | undefined,
+  startSource: MeetingStartSource,
+  canAutoStart?: () => boolean,
+  noteSessionId?: string
 ): Promise<StartRecordingResult> {
   return startRecording({
     noteId: note?.id ?? null,
@@ -32,11 +35,10 @@ export function startRecordingForNote(
     seedTranscriptRaw: note?.transcript,
     seedUnknownHighWater: readTranscriptDocument(note?.transcript).unknownNumberHighWater,
     recorderName,
-    diarizationEnabled: note?.diarization_enabled == null ? null : note.diarization_enabled === 1,
-    expectedCount: resolveExpectedSpeakerCount(note),
-    expectedCountIsExplicit: isExplicitSpeakerCount(note?.expected_speaker_count),
-    autoEndEligible: isMeetingAutoEndEligible(note),
+    noteSessionId,
+    startSource,
     canAutoStart,
+    autoEndEligible: isMeetingAutoEndEligible(note),
   });
 }
 
@@ -67,7 +69,7 @@ export function useCreateNote(canAutoStart: () => boolean) {
       revealContainer(result.note.space_id, result.note.folder_id);
       setActiveNoteId(result.note.id);
       if (recordingAllowed && !isRecording && canAutoStart()) {
-        void startRecordingForNote(result.note, undefined, canAutoStart);
+        void startRecordingForNote(result.note, undefined, "new-note", canAutoStart);
       }
     },
     [t, recordingAllowed, isRecording, canAutoStart]

@@ -5,6 +5,7 @@ import Constants from 'expo-constants';
 import { router, useLocalSearchParams, useFocusEffect } from 'expo-router';
 import { SettingsRow, SettingsSection } from '@/components/ui/SettingsSection';
 import { SettingsScreen } from '@/components/ui/SettingsScreen';
+import { PrivateWorkspaceSwitcher } from '@/components/notes/PrivateWorkspaceSwitcher';
 import { PlanBadge } from '@/components/ui/PlanBadge';
 import { UsageMeter } from '@/components/ui/UsageMeter';
 import { SystemIcon } from '@/components/ui/SystemIcon';
@@ -13,18 +14,28 @@ import { TabScreenHeader } from '@/components/ui/TabScreenHeader';
 import { GradientGlassSurface } from '@/components/ui/GradientGlassSurface';
 import { useAuthStore } from '@/store/useAuthStore';
 import { useUsageStore } from '@/store/useUsageStore';
+import { waitForSuperwallIdentity } from '@/store/useSuperwallIdentityStore';
 import { useOnboardingStore } from '@/store/useOnboardingStore';
 import type { UsageInfo } from '@/data/remote/usageApi';
 import { createStripeBillingPortalSession } from '@/data/remote/billingApi';
 import { ApiError } from '@/lib/apiClient';
 import { openExternal, openMail } from '@/lib/openExternal';
-import { getAppStorefrontCountryCode, showAppStoreManageSubscriptions } from '@/lib/appStoreSubscriptions';
+import {
+  getAppStorefrontCountryCode,
+  showAppStoreManageSubscriptions,
+} from '@/lib/appStoreSubscriptions';
 import { confirmAccountDeletion, confirmDestructive } from '@/lib/alerts';
 import { safeHaptics } from '@/lib/utils';
 import { iosColor } from '@/config/colors';
 import { getAccountDisplay } from '@/lib/accountDisplay';
+import { calendarOwnerUserId } from '@/lib/calendar/calendarAccountStatus';
 import { useSuperwallGate } from '@/hooks/useSuperwallGate';
 import { SUPERWALL_PLACEMENTS } from '@/lib/superwall';
+import { CARD_SHADOW } from '@/components/ui/cardShadow';
+import { LaptopWaveIcon } from '@/components/features/desktopLink/LaptopWaveIcon';
+
+// The desktop row stands apart from settings rows: a card edged with the app's soft shadow.
+const DESKTOP_ROW_STYLE = { ...CARD_SHADOW, borderCurve: 'continuous' } as const;
 
 const MUTED_ICON_BG = iosColor('systemGray2');
 const SHOW_GOOGLE_CALENDAR_INTEGRATION = Platform.OS === 'ios';
@@ -123,7 +134,11 @@ export default function AccountScreen() {
   const usage = useUsageStore((s) => s.usage);
   const loadUsage = useUsageStore((s) => s.load);
   const resetOnboarding = useOnboardingStore((state) => state.reset);
-  const { register: registerSuperwallGate, isConfigured: superwallConfigured } = useSuperwallGate();
+  const {
+    register: registerSuperwallGate,
+    isConfigured: superwallConfigured,
+    requiresIdentity,
+  } = useSuperwallGate();
   const handledBillingIntentRef = useRef<string | null>(null);
   const billingContextRef = useRef({
     userId: user?.id,
@@ -162,61 +177,57 @@ export default function AccountScreen() {
     );
   }, [signOut, user]);
 
-  const handleBillingPress = useCallback(
-    async (): Promise<void> => {
-      if (billingPendingRef.current) return;
-      billingPendingRef.current = true;
-      try {
-        const context = { ...billingContextRef.current };
-        const isCurrent = () =>
-          billingContextRef.current.active &&
-          billingContextRef.current.generation === context.generation &&
-          useAuthStore.getState().user?.id === context.userId &&
-          useAuthStore.getState().sessionCookie === context.sessionCookie;
-        let currentUsage = useUsageStore.getState().usage;
-        if (user && !currentUsage) {
-          const loadResult = await loadUsage(true);
-          currentUsage = loadResult.usage ?? useUsageStore.getState().usage;
-          if (!isCurrent()) return;
-          if (!currentUsage) {
-            Alert.alert("Couldn't Load Billing", 'Please try again in a moment.');
-            return;
-          }
+  const handleBillingPress = useCallback(async (): Promise<void> => {
+    if (billingPendingRef.current) return;
+    billingPendingRef.current = true;
+    try {
+      const context = { ...billingContextRef.current };
+      const isCurrent = () =>
+        billingContextRef.current.active &&
+        billingContextRef.current.generation === context.generation &&
+        useAuthStore.getState().user?.id === context.userId &&
+        useAuthStore.getState().sessionCookie === context.sessionCookie;
+      let currentUsage = useUsageStore.getState().usage;
+      if (user && !currentUsage) {
+        const loadResult = await loadUsage(true);
+        currentUsage = loadResult.usage ?? useUsageStore.getState().usage;
+        if (!isCurrent()) return;
+        if (!currentUsage) {
+          Alert.alert("Couldn't Load Billing", 'Please try again in a moment.');
+          return;
         }
-
-        const managementUsage = currentUsage;
-        const registration = new AbortController();
-        billingRegistrationRef.current = registration;
-        await registerSuperwallGate({
-          signal: registration.signal,
-          placement: SUPERWALL_PLACEMENTS.accountBillingOpen,
-          params: currentUsage
-            ? {
-                plan: currentUsage.plan,
-                status: currentUsage.status,
-                isSubscribed: currentUsage.isSubscribed,
-                isTrial: currentUsage.isTrial,
-              }
-            : undefined,
-          onAccessGrantedWithoutPurchase:
-            managementUsage
-              ? () => {
-                  openGrantedBillingManagement(managementUsage).catch(() => {});
-                }
-              : undefined,
-          onPurchaseComplete: (completion) => {
-            router.replace({
-              pathname: '/(tabs)/(record)',
-              params: { proCompletion: completion },
-            });
-          },
-        });
-      } finally {
-        billingPendingRef.current = false;
       }
-    },
-    [loadUsage, registerSuperwallGate, superwallConfigured, user],
-  );
+
+      const managementUsage = currentUsage;
+      const registration = new AbortController();
+      billingRegistrationRef.current = registration;
+      await registerSuperwallGate({
+        signal: registration.signal,
+        placement: SUPERWALL_PLACEMENTS.accountBillingOpen,
+        params: currentUsage
+          ? {
+              plan: currentUsage.plan,
+              status: currentUsage.status,
+              isSubscribed: currentUsage.isSubscribed,
+              isTrial: currentUsage.isTrial,
+            }
+          : undefined,
+        onAccessGrantedWithoutPurchase: managementUsage
+          ? () => {
+              openGrantedBillingManagement(managementUsage).catch(() => {});
+            }
+          : undefined,
+        onPurchaseComplete: (completion) => {
+          router.replace({
+            pathname: '/(tabs)/(record)',
+            params: { proCompletion: completion },
+          });
+        },
+      });
+    } finally {
+      billingPendingRef.current = false;
+    }
+  }, [loadUsage, registerSuperwallGate, requiresIdentity, superwallConfigured, user]);
 
   useEffect(() => {
     if (!user || params.superwallPlacement !== SUPERWALL_PLACEMENTS.accountBillingOpen) return;
@@ -275,6 +286,33 @@ export default function AccountScreen() {
           </Pressable>
         )}
 
+        <Pressable
+          testID="account-desktop-row"
+          accessibilityRole="button"
+          accessibilityLabel="Get OpenWhispr on your computer"
+          onPress={() => {
+            safeHaptics('selection');
+            router.push('/(account)/desktop');
+          }}
+          style={({ pressed }) => [DESKTOP_ROW_STYLE, { opacity: pressed ? 0.85 : 1 }]}
+          className="mx-4 mb-5 flex-row items-center gap-3.5 rounded-[18px] bg-secondarySystemGroupedBackground p-3.5"
+        >
+          <View className="h-[46px] w-[46px] items-center justify-center">
+            <LaptopWaveIcon size={42} />
+          </View>
+          <View className="min-w-0 flex-1 gap-0.5">
+            <Text className="text-[16px] font-semibold text-label">
+              Get OpenWhispr on your computer
+            </Text>
+            <Text className="text-[13px] leading-[18px] text-secondaryLabel">
+              Dictate into any app and take meeting notes on Mac, Windows and Linux.
+            </Text>
+          </View>
+          <SystemIcon name="chevron.right" mdName="ChevronRight" size={13} color="tertiaryLabel" />
+        </Pressable>
+
+        <PrivateWorkspaceSwitcher />
+
         {user && usage ? (
           <SettingsSection title="Usage">
             <UsageMeter usage={usage} />
@@ -315,7 +353,7 @@ export default function AccountScreen() {
           />
         </SettingsSection>
 
-        {user && SHOW_GOOGLE_CALENDAR_INTEGRATION ? (
+        {calendarOwnerUserId(user) && SHOW_GOOGLE_CALENDAR_INTEGRATION ? (
           <SettingsSection title="Integrations">
             <SettingsRow
               iconStyle="line"
@@ -379,6 +417,19 @@ export default function AccountScreen() {
             showChevron={false}
           />
         </SettingsSection>
+
+        {__DEV__ ? (
+          <SettingsSection title="Developer">
+            <SettingsRow
+              icon="hammer"
+              mdIcon="Hammer"
+              iconBg={MUTED_ICON_BG}
+              title="Meeting debug"
+              description="Short session rotation and speaker pass timing"
+              onPress={() => router.push('/(account)/meeting-debug')}
+            />
+          </SettingsSection>
+        ) : null}
 
         <SettingsSection title="About">
           <SettingsRow

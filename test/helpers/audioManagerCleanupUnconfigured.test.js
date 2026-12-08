@@ -188,6 +188,8 @@ async function loadManagedLlmManager(t, settings) {
     cancelLocalReasoning: async () => {},
   };
   context.window.localStorage.setItem("agentName", "Sam");
+  // The settings store owns the agent name after startup.
+  context.setSettings({ agentName: "Sam" });
   Object.assign(context.manager, {
     consumeToneStyle: async () => null,
     consumeScreenContext: async () => null,
@@ -197,30 +199,14 @@ async function loadManagedLlmManager(t, settings) {
   return { ...context, reasoningCalls };
 }
 
-for (const [label, settings] of [
-  ["with cleanup approved", {}],
-  ["with cleanup off", { useCleanupModel: false }],
-]) {
-  test(`a wake-word command to a blocked assistant goes to the panel, never into the text field, ${label}`, async (t) => {
-    const { manager, reasoningCalls } = await loadManagedLlmManager(t, settings);
-
-    manager.isProcessing = true;
-    await manager.processTranscription("Hey Sam, draft an email to Bob", "test");
-
-    assert.deepEqual(reasoningCalls, []);
-    assert.equal(manager.pendingAssistantConversation?.transcript, "draft an email to Bob");
-  });
-}
-
-test("with the wake word switched off, a blocked assistant changes nothing: it's dictation", async (t) => {
-  const { manager, reasoningCalls } = await loadManagedLlmManager(t, { useDictationAgent: false });
-
+// The upstream sole no-wake-word contract is excluded: fork explicit wake routing survives.
+test("fork wake-word dictation reaches the assistant without running ordinary cleanup", async (t) => {
+  const { manager, reasoningCalls } = await loadManagedLlmManager(t, {});
   manager.isProcessing = true;
   const text = await manager.processTranscription("Hey Sam, draft an email to Bob", "test");
-
-  assert.deepEqual(reasoningCalls, [APPROVED]);
-  assert.match(text, /CLEANED:/);
-  assert.equal(manager.pendingAssistantConversation, undefined);
+  assert.deepEqual(reasoningCalls, []);
+  assert.equal(manager.pendingAssistantConversation?.transcript, "draft an email to Bob");
+  assert.equal(text, "Hey Sam, draft an email to Bob", "fork mirrors the spoken dictation alongside assistant delivery");
 });
 
 test("ordinary dictation still gets cleaned up while the assistant is blocked", async (t) => {

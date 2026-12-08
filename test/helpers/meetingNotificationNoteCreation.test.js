@@ -97,8 +97,17 @@ test("recurring notification rejects a different attendee set and deleted notes"
 test("a recurring lookup error leaves notification creation intact", (t) => {
   const db = createDb(t);
   if (!db) return;
-  db.db.exec("DROP TABLE calendar_events");
+  const prepare = db.db.prepare;
+  let failedLookups = 0;
+  t.mock.method(db.db, "prepare", function (sql, ...args) {
+    if (sql === "SELECT summary, attendees FROM calendar_events WHERE id = ?") {
+      failedLookups++;
+      throw new Error("Recurring template lookup unavailable");
+    }
+    return prepare.call(this, sql, ...args);
+  });
   const created = db.createMeetingNoteForNotification({ ...input(db), eventId: "missing" });
+  assert.equal(failedLookups, 1, "the real recurring-template fallback was reached");
   assert.equal(created.created, true);
   assert.equal(created.note.enhancement_template_id, null);
 });

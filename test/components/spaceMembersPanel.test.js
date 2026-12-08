@@ -1,7 +1,11 @@
 const test = require("node:test");
+
 const assert = require("node:assert/strict");
+
 const React = require("react");
+
 const { createRendererServer } = require("../lib/rendererTestHarness");
+
 const {
   ENGLISH_I18N_MOCK,
   installHappyDom,
@@ -15,72 +19,23 @@ const {
 // shows up as a missing label.
 
 let CloudApiError;
-let SpaceMembersPanel;
-let createRoot;
-let happyWindow;
-let ui;
-let vite;
 
-test.before(async (t) => {
-  ({ happyWindow, createRoot } = await installHappyDom());
-  ui = interactions(happyWindow);
-  vite = await createRendererServer(t, {
-    cachePrefix: "openwhispr-space-members-panel-",
-    noExternal: ["react-i18next"],
-    mockModules: {
-      "react-i18next": ENGLISH_I18N_MOCK,
-      "/i18n": "export default { t: (key) => key, language: 'en' };",
-      "/hooks/useAuth": 'export const useAuth = () => ({ user: { id: "me" } });',
-      "/ui/useToast":
-        "export const useToast = () => ({ toast: (toast) => globalThis.__toasts.push(toast) });",
-      "/stores/workspaceStore": `
-        export const useWorkspaceStore = Object.assign(
-          (selector) => selector(globalThis.__store),
-          { getState: () => globalThis.__store }
-        );
-      `,
-      "/services/SpacesService": `
-        export const SpacesService = {
-          listMembers: (id) => globalThis.__spaces.listMembers(id),
-          listInvitations: (id) => globalThis.__spaces.listInvitations(id),
-        };
-      `,
-      "/services/TeamsService":
-        "export const TeamsService = { list: (id) => globalThis.__spaces.listTeams(id) };",
-      "/services/WorkspacesService": `
-        export const WorkspacesService = {
-          previewSeats: (id, seats) => globalThis.__spaces.previewSeats(id, seats),
-        };
-      `,
-      "/services/spaceActions": `
-        const call = (name) => (...args) => globalThis.__actions[name](...args);
-        export const addPeopleToSpace = call("addPeopleToSpace");
-        export const assignTeamToSpace = call("assignTeamToSpace");
-        export const setSpaceTeamAccess = call("setSpaceTeamAccess");
-        export const unassignTeamFromSpace = call("unassignTeamFromSpace");
-        export const setSpaceMemberRole = call("setSpaceMemberRole");
-        export const removeSpaceMember = call("removeSpaceMember");
-        export const leaveSpace = call("leaveSpace");
-        export const requestSpacesResync = call("requestSpacesResync");
-      `,
-      "/services/invitePeople": `
-        export const invitePeople = {
-          sendInvitations: (input) => globalThis.__actions.sendInvitations(input),
-        };
-      `,
-    },
-  });
-  ({ CloudApiError } = await vite.ssrLoadModule("/services/cloudApi.ts"));
-  ({ default: SpaceMembersPanel } = await vite.ssrLoadModule(
-    "/components/notes/SpaceMembersPanel.tsx"
-  ));
-});
+let SpaceMembersPanel;
+
+let createRoot;
+
+let happyWindow;
+
+let ui;
+
+let vite;
 
 test.after(async () => {
   await happyWindow.happyDOM.close();
 });
 
 const h = React.createElement;
+
 const doc = () => happyWindow.document;
 
 // ---- fixtures
@@ -148,7 +103,9 @@ const ROSTER = [
   workspaceMember("ethan", "Ethan"),
   workspaceMember("saket", "Saket"),
 ];
+
 const TEAMS = [team("sales", "Sales", 5), team("design", "Design Team", 2, "🎨")];
+
 const INVITATIONS = [invitation("inv-1", "clark@gmail.com")];
 
 const workspaceCapabilities = (overrides) => ({
@@ -333,23 +290,40 @@ async function mount(
 // ---- reading the screen
 
 const tableRows = () => [...doc().querySelectorAll("tbody tr")];
+
 const rowTexts = () => tableRows().map(text);
+
 const rowFor = (label) => tableRows().find((row) => text(row).startsWith(label));
+
 const roleTrigger = (row) => row.querySelector("button[aria-haspopup='menu']") ?? null;
+
 const roleTriggers = () => [...doc().querySelectorAll("tbody button[aria-haspopup='menu']")];
+
 const peopleInput = () => doc().querySelector('input[role="combobox"]');
+
 const options = () => [...doc().querySelectorAll('[role="option"]')];
+
 const chips = () => [...doc().querySelectorAll("[data-chip]")];
+
 const chipTexts = () => chips().map(text);
+
 const buttons = () => [...doc().querySelectorAll("button")];
+
 const buttonNamed = (label) => buttons().find((button) => text(button) === label);
+
 const addButton = () =>
   buttonNamed("Add members") ?? buttonNamed("Adding…") ?? buttonNamed("Try again");
+
 const lineElement = () => doc().querySelector('p[role="alert"], p[role="status"]');
+
 const lineText = () => (lineElement() ? text(lineElement()) : null);
+
 const toastTitles = () => globalThis.__toasts.map((toast) => readable(toast.title ?? ""));
+
 const dialogs = () => [...doc().querySelectorAll('[role="dialog"]')];
+
 const dialogText = () => (dialogs().at(-1) ? text(dialogs().at(-1)) : null);
+
 const dialogButton = (label) =>
   [...(dialogs().at(-1)?.querySelectorAll("button") ?? [])].find(
     (button) => text(button) === label
@@ -373,6 +347,7 @@ async function openMenu(trigger) {
 }
 
 const menuItems = () => [...doc().querySelectorAll('[role="menuitemradio"], [role="menuitem"]')];
+
 const menuItem = (label) => menuItems().find((item) => text(item).startsWith(label));
 
 // ---- the table
@@ -450,7 +425,10 @@ test("a team's access menu says what Admin means for the team", async (t) => {
   await mount(t);
 
   await openMenu(roleTrigger(rowFor("Sales")));
-  assert.match(text(menuItem("Everyone is a member")), /Everyone on the team can view and edit notes/);
+  assert.match(
+    text(menuItem("Everyone is a member")),
+    /Everyone on the team can view and edit notes/
+  );
   assert.match(text(menuItem("Team admins are admins")), /Everyone else on the team is a member/);
 });
 
@@ -672,6 +650,7 @@ test("Add members sits beside the field, and the chips go under both", async (t)
 });
 
 const FULL_SEATS = { has_subscription: true, seats: 8, seats_used: 8 };
+
 const PANEL_TEXT = () => text(doc().body);
 
 test("a new address can be added without a seat gate", async (t) => {
@@ -751,7 +730,7 @@ test("an invalid address blocks Add members and says the rest are kept", async (
   assert.deepEqual(chipTexts(), ["Ethan", "alex@ · Workspace Member"]);
   assert.equal(lineText(), "Enter a valid email address. Your selected people are kept.");
   assert.equal(lineElement().getAttribute("role"), "alert");
-  assert.match(lineElement().className, /text-destructive/);
+  assert.match(lineElement().className, /text-red/);
   assert.equal(addButton().disabled, true);
 
   // Removing it brings the button back, with the others untouched.
@@ -955,7 +934,7 @@ test("a partial failure keeps only what failed", async (t) => {
     "Ethan was added. alex@example.com's invitation didn't send. Try again."
   );
   assert.equal(lineElement().getAttribute("role"), "alert");
-  assert.match(lineElement().className, /text-destructive/);
+  assert.match(lineElement().className, /text-red/);
   assert.equal(text(addButton()), "Try again");
   assert.equal(addButton().disabled, false);
   assert.ok(doc().activeElement === addButton(), "focus goes where the next press is");
@@ -1462,9 +1441,13 @@ test("two different refusals each say their own reason", async (t) => {
 // ---- a teamspace deleted or closed to this user while adding
 
 const ARCHIVED = () => new CloudApiError("Space archived", 410, "space_archived");
+
 const REVOKED = () => new CloudApiError("Space access revoked", 403, "space_access_revoked");
+
 const NOT_FOUND = () => new CloudApiError("Space not found", 404, "space_not_found");
+
 const NO_ROLE = () => new CloudApiError("Insufficient role", 403);
+
 const SSO = () => new CloudApiError("Sign in with SSO", 403, "SSO_REQUIRED");
 
 const throwing = (makeError) => async () => {
@@ -2410,4 +2393,64 @@ test("a team that failed to leave offers Try again", async (t) => {
   await ui.click(dialogButton("Try again"));
   await ui.settle();
   assert.equal(dialogs().length, 0);
+});
+
+test.before(async (t) => {
+  ({ happyWindow, createRoot } = await installHappyDom());
+  ui = interactions(happyWindow);
+  vite = await createRendererServer(t, {
+    cachePrefix: "openwhispr-space-members-panel-",
+    noExternal: ["react-i18next"],
+    mockModules: {
+      "react-i18next": ENGLISH_I18N_MOCK,
+      "/i18n": "export default { t: (key) => key, language: 'en' };",
+      "/hooks/useAuth": 'export const useAuth = () => ({ user: { id: "me" } });',
+      "/ui/useToast":
+        "export const useToast = () => ({ toast: (toast) => globalThis.__toasts.push(toast) });",
+      "/lib/authRequestContext": `
+        export const hasValidatedAuthContext = () => true;
+        export const getValidatedAuthGeneration = () => 1;
+        export const subscribeAuthRequestContext = () => () => {};
+      `,
+      "/stores/workspaceStore": `
+        export const useWorkspaceStore = Object.assign(
+          (selector) => selector(globalThis.__store),
+          { getState: () => globalThis.__store }
+        );
+      `,
+      "/services/SpacesService": `
+        export const SpacesService = {
+          listMembers: (id) => globalThis.__spaces.listMembers(id),
+          listInvitations: (id) => globalThis.__spaces.listInvitations(id),
+        };
+      `,
+      "/services/TeamsService":
+        "export const TeamsService = { list: (id) => globalThis.__spaces.listTeams(id) };",
+      "/services/WorkspacesService": `
+        export const WorkspacesService = {
+          previewSeats: (id, seats) => globalThis.__spaces.previewSeats(id, seats),
+        };
+      `,
+      "/services/spaceActions": `
+        const call = (name) => (...args) => globalThis.__actions[name](...args);
+        export const addPeopleToSpace = call("addPeopleToSpace");
+        export const assignTeamToSpace = call("assignTeamToSpace");
+        export const setSpaceTeamAccess = call("setSpaceTeamAccess");
+        export const unassignTeamFromSpace = call("unassignTeamFromSpace");
+        export const setSpaceMemberRole = call("setSpaceMemberRole");
+        export const removeSpaceMember = call("removeSpaceMember");
+        export const leaveSpace = call("leaveSpace");
+        export const requestSpacesResync = call("requestSpacesResync");
+      `,
+      "/services/invitePeople": `
+        export const invitePeople = {
+          sendInvitations: (input) => globalThis.__actions.sendInvitations(input),
+        };
+      `,
+    },
+  });
+  ({ CloudApiError } = await vite.ssrLoadModule("/services/cloudApi.ts"));
+  ({ default: SpaceMembersPanel } = await vite.ssrLoadModule(
+    "/components/notes/SpaceMembersPanel.tsx"
+  ));
 });

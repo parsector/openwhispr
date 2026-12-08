@@ -1,13 +1,26 @@
 const test = require("node:test");
+
 const assert = require("node:assert/strict");
+
 const fs = require("node:fs");
+
 const path = require("node:path");
+
 const i18next = require("i18next");
+
 const { initReactI18next } = require("react-i18next");
+
 const { renderStatic } = require("../helpers/harness/reactSsr");
+
 const React = require("react");
+
 const { createRoot } = require("react-dom/client");
-const { createRendererServer, installBrowserGlobals, installHookDom } = require("../lib/rendererTestHarness");
+
+const {
+  createRendererServer,
+  installBrowserGlobals,
+  installHookDom,
+} = require("../lib/rendererTestHarness");
 
 const SEGMENTS = [
   { id: "s1", text: "hello from mic", source: "mic", timestamp: 1 },
@@ -18,10 +31,21 @@ const SEGMENTS = [
 test("renderer resolves a legacy playback range through the shared helper", async (t) => {
   const vite = await createRendererServer(t, { cachePrefix: "openwhispr-span-resolver-" });
   const { playbackRange } = await vite.ssrLoadModule("/utils/meetingAudioPlayback.ts");
-  const row = { id: "legacy", source: "mic", timestamp: 5, speechStart: 1,
-    speechEnd: 5, timebase: "recording", recordingId: "meeting" };
-  assert.deepEqual(playbackRange(row, [row], "meeting"),
-    { from: 0.96, to: 5.04, track: "mic", approximate: true });
+  const row = {
+    id: "legacy",
+    source: "mic",
+    timestamp: 5,
+    speechStart: 1,
+    speechEnd: 5,
+    timebase: "recording",
+    recordingId: "meeting",
+  };
+  assert.deepEqual(playbackRange(row, [row], "meeting"), {
+    from: 0.96,
+    to: 5.04,
+    track: "mic",
+    approximate: true,
+  });
 });
 
 async function renderChat(props) {
@@ -41,40 +65,69 @@ async function renderChat(props) {
 
 test("read-only transcript offers no audio policy controls and explains why", async (t) => {
   await renderChat({});
-  installBrowserGlobals(t, { window: { setInterval, clearInterval, electronAPI: {
-    meetingAudioStatus: async () => ({ state: "complete", bytes: 100 }),
-    meetingAudioUsage: async () => ({ usedBytes: 100, budgetBytes: 500_000_000,
-      days: 7, evictions: [] }),
-    meetingAudioSetPolicy: async () => { throw Error("read-only policy was changed"); },
-  } } });
+  installBrowserGlobals(t, {
+    window: {
+      setInterval,
+      clearInterval,
+      electronAPI: {
+        meetingAudioStatus: async () => ({ state: "complete", bytes: 100 }),
+        meetingAudioUsage: async () => ({
+          usedBytes: 100,
+          budgetBytes: 500_000_000,
+          days: 7,
+          evictions: [],
+        }),
+        meetingAudioSetPolicy: async () => {
+          throw Error("read-only policy was changed");
+        },
+      },
+    },
+  });
   const container = installHookDom(t);
-  const vite = await createRendererServer(t, { cachePrefix: "openwhispr-audio-readonly-",
-    noExternal: ["react-i18next"], mockModules: { "react-i18next": `
+  const vite = await createRendererServer(t, {
+    cachePrefix: "openwhispr-audio-readonly-",
+    noExternal: ["react-i18next"],
+    mockModules: {
+      "react-i18next": `
       export function useTranslation() { return { t: (key) => key === "meetingAudio.readOnlyPolicy"
         ? "Audio settings cannot be changed in a read-only note." : key }; }
-    ` } });
-  const { MeetingTranscriptChat } = await vite.ssrLoadModule("/components/notes/MeetingTranscriptChat.tsx");
+    `,
+    },
+  });
+  const { MeetingTranscriptChat } = await vite.ssrLoadModule(
+    "/components/notes/MeetingTranscriptChat.tsx"
+  );
   let tree;
-  function Harness() { tree = MeetingTranscriptChat({ segments: SEGMENTS, noteId: 1, readOnly: true }); return null; }
+  function Harness() {
+    tree = MeetingTranscriptChat({ segments: SEGMENTS, noteId: 1, readOnly: true });
+    return null;
+  }
   const root = createRoot(container);
   const walk = (node, visit) => {
-    if (Array.isArray(node)) return node.forEach(child => walk(child, visit));
+    if (Array.isArray(node)) return node.forEach((child) => walk(child, visit));
     if (!node?.props) return;
     visit(node);
     walk(node.props.children, visit);
   };
   try {
-    await React.act(async () => { root.render(React.createElement(Harness)); });
+    await React.act(async () => {
+      root.render(React.createElement(Harness));
+    });
     const controls = [];
     const visible = [];
-    walk(tree, node => {
+    walk(tree, (node) => {
       if (node.props["aria-label"] === "Retention" || node.props["aria-label"] === "Disk budget")
         controls.push(node);
       if (typeof node.props.children === "string") visible.push(node.props.children);
     });
     assert.equal(controls.length, 0);
-    assert.ok(visible.some(text => /read.only/i.test(text)), "viewer sees why audio settings are unavailable");
-  } finally { await React.act(async () => root.unmount()); }
+    assert.ok(
+      visible.some((text) => /read.only/i.test(text)),
+      "viewer sees why audio settings are unavailable"
+    );
+  } finally {
+    await React.act(async () => root.unmount());
+  }
 });
 
 test("rows resolve speaker labels through the live mappings", async () => {
@@ -87,27 +140,56 @@ test("rows resolve speaker labels through the live mappings", async () => {
 });
 
 test("an unassessed provisional row still shows Not assessed", async () => {
-  const html = await renderChat({ segments: [{ id: 'unassessed', text: 'hello', source: 'system',
-    speaker: 'speaker_0', speakerIsPlaceholder: true, speakerStatus: 'provisional' }] });
-  assert.ok(html.includes('Not assessed'));
+  const html = await renderChat({
+    segments: [
+      {
+        id: "unassessed",
+        text: "hello",
+        source: "system",
+        speaker: "speaker_0",
+        speakerIsPlaceholder: true,
+        speakerStatus: "provisional",
+      },
+    ],
+  });
+  assert.ok(html.includes("Not assessed"));
 });
 
 test("a row explains its speaker change from the action log", async () => {
-  const segment = { id: 's2', text: 'hello', source: 'system', speaker: 'speaker_0',
-    speakerName: 'Sam', speakerLocked: true };
-  const event = { kind: 'correction', id: 'change', sequence: 1, event: {
-    actor: 'user', afterFinalAnalysis: true, affectedRowIds: ['s2'],
-    snapshots: { s2: { previous: { speakerName: 'Alex' }, next: { speakerName: 'Sam' } } },
-  } };
-  const html = await renderChat({ segments: [segment], speakerActionLog: JSON.stringify({ actions: [event] }),
-    onUndoCorrection: () => {} });
-  assert.ok(html.includes('Alex → Sam'));
-  assert.ok(html.includes('Changed after final analysis'));
-  assert.ok(html.includes('Restore'));
-  const live = await renderChat({ segments: [segment], speakerActionLog: JSON.stringify({ actions: [
-    { ...event, event: { ...event.event, afterFinalAnalysis: false } },
-  ] }) });
-  assert.ok(!live.includes('Changed after final analysis'));
+  const segment = {
+    id: "s2",
+    text: "hello",
+    source: "system",
+    speaker: "speaker_0",
+    speakerName: "Sam",
+    speakerLocked: true,
+  };
+  const event = {
+    kind: "correction",
+    id: "change",
+    sequence: 1,
+    event: {
+      actor: "user",
+      afterFinalAnalysis: true,
+      affectedRowIds: ["s2"],
+      snapshots: { s2: { previous: { speakerName: "Alex" }, next: { speakerName: "Sam" } } },
+    },
+  };
+  const html = await renderChat({
+    segments: [segment],
+    speakerActionLog: JSON.stringify({ actions: [event] }),
+    onUndoCorrection: () => {},
+  });
+  assert.ok(html.includes("Alex → Sam"));
+  assert.ok(html.includes("Changed after final analysis"));
+  assert.ok(html.includes("Restore"));
+  const live = await renderChat({
+    segments: [segment],
+    speakerActionLog: JSON.stringify({
+      actions: [{ ...event, event: { ...event.event, afterFinalAnalysis: false } }],
+    }),
+  });
+  assert.ok(!live.includes("Changed after final analysis"));
 });
 
 test("consecutive rows of one speaker each keep a visible speaker control", async () => {
@@ -122,7 +204,7 @@ test("selection ring follows selectedSegmentIds", async () => {
     selectedSegmentIds: new Set(["s2"]),
     onToggleSelect: () => {},
   });
-  assert.equal(html.split("ring-2 ring-primary/60").length - 1, 1);
+  assert.equal(html.split("ring-2 ring-brand-solid/60").length - 1, 1);
 });
 
 test("a mapped profile without an email offers the add-contact affordance", async () => {
@@ -172,26 +254,31 @@ test("two unnamed mic clusters show the lane separately and follow their own nam
   ];
   const unnamed = await renderChat({ segments });
   assert.equal(unnamed.split(">Your microphone<").length - 1, 2);
-  assert.equal(unnamed.split("bg-primary/90 text-primary-foreground").length - 1, 2);
-  assert.equal(unnamed.split("bg-surface-2 border border-border/70 text-foreground").length - 1, 1);
+  assert.equal(unnamed.split("bg-brand-solid/90 text-on-solid").length - 1, 2);
+  assert.equal(unnamed.split("bg-surface-primary border border-default/70 text-primary").length - 1, 1);
 
   const namedYou = await renderChat({ segments, speakerMappings: { speaker_mic: "You" } });
   assert.equal(namedYou.split(">Your microphone<").length - 1, 1);
   assert.ok(namedYou.includes(">You<"));
-  assert.equal(namedYou.split("bg-primary/90 text-primary-foreground").length - 1, 2);
+  assert.equal(namedYou.split("bg-brand-solid/90 text-on-solid").length - 1, 2);
 
   const correctedYou = await renderChat({
-    segments: [{ ...segments[0], diarizationRunId: "run-1", speakerName: "You", speakerLocked: true }],
+    segments: [
+      { ...segments[0], diarizationRunId: "run-1", speakerName: "You", speakerLocked: true },
+    ],
   });
   assert.ok(correctedYou.includes(">You<"));
   assert.ok(!correctedYou.includes("Your microphone"));
-  assert.equal(correctedYou.split("bg-primary/90 text-primary-foreground").length - 1, 1);
+  assert.equal(correctedYou.split("bg-brand-solid/90 text-on-solid").length - 1, 1);
 
   const namedColleague = await renderChat({ segments, speakerMappings: { speaker_mic: "Alice" } });
   assert.equal(namedColleague.split(">Your microphone<").length - 1, 1);
   assert.ok(namedColleague.includes(">Alice<"));
-  assert.equal(namedColleague.split("bg-primary/90 text-primary-foreground").length - 1, 1);
-  assert.equal(namedColleague.split("bg-surface-2 border border-border/70 text-foreground").length - 1, 2);
+  assert.equal(namedColleague.split("bg-brand-solid/90 text-on-solid").length - 1, 1);
+  assert.equal(
+    namedColleague.split("bg-surface-primary border border-default/70 text-primary").length - 1,
+    2
+  );
 
   const bothNamed = await renderChat({
     segments,
@@ -225,24 +312,23 @@ test("a stretch of the user's lines reassigned to someone gets its own colour", 
       },
     ],
   });
-  assert.equal(
-    html.split("border-s-info/50").length - 1,
-    1,
-    "Speaker 1 keeps the first colour"
-  );
-  assert.equal(html.split("border-s-success/50").length - 1, 1, "Bob gets the next one");
+  assert.equal(html.split("border-s-brand-solid/50").length - 1, 1, "Speaker 1 keeps the first colour");
+  assert.equal(html.split("border-s-green-solid/50").length - 1, 1, "Bob gets the next one");
 });
 
-test('filtered review rows expose virtual positions for variable-height measurement', async () => {
+test("filtered review rows expose virtual positions for variable-height measurement", async () => {
   const segments = Array.from({ length: 12 }, (_, i) => ({
-    id: `review-${i}`, source: 'system', speaker: 'speaker_0', timestamp: i,
-    text: i % 2 ? 'Tall row '.repeat(80) : 'Short',
-    ...(i === 7 ? { uncertainty: { reason: 'ambiguous' } } : {}),
+    id: `review-${i}`,
+    source: "system",
+    speaker: "speaker_0",
+    timestamp: i,
+    text: i % 2 ? "Tall row ".repeat(80) : "Short",
+    ...(i === 7 ? { uncertainty: { reason: "ambiguous" } } : {}),
   }));
   const html = await renderChat({ segments, reviewOnly: true });
   const measured = [...html.matchAll(/data-index="(\d+)"/g)].map((match) => Number(match[1]));
   assert.deepEqual(measured, [0, 1, 2]);
-  assert.ok(html.includes('Tall row'));
+  assert.ok(html.includes("Tall row"));
 });
 
 test("the recorder's lines carry recorderLabel instead of You on a teammate's note", async () => {
@@ -435,4 +521,31 @@ test("run8: chat normalization keeps projected legacy, human and recorded attrib
     assert.ok(html.includes("Chosen"));
     assert.ok(html.includes("Recorded"));
   }
+});
+
+test("an empty live transcript keeps its placeholder and reports a muted microphone", async () => {
+  const empty = { segments: [], isRecording: true };
+  const muted = await renderChat({ ...empty, micMuted: true });
+  assert.match(muted, /Conversation will appear here/);
+  assert.match(muted, /role="status"[^>]*>.*?Microphone muted<\/span>/);
+  assert.doesNotMatch(await renderChat(empty), /Microphone muted/);
+});
+
+// Live speaker detection reads only the system stream, so an in-person recording
+// (no system audio) still relies on the stepper and keeps the "adjust" hint.
+test("the assumed-count hint says more are detected only while the session hears system audio", async () => {
+  const withSystemAudio = await renderChat({ isRecording: true, liveSpeakerDetectionActive: true });
+  assert.ok(withSystemAudio.includes("more are detected automatically"));
+  assert.ok(!withSystemAudio.includes("adjust if known"));
+
+  const micOnly = await renderChat({ isRecording: true, liveSpeakerDetectionActive: false });
+  assert.ok(micOnly.includes("adjust if known"));
+  assert.ok(!micOnly.includes("more are detected automatically"));
+
+  const touched = await renderChat({
+    isRecording: true,
+    liveSpeakerDetectionActive: true,
+    userTouchedStepper: true,
+  });
+  assert.ok(!touched.includes("assuming 2"));
 });

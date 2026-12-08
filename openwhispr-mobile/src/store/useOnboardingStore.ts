@@ -1,3 +1,4 @@
+import { hasOpenWhisprKeyboard } from '@/lib/keyboardPlatform';
 import { create } from 'zustand';
 import {
   FIRST_ONBOARDING_STEP,
@@ -27,15 +28,23 @@ export type OnboardingStepId =
   | 'tracking-permission'
   | 'graduation';
 
-export const STEP_ORDER: readonly OnboardingStepId[] = [
-  'get-started',
-  'welcome',
-  'microphone',
+const KEYBOARD_STEPS: readonly OnboardingStepId[] = [
   'keyboard-intro',
   'keyboard-switch',
   'dictation-email',
   'voice-agent',
   'tone',
+];
+
+function isStepAvailable(step: OnboardingStepId): boolean {
+  return hasOpenWhisprKeyboard() || !KEYBOARD_STEPS.includes(step);
+}
+
+export const STEP_ORDER: readonly OnboardingStepId[] = [
+  'get-started',
+  'welcome',
+  'microphone',
+  ...KEYBOARD_STEPS,
   'privacy-mode',
   'paywall',
   'language',
@@ -63,7 +72,7 @@ const BACK_DESTINATIONS: Partial<Record<OnboardingStepId, OnboardingStepId>> = {
 };
 
 export function getOnboardingRoute(mode: ProcessingMode | null): OnboardingStepId[] {
-  return STEP_ORDER.filter((step) =>
+  return STEP_ORDER.filter(isStepAvailable).filter((step) =>
     step === 'private-download' ? mode === 'private' : step !== 'paywall',
   );
 }
@@ -76,8 +85,9 @@ const COUNTED_STEPS = STEP_ORDER.filter(
 export function getStepProgress(
   stepId: OnboardingStepId,
 ): { current: number; total: number } | undefined {
-  const index = COUNTED_STEPS.indexOf(stepId === 'private-download' ? 'language' : stepId);
-  return index < 0 ? undefined : { current: index + 1, total: COUNTED_STEPS.length };
+  const steps = COUNTED_STEPS.filter(isStepAvailable);
+  const index = steps.indexOf(stepId === 'private-download' ? 'language' : stepId);
+  return index < 0 ? undefined : { current: index + 1, total: steps.length };
 }
 
 const PAYWALL_NEXT_STEPS = ['language', 'notifications', 'create-account'] as const;
@@ -209,6 +219,7 @@ export const useOnboardingStore = create<OnboardingStore>((set, get) => {
       const legacy = (progress.version ?? 1) < 2;
       // Version 2 used this identifier for the combined agent/tone preview.
       if (progress.version === 2 && step === 'voice-agent') step = 'tone';
+      if (!isStepAvailable(step)) step = 'privacy-mode';
       const resumed = {
         hydrated: true,
         finished: false,
@@ -246,20 +257,24 @@ export const useOnboardingStore = create<OnboardingStore>((set, get) => {
       if (!next || from === 'graduation') return;
       // Legacy installs can resume past the tone preview, so leaving it or any later step counts.
       const completesTutorial =
-        !state.tutorialCompleted && STEP_ORDER.indexOf(from) >= STEP_ORDER.indexOf('tone');
+        !state.tutorialCompleted &&
+        (next === 'privacy-mode' || STEP_ORDER.indexOf(from) >= STEP_ORDER.indexOf('tone'));
       await transition(from, {
         currentStep: next,
         paywallHandled: state.paywallHandled || from === 'paywall',
         tutorialCompleted: state.tutorialCompleted || completesTutorial,
       });
       if (completesTutorial) {
-
       }
     },
 
     goBack: async (from) => {
       const previous = BACK_DESTINATIONS[from];
-      if (previous) await transition(from, { currentStep: previous });
+      if (previous) {
+        // Microphone auto-advances once granted. Welcome is the last interactive screen
+        // before Privacy on platforms without a keyboard tutorial.
+        await transition(from, { currentStep: isStepAvailable(previous) ? previous : 'welcome' });
+      }
     },
 
     chooseMode: async (mode, from) => {

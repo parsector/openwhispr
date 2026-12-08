@@ -1,9 +1,15 @@
 const test = require("node:test");
+
 const assert = require("node:assert/strict");
+
 const { act, createElement } = require("react");
+
 const { createRoot } = require("react-dom/client");
+
 const { createRendererServer, installBrowserGlobals } = require("../lib/rendererTestHarness");
+
 const { installInteractiveDom, findElement } = require("../lib/interactiveDom");
+
 const en = require("../../src/locales/en/translation.json");
 
 test("leaderboard Retry reloads online and confirms offline sessions with or without access", async (t) => {

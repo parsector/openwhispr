@@ -1,12 +1,27 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { buildNoteCreatePayload, buildNoteUpdatePayload } = require("../../src/helpers/cloudSyncGuards");
+const {
+  buildNoteCreatePayload,
+  buildNoteUpdatePayload,
+} = require("../../src/helpers/cloudSyncGuards");
 const {
   readTranscriptDocument,
   writeTranscriptDocument,
   publicTranscript,
   reconcileCloudTranscript,
 } = require("../../src/helpers/transcriptDocument");
+
+test("plain cloud updates replace plain text without erasing structured local attribution", () => {
+  assert.equal(
+    reconcileCloudTranscript("new server text", "old local text").transcript,
+    "new server text"
+  );
+  assert.equal(reconcileCloudTranscript(null, "old local text").transcript, "old local text");
+  const structured = writeTranscriptDocument([
+    { id: "human", text: "hello", speakerName: "Chosen", speakerLockSource: "user" },
+  ]);
+  assert.equal(reconcileCloudTranscript("legacy server text", structured).transcript, structured);
+});
 
 test("vetoed identities stay private across sync, import, and re-export", () => {
   // An unrestricted note may compare every local contact, but rejection must
@@ -43,12 +58,14 @@ test("vetoed identities stay private across sync, import, and re-export", () => 
   }
 
   // Older senders can still supply a rejected assignment containing an email.
-  const legacy = writeTranscriptDocument([{
-    id: "legacy",
-    text: "hello",
-    speakerName: "Private contact",
-    speakerAssignment: { origin: "machine", accepted: false, email: "private@example.com" },
-  }]);
+  const legacy = writeTranscriptDocument([
+    {
+      id: "legacy",
+      text: "hello",
+      speakerName: "Private contact",
+      speakerAssignment: { origin: "machine", accepted: false, email: "private@example.com" },
+    },
+  ]);
   const imported = reconcileCloudTranscript(legacy, null).transcript;
   assertPrivate(imported);
   assertPrivate(publicTranscript(imported));

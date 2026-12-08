@@ -37,12 +37,12 @@ export function IntegrationsPane({
           <div className="flex-1 basis-60 min-w-0">
             {/* Focusable so a link that opens another section can move focus here. */}
             <div className="flex items-center gap-2">
-              <h2 ref={headingRef} tabIndex={-1} className="text-base text-foreground outline-none">
+              <h2 ref={headingRef} tabIndex={-1} className="text-base text-primary outline-none">
                 {title}
               </h2>
               {titleBadge}
             </div>
-            <p className="text-xs text-muted-foreground/80 mt-1 leading-relaxed">{description}</p>
+            <p className="text-xs text-secondary/80 mt-1 leading-relaxed">{description}</p>
           </div>
           {(docsUrl || actions) && (
             <div className="flex flex-wrap items-center gap-1.5">
@@ -51,7 +51,7 @@ export function IntegrationsPane({
                   variant="ghost"
                   size="sm"
                   onClick={() => window.electronAPI?.openExternal?.(docsUrl)}
-                  className="gap-1.5 text-muted-foreground"
+                  className="gap-1.5 text-secondary"
                 >
                   {t("integrations.readDocs")}
                   <ExternalLink className="h-3 w-3" />

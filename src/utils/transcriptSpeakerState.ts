@@ -126,6 +126,7 @@ const mergeSpeakerFields = (
 ) => {
   const merged = {
     ...incoming,
+    id: existing.id,
     ...(existing.recorderName ? { recorderName: existing.recorderName } : {}),
   } as TranscriptSegment;
   const sameText = normalizeText(existing.text) === normalizeText(incoming.text);
@@ -207,7 +208,9 @@ export const mergeTranscriptSegments = (
   }
   if (existingSegments.length === 0) {
     return normalizeTranscriptSegments(
-      incomingSegments.map((segment) => ({ ...segment, id: segment.id || crypto.randomUUID() })),
+      incomingSegments
+        .map((segment) => ({ ...segment, id: segment.id || crypto.randomUUID() }))
+        .sort((a, b) => (a.timestamp ?? Infinity) - (b.timestamp ?? Infinity)),
       noteHighWater
     );
   }
@@ -331,12 +334,38 @@ export const mergeTranscriptSegments = (
     }
   });
 
-  const preserved = existingSegments.map(
-    (segment, index) => enrichedByIndex.get(index) ?? normalizeTranscriptSegment(segment)
+  // Stopping drains the mic and system sockets independently. A late final
+  // can precede an already saved row. Only compare rows from this session:
+  // later recordings in a resumed note can use a different timestamp origin.
+  const late = unmatchedIncoming.sort(
+    (a, b) => (a.timestamp ?? Infinity) - (b.timestamp ?? Infinity)
   );
 
-  return normalizeTranscriptSegments([...preserved, ...unmatchedIncoming], noteHighWater);
+  const merged: TranscriptSegment[] = [];
+  let next = 0;
+  let remainingMatches = enrichedByIndex.size;
+  for (const [index, existing] of existingSegments.entries()) {
+    const enriched = enrichedByIndex.get(index);
+    if (!enriched) {
+      merged.push(normalizeTranscriptSegment(existing));
+      continue;
+    }
+    while (
+      next < late.length &&
+      (late[next].timestamp ?? Infinity) < (enriched.timestamp ?? -Infinity)
+    ) {
+      merged.push(late[next++]);
+    }
+    merged.push(enriched);
+    if (--remainingMatches === 0) {
+      merged.push(...late.slice(next));
+      next = late.length;
+    }
+  }
+  return normalizeTranscriptSegments(merged.concat(late.slice(next)), noteHighWater);
 };
+
+export type SplitLiveSpeakers = Record<string, { speaker: string; name: string }>;
 
 // Install an action response only within the committed action's affected set.
 // Rows that arrived while IPC was pending keep their own evidence and locks.
@@ -395,8 +424,11 @@ export const serializeTranscriptSegments = (segments: TranscriptSegment[], noteH
       recordingId: segment.recordingId,
       recordingOrigin: segment.recordingOrigin,
       timebase: segment.timebase,
+      recordingStartTimestamp: segment.recordingStartTimestamp,
+      endTimestamp: segment.endTimestamp,
       speaker: segment.speaker,
       speakerName: segment.speakerName,
+      speakerNameFromUser: segment.speakerNameFromUser,
       recorderName: segment.recorderName,
       speakerIsPlaceholder: segment.speakerIsPlaceholder,
       suggestedName: segment.suggestedName,

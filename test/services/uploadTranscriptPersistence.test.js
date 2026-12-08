@@ -115,7 +115,9 @@ for (const source of ["file", "url"]) {
 }
 
 const withoutIds = (transcript) => {
-  const rows = require("../../src/helpers/transcriptDocument").readTranscriptDocument(transcript).rows;
+  const rows = require("../../src/helpers/transcriptDocument").readTranscriptDocument(
+    transcript
+  ).rows;
   assert.equal(new Set(rows.map((row) => row.id)).size, rows.length);
   for (const row of rows) assert.match(row.id, /^[0-9a-f]{8}-[0-9a-f-]{27,}$/i);
   return rows.map(({ id: _id, ...row }) => row);
@@ -162,7 +164,9 @@ test("upload transcript crosses the actual preload and save IPC handler before b
       owner,
       // The extracted handler resolves response projection relative to its
       // own module, just as it does when loaded by the main process.
-      require: require("node:module").createRequire(require.resolve("../../src/helpers/ipcHandlers")),
+      require: require("node:module").createRequire(
+        require.resolve("../../src/helpers/ipcHandlers")
+      ),
       tokenStore: { getState: () => ({ generation: 3 }) },
       setImmediate: (fn) => fn(),
       broadcastToWindows: (...args) => broadcasts.push(args),
@@ -230,6 +234,73 @@ test("upload transcript crosses the actual preload and save IPC handler before b
   assert.equal(db.db.prepare("SELECT COUNT(*) AS count FROM notes").get().count, rowsBefore);
   assert.equal(broadcasts.length, 1);
   assert.equal(mirrored.length, 1);
+});
+
+test("note write guard with allowTokenRotation survives same-account token refresh but rejects sign-out and account switch", () => {
+  const vm = require("node:vm");
+  const ts = require("typescript");
+  const source = ts.createSourceFile(
+    "ipcHandlers.js",
+    fs.readFileSync("src/helpers/ipcHandlers.js", "utf8"),
+    ts.ScriptTarget.Latest,
+    true
+  );
+  let writeGuard;
+  function visit(node) {
+    if (ts.isVariableDeclaration(node) && node.name.getText(source) === "isStaleNoteWrite") {
+      writeGuard = node.initializer.getText(source);
+    }
+    ts.forEachChild(node, visit);
+  }
+  visit(source);
+  assert.ok(writeGuard);
+
+  const authState = { token: "tok-1", generation: 1 };
+  const owner = { databaseManager: { activeAccountId: "acct-a" } };
+  const isStaleNoteWrite = vm.runInNewContext(
+    `(function () { return (${writeGuard}); }).call(owner)`,
+    {
+      owner,
+      tokenStore: { getState: () => authState },
+    }
+  );
+
+  const guard = { accountId: "acct-a", authGeneration: 1, allowTokenRotation: true };
+  assert.equal(isStaleNoteWrite(guard), false);
+
+  // Routine token rotation for the same signed-in account keeps the write valid.
+  authState.token = "tok-2";
+  authState.generation = 2;
+  assert.equal(isStaleNoteWrite(guard), false);
+  // Callers without allowTokenRotation still reject generation changes.
+  assert.equal(isStaleNoteWrite({ accountId: "acct-a", authGeneration: 1 }), true);
+
+  // Sign-out (token cleared) rejects even if activeAccountId has not flipped yet.
+  authState.token = null;
+  assert.equal(isStaleNoteWrite(guard), true);
+
+  // Signing back in as the same account after sign-out starts a new session generation and rejects pre-sign-out guards.
+  owner._activeAccountSessionStartGeneration = 4;
+  authState.token = "tok-4";
+  authState.generation = 4;
+  assert.equal(isStaleNoteWrite(guard), true);
+  assert.equal(
+    isStaleNoteWrite({ accountId: "acct-a", authGeneration: 4, allowTokenRotation: true }),
+    false
+  );
+
+  // Switching to another account rejects even with a fresh token.
+  authState.token = "tok-3";
+  authState.generation = 3;
+  owner.databaseManager.activeAccountId = "acct-b";
+  assert.equal(isStaleNoteWrite(guard), true);
+
+  // Guest/signed-out capture (accountId: null) still rejects any auth generation change.
+  owner.databaseManager.activeAccountId = null;
+  assert.equal(
+    isStaleNoteWrite({ accountId: null, authGeneration: 1, allowTokenRotation: true }),
+    true
+  );
 });
 
 test("a segment without a start keeps the complete uploaded text without invented times", async (t) => {
@@ -382,8 +453,10 @@ test("upload creation keeps its selected workspace and sends transcript in the r
   assert.equal(calls.length, 1);
   const { body } = calls[0];
   assert.equal(body.content, "");
-  assert.deepEqual(require("../../src/helpers/transcriptDocument").readTranscriptDocument(body.transcript).rows,
-    require("../../src/helpers/transcriptDocument").readTranscriptDocument(note.transcript).rows);
+  assert.deepEqual(
+    require("../../src/helpers/transcriptDocument").readTranscriptDocument(body.transcript).rows,
+    require("../../src/helpers/transcriptDocument").readTranscriptDocument(note.transcript).rows
+  );
   assert.deepEqual(withoutIds(body.transcript), [{ text }]);
   assert.equal(body.folder_id, "synthetic-cloud-folder");
   assert.equal(body.space_id, "synthetic-cloud-space");
@@ -391,6 +464,8 @@ test("upload creation keeps its selected workspace and sends transcript in the r
   const update = JSON.parse(
     JSON.stringify(buildNoteUpdatePayload({ ...note, cloud_revision: 3 }, "synthetic-cloud-folder"))
   );
-  assert.deepEqual(require("../../src/helpers/transcriptDocument").readTranscriptDocument(update.transcript).rows,
-    require("../../src/helpers/transcriptDocument").readTranscriptDocument(note.transcript).rows);
+  assert.deepEqual(
+    require("../../src/helpers/transcriptDocument").readTranscriptDocument(update.transcript).rows,
+    require("../../src/helpers/transcriptDocument").readTranscriptDocument(note.transcript).rows
+  );
 });

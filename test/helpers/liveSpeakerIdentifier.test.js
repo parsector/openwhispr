@@ -1,9 +1,16 @@
+const similarToVoiceA = (similarity) =>
+  unit([similarity, Math.sqrt(1 - similarity * similarity), 0]);
+
 const test = require("node:test");
+
 const assert = require("node:assert/strict");
+
 const Module = require("node:module");
+
 const { downsample24kTo16k, pcm16ToFloat32 } = require("../../src/utils/audioUtils");
 
 const identifierModulePath = require.resolve("../../src/helpers/liveSpeakerIdentifier");
+
 const originalLoad = Module._load;
 
 function cosineSimilarity(a, b) {
@@ -69,10 +76,14 @@ const unit = (values) => {
 };
 
 const voiceA = unit([1, 0, 0]);
+
 const voiceB = unit([0, 1, 0]);
+
 // ~0.7 similar to both A and B: without a clear margin it must stay separate.
 const ambiguousVoice = unit([0.7, 0.7, 0.14]);
+
 const sameVoice = unit([0.98, 0.2, 0]);
+
 const voiceC = unit([0.05, 0.05, 0.99]);
 
 test("mic-only captured speech identifies a graduated voice in the mic cohort", async (t) => {
@@ -384,7 +395,10 @@ for (const producer of ["active", "final"]) {
     const emit = async () => {
       f.identifier.activeCohort = "system";
       f.identifier.speechChunks = [new Float32Array(16000 * 4)];
-      f.identifier.speechVoicedSamples = f.identifier.speechChunks.reduce((sum, chunk) => sum + chunk.length, 0);
+      f.identifier.speechVoicedSamples = f.identifier.speechChunks.reduce(
+        (sum, chunk) => sum + chunk.length,
+        0
+      );
       f.identifier.segmentEndSample = 16000 * 4;
       if (producer === "active") await f.identifier._identifyActiveSpeechSegment(true);
       else await f.identifier._finalizeSpeechSegment();
@@ -719,8 +733,11 @@ test("the VAD session caps ORT to a single sequential thread", async (t) => {
 // gates must reject cheaply — before any chunk concat or embedding work — and
 // force must bypass only the interval gate, never the minimum-samples check.
 const LIVE_ID_MIN_SAMPLES = Math.round(16000 * 1.6);
+
 const LIVE_ID_INTERVAL_SAMPLES = 16000;
-const MAX_EMBEDDING_SAMPLES = 16000 * 8; // MAX_EMBEDDING_SECONDS stubbed to 8
+
+const MAX_EMBEDDING_SAMPLES = 16000 * 8;
+// MAX_EMBEDDING_SECONDS stubbed to 8
 
 function loadIdentifierCapturingEmbeddings() {
   const embeddingInputs = [];
@@ -736,7 +753,10 @@ function loadIdentifierCapturingEmbeddings() {
 test("live identification below the minimum sample count never embeds, even forced", async () => {
   const { identifier, embeddingInputs } = loadIdentifierCapturingEmbeddings();
   identifier.speechChunks = [new Float32Array(LIVE_ID_MIN_SAMPLES - 1)];
-  identifier.speechVoicedSamples = identifier.speechChunks.reduce((sum, chunk) => sum + chunk.length, 0);
+  identifier.speechVoicedSamples = identifier.speechChunks.reduce(
+    (sum, chunk) => sum + chunk.length,
+    0
+  );
   identifier.segmentEndSample = LIVE_ID_MIN_SAMPLES - 1;
 
   await identifier._identifyActiveSpeechSegment();
@@ -748,7 +768,10 @@ test("live identification below the minimum sample count never embeds, even forc
 test("the interval gate throttles repeat identification; force bypasses it", async () => {
   const { identifier, embeddingInputs } = loadIdentifierCapturingEmbeddings();
   identifier.speechChunks = [new Float32Array(LIVE_ID_MIN_SAMPLES)];
-  identifier.speechVoicedSamples = identifier.speechChunks.reduce((sum, chunk) => sum + chunk.length, 0);
+  identifier.speechVoicedSamples = identifier.speechChunks.reduce(
+    (sum, chunk) => sum + chunk.length,
+    0
+  );
   identifier.lastLiveIdentificationSample = 50000;
   identifier.segmentEndSample = 50000 + LIVE_ID_INTERVAL_SAMPLES - 1;
 
@@ -768,7 +791,10 @@ test("identification embeds the exact tail of the concatenated speech chunks", a
   const { identifier, embeddingInputs } = loadIdentifierCapturingEmbeddings();
   const chunks = [1, 2, 3, 4].map((value) => new Float32Array(40000).fill(value));
   identifier.speechChunks = chunks;
-  identifier.speechVoicedSamples = identifier.speechChunks.reduce((sum, chunk) => sum + chunk.length, 0);
+  identifier.speechVoicedSamples = identifier.speechChunks.reduce(
+    (sum, chunk) => sum + chunk.length,
+    0
+  );
   identifier.segmentEndSample = 160000;
 
   await identifier._identifyActiveSpeechSegment();
@@ -933,6 +959,7 @@ test("roster missing note context fails closed even for a perfect known voice", 
   ];
   assert.equal(identifier._resolveSpeakerForEmbedding(voiceA).displayName, null);
 });
+
 test("roster live withdrawal revokes a carried name while preserving distinct voices", () => {
   const { LiveSpeakerIdentifier } = loadIdentifier();
   const identifier = new LiveSpeakerIdentifier();
@@ -1041,47 +1068,69 @@ test("run6: a matching batch reuses its supplied profile and fingerprint snapsho
 
 test("A1 continuous speech revalidates a changed voice before carrying its name", async () => {
   let vector = voiceA;
-  const { LiveSpeakerIdentifier } = loadIdentifier({ extractEmbeddingFromSamples: async () => vector });
+  const { LiveSpeakerIdentifier } = loadIdentifier({
+    extractEmbeddingFromSamples: async () => vector,
+  });
   const identifier = new LiveSpeakerIdentifier();
   identifier.enabled = true;
   identifier.getSpeakerProfiles = () => [
     { id: 1, display_name: "Alice", embedding: voiceA, voice_usable: 1 },
     { id: 2, display_name: "Bob", embedding: voiceB, voice_usable: 1 },
   ];
-  identifier.getSpeakerScope = () => ({ noteId: 42, revision: "ab", roster: [], eligibleProfileIds: [1, 2] });
+  identifier.getSpeakerScope = () => ({
+    noteId: 42,
+    revision: "ab",
+    roster: [],
+    eligibleProfileIds: [1, 2],
+  });
   identifier.speechActive = true;
   identifier.speechChunks = [new Float32Array(32000)];
-  identifier.speechVoicedSamples = identifier.speechChunks.reduce((sum, chunk) => sum + chunk.length, 0);
+  identifier.speechVoicedSamples = identifier.speechChunks.reduce(
+    (sum, chunk) => sum + chunk.length,
+    0
+  );
   identifier.segmentStartSample = 0;
   identifier.segmentEndSample = 32000;
   const events = [];
-  identifier.onSpeakerIdentified = event => events.push(event);
+  identifier.onSpeakerIdentified = (event) => events.push(event);
   await identifier._identifyActiveSpeechSegment(true);
   vector = voiceB;
   identifier.speechChunks.push(new Float32Array(25600));
   identifier.speechVoicedSamples += 25600;
   identifier.segmentEndSample += 25600;
   await identifier._identifyActiveSpeechSegment(true);
-  assert.deepEqual(events.map(event => event.displayName), ["Alice", "Bob"]);
+  assert.deepEqual(
+    events.map((event) => event.displayName),
+    ["Alice", "Bob"]
+  );
   assert.notEqual(events[0].speakerId, events[1].speakerId);
   assert.notEqual(events[0].speakerDecision.decisionId, events[1].speakerDecision.decisionId);
 });
 
 test("A4 trailing silence cannot satisfy the minimum voiced duration", async () => {
-  const { LiveSpeakerIdentifier } = loadIdentifier({ extractEmbeddingFromSamples: async () => voiceA });
+  const { LiveSpeakerIdentifier } = loadIdentifier({
+    extractEmbeddingFromSamples: async () => voiceA,
+  });
   const identifier = new LiveSpeakerIdentifier();
   identifier.enabled = true;
-  identifier.getSpeakerProfiles = () => [{ id: 1, display_name: "Alice", embedding: voiceA, voice_usable: 1 }];
-  identifier.getSpeakerScope = () => ({ noteId: 42, revision: "a", roster: [], eligibleProfileIds: [1] });
+  identifier.getSpeakerProfiles = () => [
+    { id: 1, display_name: "Alice", embedding: voiceA, voice_usable: 1 },
+  ];
+  identifier.getSpeakerScope = () => ({
+    noteId: 42,
+    revision: "a",
+    roster: [],
+    eligibleProfileIds: [1],
+  });
   const events = [];
-  identifier.onSpeakerIdentified = event => events.push(event);
+  identifier.onSpeakerIdentified = (event) => events.push(event);
   let probability = 1;
   identifier._getVadProbability = async () => probability;
   for (let i = 0; i < 56; i++) {
     if (i === 32) probability = 0;
     await identifier._processWindow(new Float32Array(512), i * 512, (i + 1) * 512);
   }
-  assert.equal(events.filter(event => event.displayName).length, 0);
+  assert.equal(events.filter((event) => event.displayName).length, 0);
 });
 
 test("A5 reconsideration uses the configured uncalibrated policy", () => {
@@ -1092,24 +1141,39 @@ test("A5 reconsideration uses the configured uncalibrated policy", () => {
   const vector = unit([1, 0, 0]);
   identifier.getSpeakerProfiles = () => [
     { id: 1, display_name: "Alice", embedding: unit([0.8, 0.6, 0]), voice_usable: 1 },
-    { id: 2, display_name: "Bob", embedding: unit([0.75, 0, Math.sqrt(1 - 0.75 ** 2)]), voice_usable: 1 },
+    {
+      id: 2,
+      display_name: "Bob",
+      embedding: unit([0.75, 0, Math.sqrt(1 - 0.75 ** 2)]),
+      voice_usable: 1,
+    },
   ];
-  identifier.getSpeakerScope = () => ({ noteId: 42, revision: "ab", roster: [], eligibleProfileIds: [1, 2] });
+  identifier.getSpeakerScope = () => ({
+    noteId: 42,
+    revision: "ab",
+    roster: [],
+    eligibleProfileIds: [1, 2],
+  });
   const live = identifier._resolveSpeakerForEmbedding(vector);
-  const reconsidered = identifier.matchEligibleCluster(live.speakerId, vector, { evaluateRow: true });
+  const reconsidered = identifier.matchEligibleCluster(live.speakerId, vector, {
+    evaluateRow: true,
+  });
   assert.equal(live.displayName, null);
   assert.equal(reconsidered.profile, undefined);
   assert.equal(reconsidered.reason, "close_match");
   assert.equal(live.speakerDecision.effectiveThresholds.runnerUpMargin, 0.08);
-  assert.deepEqual(reconsidered.speakerDecision.effectiveThresholds, live.speakerDecision.effectiveThresholds);
+  assert.deepEqual(
+    reconsidered.speakerDecision.effectiveThresholds,
+    live.speakerDecision.effectiveThresholds
+  );
 });
 
 for (const finalize of [false, true]) {
   for (const retainedSamples of [32 * 512, 25600]) {
-    test(`N1 ${finalize ? 'final' : 'live'} split rechecks duration and embeds retained voice (${retainedSamples})`, async () => {
+    test(`N1 ${finalize ? "final" : "live"} split rechecks duration and embeds retained voice (${retainedSamples})`, async () => {
       const inputs = [];
       const { LiveSpeakerIdentifier } = loadIdentifier({
-        extractEmbeddingFromSamples: async samples => {
+        extractEmbeddingFromSamples: async (samples) => {
           inputs.push(samples.length);
           // The unsplit observation suggests Bob; only retained audio is Carol.
           return samples[0] === 1 ? (samples.length === 25600 ? voiceA : voiceB) : voiceC;
@@ -1117,18 +1181,26 @@ for (const finalize of [false, true]) {
       });
       const identifier = new LiveSpeakerIdentifier();
       identifier.enabled = true;
-      identifier.getSpeakerProfiles = () => [voiceA, voiceB, voiceC].map((embedding, i) => ({
-        id: i + 1, display_name: ['Alice', 'Bob', 'Carol'][i], embedding, voice_usable: 1,
-      }));
-      identifier.getSpeakerScope = () => require('../../src/helpers/speakerRosterPolicy').resolveSpeakerRoster(
-        { id: 42, participants: '[]', speaker_roster_revision: 0 }, null, identifier.getSpeakerProfiles());
+      identifier.getSpeakerProfiles = () =>
+        [voiceA, voiceB, voiceC].map((embedding, i) => ({
+          id: i + 1,
+          display_name: ["Alice", "Bob", "Carol"][i],
+          embedding,
+          voice_usable: 1,
+        }));
+      identifier.getSpeakerScope = () =>
+        require("../../src/helpers/speakerRosterPolicy").resolveSpeakerRoster(
+          { id: 42, participants: "[]", speaker_roster_revision: 0 },
+          null,
+          identifier.getSpeakerProfiles()
+        );
       const events = [];
-      identifier.onSpeakerIdentified = event => events.push(event);
+      identifier.onSpeakerIdentified = (event) => events.push(event);
       identifier.segmentStartSample = 0;
       identifier.segmentEndSample = identifier.speechVoicedSamples = 25600;
       identifier.speechChunks = [new Float32Array(25600).fill(1)];
       await identifier._identifyActiveSpeechSegment();
-      assert.equal(events[0].displayName, 'Alice');
+      assert.equal(events[0].displayName, "Alice");
       identifier.speechChunks.push(new Float32Array(retainedSamples).fill(2));
       identifier.segmentEndSample += retainedSamples;
       identifier.speechVoicedSamples += retainedSamples;
@@ -1138,22 +1210,529 @@ for (const finalize of [false, true]) {
         if (options.updateCentroid) centroidUpdates.push(options.voicedSamples);
         return resolve(embedding, options);
       };
-      await identifier[finalize ? '_finalizeSpeechSegment' : '_identifyActiveSpeechSegment']();
+      await identifier[finalize ? "_finalizeSpeechSegment" : "_identifyActiveSpeechSegment"]();
       assert.equal(identifier.segmentStartSample, 25600);
       if (retainedSamples < 25600) {
-        assert.equal(events.length, 1, 'subminimum retained speech must defer naming');
-        assert.deepEqual(centroidUpdates, [], 'subminimum retained speech must not update a centroid');
+        assert.equal(events.length, 1, "subminimum retained speech must defer naming");
+        assert.deepEqual(
+          centroidUpdates,
+          [],
+          "subminimum retained speech must not update a centroid"
+        );
         if (!finalize) {
           identifier.speechChunks.push(new Float32Array(25600 - retainedSamples).fill(2));
           identifier.segmentEndSample += 25600 - retainedSamples;
           identifier.speechVoicedSamples += 25600 - retainedSamples;
           await identifier._identifyActiveSpeechSegment();
-          assert.equal(events.at(-1).displayName, 'Carol', 'naming resumes once retained voice qualifies');
+          assert.equal(
+            events.at(-1).displayName,
+            "Carol",
+            "naming resumes once retained voice qualifies"
+          );
         }
       } else {
-        assert.equal(events.at(-1).displayName, 'Carol', 'named decision uses retained embedding');
+        assert.equal(events.at(-1).displayName, "Carol", "named decision uses retained embedding");
         assert.equal(inputs.at(-1), retainedSamples);
       }
     });
   }
+}
+
+// The gate (automatic mode): a voice that matches no confirmed speaker is held
+// as a candidate until it has been heard enough, so one person drifting below
+// the match threshold doesn't split into several speakers.
+const bea = { id: 7, display_name: "Bea", embedding: voiceB, voice_usable: 1 };
+
+function loadIdentifierHearingVoices() {
+  let voice = null;
+  let probability = 0;
+  let cursor = 0;
+  const { LiveSpeakerIdentifier } = loadIdentifier({
+    extractEmbeddingFromSamples: async () => voice,
+  });
+  const identifier = new LiveSpeakerIdentifier();
+  identifier.getSpeakerScope = () => ({
+    noteId: 42,
+    revision: "test",
+    roster: [],
+    eligibleProfileIds: (identifier.getSpeakerProfiles?.() || []).map((p) => p.id),
+  });
+  identifier._getVadProbability = async () => probability;
+
+  const feed = async (windows, vadProbability) => {
+    probability = vadProbability;
+    for (let i = 0; i < windows; i++) {
+      identifier.sampleCursor = cursor + 512;
+      await identifier._processWindow(new Float32Array(512), cursor, cursor + 512);
+      cursor += 512;
+    }
+  };
+  const speak = async (interimVoice, finalVoice = interimVoice, seconds = 3) => {
+    voice = interimVoice;
+    await feed(Math.ceil((16000 * seconds) / 512), 1);
+    voice = finalVoice;
+    await feed(24, 0);
+  };
+  return { identifier, speak };
+}
+
+function gatedIdentifier({ profiles = [] } = {}) {
+  const { LiveSpeakerIdentifier } = loadIdentifier();
+  const id = new LiveSpeakerIdentifier();
+  id.setSpeakerLimit({ maxSpeakers: 7, gated: true });
+  id.getSpeakerProfiles = () => profiles;
+  id.getSpeakerScope = () => ({
+    noteId: 42,
+    revision: "test",
+    roster: [],
+    eligibleProfileIds: profiles.map((p) => p.id),
+  });
+  return { id, LiveSpeakerIdentifier };
+}
+
+const hear = (identifier, voice, startTime, seconds) =>
+  identifier._resolveSpeakerForEmbedding(voice, {
+    updateCentroid: true,
+    segment: { seconds, startTime, endTime: startTime + seconds },
+  });
+
+const pick = (result, ...keys) =>
+  Object.fromEntries(
+    (keys.length ? keys : ["speakerId", "backfill"]).map((key) => [key, result[key]])
+  );
+
+const oneHot = (axis) => {
+  const values = new Array(12).fill(0);
+  values[axis] = 1;
+  return new Float32Array(values);
+};
+
+test("gated: the first voice is a speaker at once", () => {
+  const { id } = gatedIdentifier();
+  assert.equal(hear(id, voiceA, 0, 2).speakerId, "speaker_0");
+});
+
+test("gated: a voice heard once creates no speaker and uses no label number", () => {
+  const { id } = gatedIdentifier();
+  hear(id, voiceA, 0, 2);
+  assert.equal(hear(id, voiceB, 10, 2).speakerId, null);
+  assert.equal(id._resolveSpeakerForEmbedding(voiceB, { updateCentroid: false }).speakerId, null);
+  assert.equal(id.getConfirmedSpeakerCount(), 1);
+  // One 12 s stretch is enough on its own; the next real speaker is Speaker 2.
+  assert.equal(hear(id, voiceC, 20, 12).speakerId, "speaker_1");
+});
+
+test("gated: a third stretch totalling 8 s promotes the voice and hands back its earlier windows", () => {
+  const { id } = gatedIdentifier();
+  hear(id, voiceA, 0, 2);
+  hear(id, voiceB, 10, 3);
+  hear(id, voiceB, 20, 3);
+  const result = hear(id, voiceB, 30, 3);
+  assert.equal(result.speakerId, "speaker_1");
+  assert.deepEqual(result.backfill, [
+    { startTime: 10, endTime: 13 },
+    { startTime: 20, endTime: 23 },
+  ]);
+});
+
+test("gated: three stretches under 8 s in total are not enough", () => {
+  const { id } = gatedIdentifier();
+  hear(id, voiceA, 0, 2);
+  hear(id, voiceB, 10, 2);
+  hear(id, voiceB, 20, 2);
+  assert.equal(hear(id, voiceB, 30, 2).speakerId, null);
+});
+
+test("gated: two long stretches are not enough short of 12 s each", () => {
+  const { id } = gatedIdentifier();
+  hear(id, voiceA, 0, 2);
+  hear(id, voiceB, 10, 5);
+  assert.equal(hear(id, voiceB, 20, 5).speakerId, null);
+});
+
+test("gated: one stretch of 12 s is enough", () => {
+  const { id } = gatedIdentifier();
+  hear(id, voiceA, 0, 2);
+  assert.deepEqual(pick(hear(id, voiceB, 10, 12)), { speakerId: "speaker_1", backfill: [] });
+});
+
+test("gated: a voice 0.5 like a confirmed speaker joins it; ungated it does not", () => {
+  const { id, LiveSpeakerIdentifier } = gatedIdentifier();
+  const near = unit([0.5, 0.866, 0]); // 0.5 to A: above 0.45, below 0.6
+  hear(id, voiceA, 0, 2);
+  assert.equal(hear(id, near, 10, 3).speakerId, "speaker_0");
+
+  const open = new LiveSpeakerIdentifier();
+  open.setSpeakerLimit({ maxSpeakers: 3, gated: false });
+  hear(open, voiceA, 0, 2);
+  assert.equal(hear(open, near, 10, 3).speakerId, "speaker_1");
+});
+
+test("gated: a stored profile still needs the effective calibration floor", () => {
+  const { id } = gatedIdentifier({ profiles: [bea] });
+  hear(id, voiceA, 0, 2);
+  const floor = require("../../src/helpers/speakerDecisionThresholds").effectivePolicy()
+    .similarityFloor;
+  const below = floor - 0.1;
+  const result = hear(id, unit([0, below, Math.sqrt(1 - below ** 2)]), 10, 3);
+  assert.equal(result.displayName ?? null, null);
+  assert.equal(result.speakerId, null, "held as a candidate, not matched to Bea or to A");
+});
+
+test("gated: a candidate that settles onto a confirmed speaker is absorbed", () => {
+  const { id } = gatedIdentifier();
+  const drift = unit([0.42, 0.907, 0]); // 0.42 to A: below 0.45
+  const settle = unit([0.42, 0.45, 0.788]); // 0.42 to A, 0.58 to drift; the pair's mean is 0.47 to A
+  hear(id, voiceA, 0, 2);
+  assert.equal(hear(id, drift, 10, 2).speakerId, null);
+  const result = hear(id, settle, 20, 2);
+  assert.equal(result.speakerId, "speaker_0");
+  assert.deepEqual(result.backfill, [{ startTime: 10, endTime: 12 }]);
+  assert.equal(id.getConfirmedSpeakerCount(), 1);
+});
+
+test("gated: a voice matching a stored profile is a speaker at once, with its name", () => {
+  const { id } = gatedIdentifier({ profiles: [bea] });
+  hear(id, voiceA, 0, 2);
+  assert.deepEqual(pick(hear(id, voiceB, 10, 2), "speakerId", "displayName"), {
+    speakerId: "speaker_1",
+    displayName: "Bea",
+  });
+});
+
+test("gated: at the cap a weak match labels the speaker but stays out of its voice", () => {
+  const { id } = gatedIdentifier();
+  id.setSpeakerLimit({ maxSpeakers: 2, gated: true });
+  hear(id, voiceA, 0, 2);
+  assert.equal(hear(id, voiceB, 10, 12).speakerId, "speaker_1");
+
+  const overflow = unit([0.5, 0, Math.sqrt(0.75)]);
+  assert.equal(hear(id, overflow, 30, 3).speakerId, "speaker_0");
+  assert.deepEqual(id.getSpeakerEmbedding("speaker_0"), voiceA);
+
+  hear(id, similarToVoiceA(0.9), 40, 3);
+  assert.ok(
+    cosineSimilarity(id.getSpeakerEmbedding("speaker_0"), voiceA) < 1,
+    "a match on the ungated threshold still trains the speaker at the cap"
+  );
+});
+
+test("turning the gate off drops candidates and behaves as before", () => {
+  const { id } = gatedIdentifier();
+  hear(id, voiceA, 0, 2);
+  hear(id, voiceB, 10, 2);
+  id.setSpeakerLimit({ maxSpeakers: 3, gated: false });
+  assert.equal(id._candidates.length, 0);
+  assert.deepEqual(pick(hear(id, voiceB, 20, 2)), { speakerId: "speaker_1", backfill: [] });
+});
+
+test("candidates are not in the stop state, recluster or mapSpeaker", () => {
+  const { id } = gatedIdentifier();
+  hear(id, voiceA, 0, 2);
+  hear(id, voiceB, 10, 2);
+  assert.deepEqual(Object.keys(id.getTransientState()), ["speaker_0"]);
+  assert.deepEqual(id._performRecluster(), []);
+  assert.equal(id.getSpeakerEmbedding("speaker_1"), null, "no speaker exists for the candidate");
+  assert.equal(id.mapSpeaker("speaker_1", 3, "Bea", 9), false);
+
+  // speaker_1 is exactly the id a promotion gives this candidate.
+  assert.equal(hear(id, voiceB, 20, 12).speakerId, "speaker_1");
+  assert.equal(id.mapSpeaker("speaker_1", 3, "Bea", 9), true);
+});
+
+test("a held voice carries its earlier lines when promoted beyond the requested cap", () => {
+  const { id } = gatedIdentifier();
+  id.setSpeakerLimit({ maxSpeakers: 2, gated: true });
+  hear(id, oneHot(0), 0, 2);
+  assert.equal(hear(id, oneHot(1), 10, 2).speakerId, null);
+  assert.equal(hear(id, oneHot(2), 20, 12).speakerId, "speaker_1");
+
+  assert.deepEqual(pick(hear(id, oneHot(1), 40, 12), "forced", "backfill"), {
+    forced: false,
+    backfill: [{ startTime: 10, endTime: 12 }],
+  });
+  assert.equal(id._candidates.length, 0);
+});
+
+test("a promoted speaker is weighted by the segments it was heard in", () => {
+  const { id } = gatedIdentifier();
+  hear(id, oneHot(0), 0, 2);
+  hear(id, oneHot(1), 10, 3);
+  hear(id, oneHot(1), 20, 3);
+  assert.equal(hear(id, oneHot(1), 30, 3).speakerId, "speaker_1");
+  assert.equal(id.transientCounts.get("speaker_1"), 3);
+});
+
+// A live window matches at the gated threshold on about 1.6 s of audio.
+test("gated: a finished segment that doesn't match its live window's speaker is judged again", () => {
+  const { id } = gatedIdentifier();
+  hear(id, oneHot(0), 0, 2);
+  const centroid = Array.from(id.getSpeakerEmbedding("speaker_0"));
+
+  id.currentSegmentSpeakerId = "speaker_0";
+  assert.equal(hear(id, oneHot(1), 10, 2).speakerId, null);
+  assert.equal(id._candidates.length, 1);
+  assert.deepEqual(Array.from(id.getSpeakerEmbedding("speaker_0")), centroid);
+
+  id.currentSegmentSpeakerId = "speaker_0";
+  assert.equal(hear(id, oneHot(0), 20, 2).speakerId, "speaker_0");
+});
+
+test("gated: a held voice's lines go to the speaker a stored profile then confirms", () => {
+  const { id } = gatedIdentifier({
+    profiles: [{ id: 7, display_name: "Bea", embedding: oneHot(1), voice_usable: 1 }],
+  });
+  hear(id, oneHot(0), 0, 2);
+
+  // 0.55 like the profile: under its 0.6, so the voice is held.
+  const drifted = oneHot(2);
+  drifted[1] = 0.55;
+  drifted[2] = Math.sqrt(1 - 0.55 ** 2);
+  assert.equal(hear(id, drifted, 10, 2).speakerId, null);
+
+  assert.deepEqual(pick(hear(id, oneHot(1), 20, 2), "speakerId", "displayName", "backfill"), {
+    speakerId: "speaker_1",
+    displayName: "Bea",
+    backfill: [{ startTime: 10, endTime: 12 }],
+  });
+  assert.equal(id._candidates.length, 0);
+});
+
+// Feeds 5 s of a new voice's live windows beside one confirmed speaker and
+// counts the embeddings extracted.
+async function countLiveExtractions({ gated }) {
+  let extractions = 0;
+  const { LiveSpeakerIdentifier } = loadIdentifier({
+    extractEmbeddingFromSamples: async () => {
+      extractions += 1;
+      return voiceB;
+    },
+  });
+  const identifier = new LiveSpeakerIdentifier();
+  identifier.setSpeakerLimit({ maxSpeakers: 7, gated });
+  identifier._resolveSpeakerForEmbedding(voiceA, { updateCentroid: true });
+  identifier._getVadProbability = async () => 1;
+  const emitted = [];
+  identifier.onSpeakerIdentified = (event) => emitted.push(event);
+
+  for (let cursor = 0; cursor < 16000 * 5; cursor += 512) {
+    await identifier._processWindow(new Float32Array(512), cursor, cursor + 512);
+  }
+  return { extractions, emitted, identifier };
+}
+
+test("a held voice's live windows are throttled like any other voice's", async () => {
+  const ungated = await countLiveExtractions({ gated: false });
+  const gated = await countLiveExtractions({ gated: true });
+
+  assert.equal(ungated.extractions, 4, "about one extraction per second of speech");
+  assert.equal(gated.extractions, ungated.extractions);
+  assert.deepEqual(gated.emitted, [], "a held voice is never identified live");
+  assert.equal(gated.identifier.currentSegmentSpeakerId, null);
+});
+
+test("at most 8 candidates are kept, the weakest dropped first", () => {
+  const { id } = gatedIdentifier();
+  hear(id, oneHot(0), 0, 2);
+  for (let i = 1; i <= 9; i += 1) hear(id, oneHot(i), i * 10, i === 1 ? 1.6 : 3);
+  assert.equal(id._candidates.length, 8);
+  // The 1.6 s one was dropped, so this starts again.
+  assert.equal(hear(id, oneHot(1), 200, 3).speakerId, null);
+  const restarted = id._candidates.find((candidate) =>
+    candidate.windows.some((window) => window.startTime === 200)
+  );
+  assert.equal(restarted.windows.length, 1);
+});
+
+test("start() resets candidates with the rest of the meeting state", () => {
+  const { id } = gatedIdentifier();
+  hear(id, voiceA, 0, 2);
+  hear(id, voiceB, 10, 2);
+  id._resetMeetingState();
+  assert.equal(id._candidates.length, 0);
+});
+
+test("a promotion emits the earlier windows first, flagged retroactive", async () => {
+  let voice = null;
+  const { LiveSpeakerIdentifier } = loadIdentifier({
+    extractEmbeddingFromSamples: async () => voice,
+  });
+  const identifier = new LiveSpeakerIdentifier();
+  identifier.setSpeakerLimit({ maxSpeakers: 7, gated: true });
+  const emitted = [];
+  identifier.onSpeakerIdentified = (event) => emitted.push(event);
+
+  const finishSegment = async (segmentVoice, startSeconds) => {
+    voice = segmentVoice;
+    identifier.speechActive = true;
+    identifier.speechChunks = [new Float32Array(16000 * 3)];
+    identifier.speechVoicedSamples = 16000 * 3;
+    identifier.segmentStartSample = 16000 * startSeconds;
+    identifier.segmentEndSample = 16000 * (startSeconds + 3);
+    await identifier._finalizeSpeechSegment();
+  };
+
+  await finishSegment(voiceA, 0);
+  for (const startSeconds of [10, 20, 30]) await finishSegment(voiceB, startSeconds);
+
+  assert.deepEqual(
+    emitted.map((e) => [e.speakerId, !!e.retroactive]),
+    [
+      ["speaker_0", false],
+      ["speaker_1", true],
+      ["speaker_1", true],
+      ["speaker_1", false],
+    ]
+  );
+  assert.deepEqual(
+    emitted.map((e) => e.startTime),
+    [0, 9.25, 19.25, 29.25],
+    "the earlier windows go out oldest first, before the current one"
+  );
+});
+
+test("the gate's evidence rule and thresholds are pinned", () => {
+  loadIdentifier();
+  assert.deepEqual(
+    pick(
+      require(identifierModulePath),
+      "CANDIDATE_MIN_SEGMENTS",
+      "CANDIDATE_MIN_SECONDS",
+      "CANDIDATE_SOLO_SECONDS",
+      "MAX_CANDIDATES",
+      "AUTO_MATCH_THRESHOLD"
+    ),
+    {
+      CANDIDATE_MIN_SEGMENTS: 3,
+      CANDIDATE_MIN_SECONDS: 8,
+      CANDIDATE_SOLO_SECONDS: 12,
+      MAX_CANDIDATES: 8,
+      AUTO_MATCH_THRESHOLD: 0.45,
+    }
+  );
+});
+
+test("an enrolled attendee wins over a weak transient match, including at final rejudgment", async () => {
+  const { identifier, speak } = loadIdentifierHearingVoices();
+  const enrolledVoice = similarToVoiceA(0.5);
+  identifier.setSpeakerLimit({ maxSpeakers: 2, gated: true });
+  identifier.getSpeakerProfiles = () => [{ ...bea, embedding: enrolledVoice }];
+  const events = [];
+  identifier.onSpeakerIdentified = (event) => events.push(event);
+  await speak(voiceA);
+  await speak(voiceA, enrolledVoice);
+  assert.equal(events.at(-2).tentative, true);
+  assert.equal(events.at(-1).tentative, undefined);
+  assert.equal(events.at(-1).displayName, "Bea");
+  assert.equal(events.at(-1).speakerId, "speaker_1");
+  assert.equal(events.at(-1).rejudged, true);
+  assert.deepEqual(identifier.getSpeakerEmbedding("speaker_0"), voiceA);
+});
+
+test("a final promotion backfills the candidate's earlier rejudged turn beyond the requested cap", async () => {
+  const { identifier, speak } = loadIdentifierHearingVoices();
+  identifier.setSpeakerLimit({ maxSpeakers: 2, gated: true });
+  const events = [];
+  identifier.onSpeakerIdentified = (event) => events.push(event);
+  await speak(voiceA);
+  await speak(voiceA, voiceB);
+  identifier.getSpeakerProfiles = () => [{ ...bea, embedding: voiceC }];
+  await speak(voiceC);
+  await speak(voiceB, voiceB, 12);
+  const backfilled = events.filter((event) => event.retroactive);
+  assert.equal(backfilled.length, 1);
+  assert.equal(backfilled[0].speakerId, events.at(-1).speakerId);
+  assert.equal(backfilled[0].rejudged, true);
+  assert.ok(backfilled[0].speechEndTime < 8);
+  assert.equal(identifier._candidates.length, 0);
+});
+
+test("re-enabling identification only backfills turns heard while enabled", async () => {
+  const { identifier, speak } = loadIdentifierHearingVoices();
+  identifier.setSpeakerLimit({ maxSpeakers: 3, gated: true });
+  const events = [];
+  identifier.onSpeakerIdentified = (event) => events.push(event);
+  await speak(voiceA);
+  await speak(voiceB);
+  identifier.setEnabled(false);
+  await speak(voiceB);
+  await speak(voiceB);
+  identifier.setEnabled(true);
+  await speak(voiceB);
+  await speak(voiceB);
+  const replayedStarts = events
+    .filter((event) => event.retroactive)
+    .map((event) => event.speechStartTime);
+  assert.ok(
+    replayedStarts.some((start) => start < 4),
+    "retains evidence from the enabled turn"
+  );
+  assert.ok(
+    replayedStarts.every((start) => start < 4 || start > 15),
+    "excludes both disabled turns"
+  );
+  assert.equal(events.at(-1).speakerId, "speaker_1");
+});
+
+test("queued audio keeps its position and toggle state when the identifier is behind", async () => {
+  const { LiveSpeakerIdentifier } = loadIdentifier({
+    extractEmbeddingFromSamples: async () => voiceA,
+  });
+  const identifier = new LiveSpeakerIdentifier();
+  identifier.running = true;
+  identifier.session = {};
+  identifier._getVadProbability = async () => 1;
+  const emitted = [];
+  identifier.onSpeakerIdentified = (event) => emitted.push(event);
+  const fiveSeconds = Buffer.alloc(24000 * 2 * 5);
+  const first = identifier.feedAudio(fiveSeconds);
+  identifier.setEnabled(false);
+  const disabled = identifier.feedAudio(fiveSeconds);
+  identifier.setEnabled(true);
+  const last = identifier.feedAudio(fiveSeconds);
+  const stopping = identifier.stop();
+  identifier.setEnabled(false); // A debounced toggle left over from the recording.
+  const [, , , finalState] = await Promise.all([first, disabled, last, stopping]);
+  assert.deepEqual(Object.keys(finalState), ["speaker_0"]);
+  assert.ok(emitted.some((event) => event.speechStartTime === 0));
+  assert.ok(emitted.some((event) => event.startTime >= 10));
+  assert.ok(emitted.every((event) => event.speechEndTime < 5 || event.startTime >= 10));
+});
+
+test("an enrolled overflow voice cannot train a weakly matching speaker", async () => {
+  const { identifier, speak } = loadIdentifierHearingVoices();
+  const enrolledVoice = similarToVoiceA(0.5);
+  identifier.setSpeakerLimit({ maxSpeakers: 2, gated: true });
+  identifier.getSpeakerProfiles = () => [
+    { ...bea, embedding: enrolledVoice },
+    { id: 8, display_name: "Cam", embedding: voiceC, voice_usable: 1 },
+  ];
+  await speak(voiceA);
+  await speak(voiceC);
+  await speak(enrolledVoice);
+  assert.deepEqual(identifier.getSpeakerEmbedding("speaker_0"), voiceA);
+  assert.equal(identifier.getConfirmedSpeakerCount(), 3);
+  assert.equal(identifier.transientProfileIds.get("speaker_2"), bea.id);
+});
+
+// Paired negative regressions for the owner's forced-fold exclusion.
+for (const gated of [false, true]) {
+  test(`fork no-fold ${gated ? "gated" : "ordinary"} call input preserves distinct voices at and after a lowered cap`, async () => {
+    const { identifier, speak } = loadIdentifierHearingVoices();
+    identifier.setSpeakerLimit({ maxSpeakers: 1, gated });
+    const events = [];
+    identifier.onSpeakerIdentified = (event) => events.push(event);
+    await speak(voiceA);
+    await speak(voiceB, voiceB, gated ? 12 : 3);
+    const a = events.find((event) => event.speakerId === "speaker_0");
+    const b = events.find((event) => event.speakerId === "speaker_1");
+    assert.ok(a && b, "both actual captured voices receive identities");
+    assert.notEqual(a.speakerId, b.speakerId);
+    assert.ok(events.every((event) => !event.forced));
+    assert.deepEqual(identifier.getSpeakerEmbedding("speaker_0"), voiceA);
+    identifier.setSpeakerLimit({ maxSpeakers: 1, gated });
+    await speak(voiceB);
+    assert.equal(events.at(-1).speakerId, "speaker_1");
+    assert.deepEqual(Object.keys(identifier.getTransientState()), ["speaker_0", "speaker_1"]);
+  });
 }

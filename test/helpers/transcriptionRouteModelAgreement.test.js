@@ -1,11 +1,13 @@
 const test = require("node:test");
+
 const assert = require("node:assert/strict");
 
 const { registryData: registry } = require("../../src/models/registryData.js");
+
 const load = () => import("../../src/helpers/transcriptionRoute.ts");
 
-// Every model the picker can write must survive a round trip through the resolver, or a user
-// who picks it has their choice replaced by the provider default at request time.
+// Every model the picker can write must resolve to itself, or a streaming one to its provider's
+// batch model; otherwise a user who picks it has their choice reset at request time.
 //
 // Tinfoil is excluded: its batch model comes from the registry directly
 // (getBatchTranscriptionModel) and the route sends none.
@@ -14,29 +16,16 @@ const PREFIX_VALIDATED_PROVIDERS = [
   "groq",
   "xai",
   "mistral",
+  "sarvam",
   "corti",
   "gemini",
   "deepgram",
   "assemblyai",
+  "elevenlabs",
+  "cohere",
   "openrouter",
+  "zoom",
 ];
-
-test("every shipping registry model survives resolveByokModel", async () => {
-  const { resolveByokModel } = await load();
-
-  for (const providerId of PREFIX_VALIDATED_PROVIDERS) {
-    const provider = registry.transcriptionProviders.find((p) => p.id === providerId);
-    assert.ok(provider, `registry is missing provider ${providerId}`);
-
-    for (const model of provider.models) {
-      assert.equal(
-        resolveByokModel(providerId, model.id),
-        model.id,
-        `${providerId}/${model.id} is offered by the picker but rewritten by the resolver`
-      );
-    }
-  }
-});
 
 test("each provider's fallback default is a model that provider actually offers", async () => {
   const { resolveByokModel } = await load();
@@ -93,5 +82,52 @@ test("no OpenRouter model advertises streaming", () => {
   assert.ok(provider, "registry is missing the openrouter provider");
   for (const model of provider.models) {
     assert.equal(model.streaming, undefined, `${model.id} must stay batch-only`);
+  }
+});
+
+const {
+  isNoteRecordingOnlyTranscriptionModel,
+} = require("../../src/models/appTranscriptionProviders.js");
+
+test("every shipping registry model keeps its selected ID", async () => {
+  const { resolveByokModel } = await load();
+
+  for (const providerId of PREFIX_VALIDATED_PROVIDERS) {
+    const provider = registry.transcriptionProviders.find((p) => p.id === providerId);
+    assert.ok(provider, `registry is missing provider ${providerId}`);
+
+    // A Note Recording-only model never reaches a batch request. Gemini answers 400 for
+    // gemini-3.5-transcribe-live in a batch request (#3369).
+    for (const model of provider.models.filter(
+      (m) => !isNoteRecordingOnlyTranscriptionModel(providerId, m.id)
+    )) {
+      assert.equal(
+        resolveByokModel(providerId, model.id),
+        model.id,
+        `${providerId}/${model.id} is offered by the picker but resolved to another model`
+      );
+    }
+  }
+});
+
+// Fork authority: a publication cannot substitute any explicitly saved ID.
+test("a publication cannot replace an explicitly saved realtime model", async (t) => {
+  const store = require("../../src/models/registryData.js");
+  const { resolveByokModel } = await load();
+  const old = store.getRegistrySnapshot();
+  t.after(() =>
+    store.replaceRegistryData({ data: old.data, manifestVersion: old.manifestVersion + 2 })
+  );
+  const published = structuredClone(old.data);
+  const { models } = published.transcriptionProviders.find((p) => p.id === "elevenlabs");
+  const live = models.find((m) => m.id === "scribe_v3_live");
+  models.push({ ...live, id: "scribe_v4_live" });
+  Object.assign(live, { retired: true, replacement: "scribe_v4_live" });
+  assert.ok(
+    store.replaceRegistryData({ data: published, manifestVersion: old.manifestVersion + 1 })
+  );
+
+  for (const realtime of ["scribe_v4_live", "scribe_v3_live"]) {
+    assert.equal(resolveByokModel("elevenlabs", realtime), realtime);
   }
 });

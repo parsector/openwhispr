@@ -110,6 +110,9 @@ function isCollapsedDiarization(segments) {
   );
 }
 
+const CONSOLIDATION_MIN_SIMILARITY = 0.93;
+const CONSOLIDATION_MIN_MARGIN = 0.08;
+
 // Only consolidate a pair when the acoustic evidence is decisive in both
 // directions. A count is a target for review, never a reason to force a merge.
 async function consolidateClusters(segments, expectedCount, wavPath, embeddings, signal) {
@@ -137,11 +140,16 @@ async function consolidateClusters(segments, expectedCount, wavPath, embeddings,
   for (const id of ids) {
     if (!centroids.has(id)) continue;
     const [best, second] = scores(id);
-    if (!best || best.score < 0.93 || best.score - (second?.score ?? 0) < 0.08) continue;
+    if (
+      !best ||
+      best.score < CONSOLIDATION_MIN_SIMILARITY ||
+      best.score - (second?.score ?? 0) < CONSOLIDATION_MIN_MARGIN
+    )
+      continue;
     const reverse = scores(best.other);
     if (
       reverse[0]?.other === id &&
-      reverse[0].score - (reverse[1]?.score ?? 0) >= 0.08 &&
+      reverse[0].score - (reverse[1]?.score ?? 0) >= CONSOLIDATION_MIN_MARGIN &&
       id < best.other
     ) {
       proposals.push({ keep: id, remove: best.other, score: best.score });
@@ -163,6 +171,8 @@ async function consolidateClusters(segments, expectedCount, wavPath, embeddings,
 }
 
 module.exports = {
+  CONSOLIDATION_MIN_SIMILARITY,
+  CONSOLIDATION_MIN_MARGIN,
   DEFAULT_CLUSTER_THRESHOLD,
   LONG_AUDIO_CLUSTER_THRESHOLD,
   THRESHOLD_RAMP_START_SECONDS,

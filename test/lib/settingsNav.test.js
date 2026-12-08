@@ -1,4 +1,5 @@
 const assert = require("node:assert/strict");
+
 const test = require("node:test");
 
 const load = () => import("../../src/lib/settingsNav.ts");
@@ -6,6 +7,7 @@ const load = () => import("../../src/lib/settingsNav.ts");
 const ids = (nav, group) => nav.filter((entry) => !group || entry.group === group).map((e) => e.id);
 
 const SIGNED_IN_ADMIN = { isSignedIn: true, hasWorkspace: true, canManageSettings: true };
+
 const SIGNED_IN_MEMBER = { isSignedIn: true, hasWorkspace: true, canManageSettings: false };
 
 test("signed out shows no workspace group", async () => {
@@ -28,18 +30,7 @@ test("signed out shows no workspace group", async () => {
     "llms",
     "privacyData",
     "system",
-  ]);
-});
-
-test("member sees General, People and Teamspaces, no Developer", async () => {
-  const { buildSettingsNav } = await load();
-
-  const nav = buildSettingsNav(SIGNED_IN_MEMBER);
-
-  assert.deepEqual(ids(nav, "workspace"), [
-    "workspaceGeneral",
-    "workspacePeople",
-    "workspaceTeamspaces",
+    "help",
   ]);
 });
 
@@ -92,16 +83,9 @@ test("admin sees Developer last in the workspace group", async () => {
       "aiModels",
       "system",
       "system",
+      "system",
     ]
   );
-});
-
-test("no workspace shows only General in the workspace group", async () => {
-  const { buildSettingsNav } = await load();
-
-  const nav = buildSettingsNav({ isSignedIn: true, hasWorkspace: false, canManageSettings: true });
-
-  assert.deepEqual(ids(nav, "workspace"), ["workspaceGeneral"]);
 });
 
 test("Tone & Style sits right after Preferences", async () => {
@@ -196,4 +180,39 @@ test("a meeting's refusal opens Speech-to-Text on its Note Recording tab", async
   assert.equal(isProviderSettingsTarget("noteRecording"), true);
   assert.equal(nav.SECTION_ALIASES.noteRecording, "speechToText");
   assert.equal(nav.LEGACY_SUB_TAB.noteRecording, "noteRecording");
+});
+
+test("member sees General, People, Teamspaces with no commerce or Developer", async () => {
+  const { buildSettingsNav } = await load();
+
+  const nav = buildSettingsNav(SIGNED_IN_MEMBER);
+
+  assert.deepEqual(ids(nav, "workspace"), [
+    "workspaceGeneral",
+    "workspacePeople",
+    "workspaceTeamspaces",
+  ]);
+});
+
+test("no workspace yet shows General without commerce in the workspace group", async () => {
+  const { buildSettingsNav } = await load();
+
+  const nav = buildSettingsNav({ isSignedIn: true, hasWorkspace: false, canManageSettings: true });
+
+  assert.deepEqual(ids(nav, "workspace"), ["workspaceGeneral"]);
+});
+
+test("Get help is the last system page for everyone, and old support links land on it", async () => {
+  const { buildSettingsNav, resolveSettingsSection } = await load();
+
+  for (const input of [
+    { isSignedIn: false, hasWorkspace: false, canManageSettings: false },
+    SIGNED_IN_MEMBER,
+  ]) {
+    const nav = buildSettingsNav(input);
+    assert.equal(nav.at(-1).id, "help");
+    for (const requested of ["help", "support", "feedback"]) {
+      assert.equal(resolveSettingsSection(requested, nav), "help");
+    }
+  }
 });

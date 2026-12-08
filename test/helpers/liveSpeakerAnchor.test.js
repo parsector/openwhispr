@@ -341,16 +341,19 @@ test("a split or voice reset drops a live anchor", async (t) => {
 test("roster withdrawal invalidates an anchor without overwriting the human correction", async (t) => {
   const f = fixture(t);
   await graduate(f);
-  const voice = unit(0.8, 0.6);
-  f.identifier._resolveSpeakerForEmbedding(voice, {
-    updateCentroid: true,
-    voicedSamples: 16000 * 4,
-  });
-  f.identifier._resolveSpeakerForEmbedding(voice, {
-    updateCentroid: true,
-    voicedSamples: 16000 * 4,
-  });
+  const floor = require("../../src/helpers/speakerDecisionThresholds").effectivePolicy().similarityFloor;
+  const similarity = Math.min(1, floor + (1 - floor) / 2);
+  const voice = unit(similarity, Math.sqrt(1 - similarity * similarity));
+  // Bind the owner-selected cluster before post-enrolment matching can discover a new identity.
   f.identifier.mapSpeaker("speaker_0", f.person.id, "Alex", f.liveNoteId);
+  f.identifier._resolveSpeakerForEmbedding(voice, {
+    updateCentroid: true,
+    voicedSamples: 16000 * 4,
+  });
+  f.identifier._resolveSpeakerForEmbedding(voice, {
+    updateCentroid: true,
+    voicedSamples: 16000 * 4,
+  });
   assert.equal(
     f.identifier.activateAnchor({
       speakerId: "speaker_0",
@@ -360,7 +363,8 @@ test("roster withdrawal invalidates an anchor without overwriting the human corr
       cohort: "system",
       rows: [f.row],
     }).state,
-    "active"
+    "active",
+    JSON.stringify({ cluster: [...f.identifier.transientEmbeddings.keys()], samples: [...f.identifier.transientVoicedSamples], observations: [...f.identifier.transientObservations], anchor: f.identifier.getAnchorState("speaker_0") })
   );
   f.db.updateNote(f.liveNoteId, { participants: JSON.stringify([{ email: "other@example.com" }]) });
   f.identifier.revalidateAnchors();

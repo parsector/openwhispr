@@ -4,10 +4,13 @@ jest.mock('@/lib/keyboardInferenceRoute', () => ({
   readKeyboardProviderResult: jest.fn(),
   clearKeyboardProviderRecovery: jest.fn(),
 }));
+
 jest.mock('@/lib/inferenceRouting', () => ({
   snapshotTranscriptionJob: () => ({ provider: 'cloud' }),
 }));
+
 import { Linking } from 'react-native';
+
 import { act, renderHook, waitFor } from '@testing-library/react-native';
 
 type RecordingStoppedEvent = {
@@ -29,16 +32,27 @@ const mockHandoffStoreState = {
   setReturnState: jest.fn(),
   reset: jest.fn(),
 };
+
 const mockSubscription = { remove: jest.fn() };
+
 const mockMarkRecoveryDeepLink = jest.fn();
+
 const mockAddTranscript = jest.fn();
+
 const mockAddFailedTranscript = jest.fn();
+
 const mockCleanupTranscript = jest.fn();
+
 const mockTranscribeAndCleanup = jest.fn();
+
 const mockTranscribe = jest.fn();
+
 const mockRetainTranscriptAudio = jest.fn();
+
 const mockAnalyzeSpeechActivity = jest.fn();
+
 let mockRecordingStoppedListener: ((event: RecordingStoppedEvent) => Promise<void>) | undefined;
+
 let mockBackgroundStartedListener: (() => void) | undefined;
 
 jest.mock('../../../modules/app-group-storage/src', () => ({
@@ -62,6 +76,7 @@ jest.mock('../../../modules/app-group-storage/src', () => ({
     KEYBOARD_PENDING_TRANSCRIPT_JOB_ID: 'keyboard_pending_transcript_job_id',
     KEYBOARD_ORPHANED_RAW_TRANSCRIPT: 'keyboard_orphaned_raw_transcript',
     KEYBOARD_ORPHANED_RAW_TRANSCRIPT_JOB_ID: 'keyboard_orphaned_raw_transcript_job_id',
+    KEYBOARD_ORPHANED_TRANSCRIPT_CLEANED_JOB_ID: 'keyboard_orphaned_transcript_cleaned_job_id',
     KEYBOARD_TRANSCRIPTION_ERROR: 'keyboard_transcription_error',
     KEYBOARD_CANCEL_REQUESTED: 'keyboard_cancel_requested',
     KEYBOARD_COMPRESSED_AUDIO_UNSUPPORTED: 'keyboard_compressed_audio_unsupported',
@@ -80,20 +95,25 @@ jest.mock('../../../modules/app-group-storage/src', () => ({
   addKeyboardStatusChangedListener: () => mockSubscription,
   addAgentActionListener: () => mockSubscription,
 }));
+
 jest.mock('../../../modules/live-activity/src', () => ({
   LiveActivity: { setDictationMode: jest.fn(), startSession: jest.fn() },
 }));
+
 jest.mock('@/store/useHandoffStore', () => ({
   useHandoffStore: { getState: () => mockHandoffStoreState },
 }));
+
 jest.mock('@/store/useKeyboardRecoveryStore', () => ({
   useKeyboardRecoveryStore: {
     getState: () => ({ markRecoveryDeepLink: mockMarkRecoveryDeepLink }),
   },
 }));
+
 jest.mock('@/store/useProcessingModeStore', () => ({
   useProcessingModeStore: { getState: () => ({ activeMode: 'cloud' }) },
 }));
+
 jest.mock('@/store/useTranscriptStore', () => ({
   useTranscriptStore: {
     getState: () => ({
@@ -104,8 +124,11 @@ jest.mock('@/store/useTranscriptStore', () => ({
     }),
   },
 }));
+
 const mockAuthState = { isInitialized: true };
+
 const mockAuthListeners = new Set<(state: typeof mockAuthState) => void>();
+
 jest.mock('@/store/useAuthStore', () => ({
   useAuthStore: {
     getState: () => mockAuthState,
@@ -115,9 +138,11 @@ jest.mock('@/store/useAuthStore', () => ({
     },
   },
 }));
+
 jest.mock('@/store/useSnippetsStore', () => ({
   useSnippetsStore: { getState: () => ({ snippets: [] }) },
 }));
+
 jest.mock('@/services/transcription/TranscriptionService', () => ({
   TranscriptionService: {
     prepareLocal: jest.fn(() => Promise.resolve()),
@@ -125,54 +150,71 @@ jest.mock('@/services/transcription/TranscriptionService', () => ({
   },
   isLocalModelMissingError: () => false,
 }));
+
 jest.mock('@/services/agent/AgentComposerService', () => ({
   generateForJob: jest.fn(),
   handleAgentAction: jest.fn(),
 }));
+
 jest.mock('@/lib/cleanupTranscript', () => ({
   cleanupTranscript: (...args: unknown[]) => mockCleanupTranscript(...args),
 }));
+
 jest.mock('@/lib/transcribeAndCleanup', () => ({
   transcribeAndCleanup: (...args: unknown[]) => mockTranscribeAndCleanup(...args),
 }));
+
 jest.mock('@/lib/keyboardToneSync', () => ({
   snapshotKeyboardTone: jest.fn(),
   readKeyboardToneSnapshot: jest.fn(() => null),
 }));
+
 jest.mock('@/lib/keyboardAgentSync', () => ({
   snapshotKeyboardAgentRequest: jest.fn(() => null),
   readKeyboardAgentJob: jest.fn(() => null),
   clearKeyboardAgentJob: jest.fn(),
   consumeKeyboardAgentAction: jest.fn(() => null),
 }));
+
 jest.mock('@/lib/snippets', () => ({ expandSnippets: (text: string) => text }));
+
 jest.mock('@/lib/speechActivity', () => ({
   analyzeSpeechActivity: (...args: unknown[]) => mockAnalyzeSpeechActivity(...args),
-  serializeSpeechActivityMetrics: jest.fn(),
+  serializeSpeechActivityMetrics: jest.fn(() => ({})),
 }));
+
 jest.mock('@/lib/transcriptionLanguage', () => ({
   getPreferredTranscriptionLanguage: () => 'en',
 }));
+
 jest.mock('@/lib/transcriptionErrors', () => ({
   toFriendlyTranscriptionErrorMessage: (error: unknown) => String(error),
 }));
+
 jest.mock('@/lib/transcriptAudio', () => ({
   deleteManagedTranscriptAudio: jest.fn(async () => undefined),
   retainTranscriptAudio: (...args: unknown[]) => mockRetainTranscriptAudio(...args),
 }));
+
 jest.mock('@/lib/permissions', () => ({ isNoSpeechError: () => false }));
+
 jest.mock('expo-application', () => ({ applicationId: 'com.gizmolabs.openwhispr' }));
+
 jest.mock('expo-clipboard', () => ({ setStringAsync: jest.fn() }));
 
 import { AppGroupStorage } from '../../../modules/app-group-storage/src';
+
 import {
   readKeyboardProviderResult,
   readKeyboardInferenceRoute,
   clearKeyboardProviderRecovery,
   snapshotKeyboardInferenceRoute,
 } from '@/lib/keyboardInferenceRoute';
+
 import { readKeyboardAgentJob, snapshotKeyboardAgentRequest } from '@/lib/keyboardAgentSync';
+
 import { withActiveProviderJob } from '@/lib/providerJobActivity';
+
 import { useKeyboardHandoff } from '../useKeyboardHandoff';
 
 const storage = AppGroupStorage as unknown as {
@@ -259,6 +301,7 @@ describe('useKeyboardHandoff — keyboard-full-access route', () => {
     await waitFor(() => expect(storage.startNativeRecording).toHaveBeenCalled());
     expect(storage.setKeyboardStatus).toHaveBeenCalledWith('recording', null);
     expect(mockMarkRecoveryDeepLink).not.toHaveBeenCalled();
+    expect(mockMarkKeyboardSettingsLink).not.toHaveBeenCalled();
   });
 });
 
@@ -836,5 +879,246 @@ describe('useKeyboardHandoff — hotkey readiness', () => {
     const { unmount } = mountWithInitialUrl('');
     unmount();
     expect(storage.removeItem).toHaveBeenCalledWith('hotkey_js_ready_at_ms');
+  });
+});
+
+const mockMarkKeyboardSettingsLink = jest.fn();
+
+jest.mock('@/lib/keyboardSettingsLink', () => ({
+  KEYBOARD_SETTINGS_ROUTE: 'keyboard-settings',
+  markKeyboardSettingsLink: () => mockMarkKeyboardSettingsLink(),
+}));
+
+// The translation sync reads the dictionary store through the direct-dictation inputs, which
+// opens the notes database; translateTranscript pulls in the router through accountAccess.
+jest.mock('@/lib/keyboardTranslationSync', () => ({
+  snapshotKeyboardTranslation: jest.fn(() => null),
+  readKeyboardTranslationSnapshot: jest.fn(() => null),
+}));
+
+jest.mock('@/lib/translateTranscript', () => ({
+  translateTranscript: jest.fn(async (text: string) => ({ text, translated: false })),
+}));
+
+import { readKeyboardTranslationSnapshot } from '@/lib/keyboardTranslationSync';
+
+import { translateTranscript } from '@/lib/translateTranscript';
+
+describe('useKeyboardHandoff — keyboard-settings route', () => {
+  // Keyboard Settings… opens the Keyboard screen through expo-router; the hook only stamps the link
+  // so a concurrent warm resume doesn't replace that screen with Home.
+  it('stamps the link and starts no recording', async () => {
+    mountWithInitialUrl('openwhispr://keyboard-settings');
+
+    await waitFor(() => expect(mockMarkKeyboardSettingsLink).toHaveBeenCalled());
+    expect(storage.startNativeRecording).not.toHaveBeenCalled();
+    expect(storage.setKeyboardStatus).not.toHaveBeenCalled();
+    expect(mockHandoffStoreState.setActive).not.toHaveBeenCalled();
+    expect(mockMarkRecoveryDeepLink).not.toHaveBeenCalled();
+  });
+});
+
+describe('keyboard translation', () => {
+  const markTiming = (AppGroupStorage as unknown as { markKeyboardTiming: jest.Mock })
+    .markKeyboardTiming;
+
+  afterEach(() => {
+    (readKeyboardTranslationSnapshot as jest.Mock).mockReset().mockReturnValue(null);
+  });
+
+  it('passes the job snapshot as the target and records what was translated', async () => {
+    (readKeyboardTranslationSnapshot as jest.Mock).mockImplementation((jobId: string) =>
+      jobId === '100-job' ? 'es' : null,
+    );
+    storage.getItem.mockImplementation((key: string) =>
+      key === 'keyboard_recording_job_id' ? '100-job' : null,
+    );
+    mockTranscribeAndCleanup.mockImplementationOnce(
+      async (
+        _request: unknown,
+        lifecycle: { onStage: (stage: string, details?: { fusedCleanup?: boolean }) => void },
+      ) => {
+        lifecycle.onStage('transcribing', { fusedCleanup: false });
+        lifecycle.onStage('cleaning', { fusedCleanup: false });
+        markTiming.mockClear();
+        storage.setKeyboardStatus.mockClear();
+        lifecycle.onStage('translating');
+        return {
+          text: 'Hola.',
+          originalText: 'hello',
+          translatedTo: 'es',
+          transcription: { text: 'Hola.', duration: 1, provider: 'cloud', translatedTo: 'es' },
+        };
+      },
+    );
+
+    mountWithInitialUrl('openwhispr://ignored');
+    await act(async () => {
+      await mockRecordingStoppedListener?.(stopEvent('100-job'));
+    });
+
+    expect(mockTranscribeAndCleanup).toHaveBeenCalledWith(
+      expect.objectContaining({ translationTarget: 'es' }),
+      expect.anything(),
+    );
+    // Translating keeps the keyboard's cleaning state and leaves cleanup's timing alone.
+    expect(storage.setKeyboardStatus).toHaveBeenCalledWith('cleaning', null);
+    expect(markTiming).toHaveBeenCalledWith('translate_start');
+    expect(markTiming).not.toHaveBeenCalledWith('cleanup_start');
+    expect(mockAddTranscript).toHaveBeenCalledWith(
+      expect.objectContaining({ text: 'Hola.', originalText: 'hello', translatedTo: 'es' }),
+    );
+  });
+
+  it('sends no target when the snapshot is Off', async () => {
+    (readKeyboardTranslationSnapshot as jest.Mock).mockReturnValue(null);
+    storage.getItem.mockImplementation((key: string) =>
+      key === 'keyboard_recording_job_id' ? '100-job' : null,
+    );
+
+    mountWithInitialUrl('openwhispr://ignored');
+    await act(async () => {
+      await mockRecordingStoppedListener?.(stopEvent('100-job'));
+    });
+
+    const [request] = mockTranscribeAndCleanup.mock.calls[0] as [Record<string, unknown>];
+    expect(request.translationTarget).toBeUndefined();
+  });
+
+  it('keeps the target on a failed row so a retry translates it', async () => {
+    (readKeyboardTranslationSnapshot as jest.Mock).mockReturnValue('es');
+    storage.getItem.mockImplementation((key: string) =>
+      key === 'keyboard_recording_job_id' ? '100-job' : null,
+    );
+    mockTranscribeAndCleanup.mockRejectedValueOnce(new Error('offline'));
+
+    mountWithInitialUrl('openwhispr://ignored');
+    await act(async () => {
+      await mockRecordingStoppedListener?.(stopEvent('100-job'));
+    });
+
+    expect(mockAddFailedTranscript).toHaveBeenCalledWith(
+      expect.objectContaining({ translationTarget: 'es' }),
+    );
+  });
+
+  it('translates a recovered orphan transcript with its job snapshot', async () => {
+    (readKeyboardTranslationSnapshot as jest.Mock).mockImplementation((jobId: string) =>
+      jobId === '100-job' ? 'es' : null,
+    );
+    (translateTranscript as jest.Mock).mockResolvedValueOnce({ text: 'Hola.', translated: true });
+    (readKeyboardInferenceRoute as jest.Mock).mockReturnValue({
+      provider: 'cloud',
+      cleanupRoute: { mode: 'openwhispr', scope: 'cleanup' },
+    });
+    storage.getItem.mockImplementation((key: string) => {
+      if (key === 'keyboard_orphaned_raw_transcript') return 'raw transcript';
+      if (key === 'keyboard_orphaned_raw_transcript_job_id') return '100-job';
+      if (key === 'keyboard_recording_job_id') return '100-job';
+      return null;
+    });
+
+    mountWithInitialUrl('openwhispr://ignored');
+
+    await waitFor(() =>
+      expect(mockAddTranscript).toHaveBeenCalledWith(
+        expect.objectContaining({
+          text: 'Hola.',
+          originalText: 'raw transcript',
+          translatedTo: 'es',
+        }),
+      ),
+    );
+    expect(translateTranscript).toHaveBeenCalledWith(
+      'clean transcript',
+      expect.objectContaining({
+        target: 'es',
+        inferenceRoute: { mode: 'openwhispr', scope: 'cleanup' },
+      }),
+    );
+  });
+
+  it('translates an orphan the server already cleaned without cleaning it again', async () => {
+    (readKeyboardTranslationSnapshot as jest.Mock).mockImplementation((jobId: string) =>
+      jobId === '100-job' ? 'es' : null,
+    );
+    (translateTranscript as jest.Mock).mockResolvedValueOnce({ text: 'Hola.', translated: true });
+    (readKeyboardInferenceRoute as jest.Mock).mockReturnValue({
+      provider: 'cloud',
+      cleanupRoute: { mode: 'openwhispr', scope: 'cleanup' },
+    });
+    storage.getItem.mockImplementation((key: string) => {
+      if (key === 'keyboard_orphaned_raw_transcript') return 'Server cleaned text.';
+      if (key === 'keyboard_orphaned_raw_transcript_job_id') return '100-job';
+      if (key === 'keyboard_orphaned_transcript_cleaned_job_id') return '100-job';
+      if (key === 'keyboard_recording_job_id') return '100-job';
+      return null;
+    });
+
+    mountWithInitialUrl('openwhispr://ignored');
+
+    await waitFor(() =>
+      expect(mockAddTranscript).toHaveBeenCalledWith(
+        expect.objectContaining({ text: 'Hola.', translatedTo: 'es' }),
+      ),
+    );
+    expect(mockCleanupTranscript).not.toHaveBeenCalled();
+    expect(translateTranscript).toHaveBeenCalledWith(
+      'Server cleaned text.',
+      expect.objectContaining({ target: 'es' }),
+    );
+    expect(storage.removeItem).toHaveBeenCalledWith('keyboard_orphaned_transcript_cleaned_job_id');
+  });
+
+  it('still cleans an orphan whose cleaned mark belongs to another job', async () => {
+    (readKeyboardInferenceRoute as jest.Mock).mockReturnValue({
+      provider: 'cloud',
+      cleanupRoute: { mode: 'openwhispr', scope: 'cleanup' },
+    });
+    storage.getItem.mockImplementation((key: string) => {
+      if (key === 'keyboard_orphaned_raw_transcript') return 'raw transcript';
+      if (key === 'keyboard_orphaned_raw_transcript_job_id') return '100-job';
+      if (key === 'keyboard_orphaned_transcript_cleaned_job_id') return '99-job';
+      if (key === 'keyboard_recording_job_id') return '100-job';
+      return null;
+    });
+
+    mountWithInitialUrl('openwhispr://ignored');
+
+    await waitFor(() =>
+      expect(mockAddTranscript).toHaveBeenCalledWith(
+        expect.objectContaining({ text: 'clean transcript' }),
+      ),
+    );
+    expect(mockCleanupTranscript).toHaveBeenCalled();
+  });
+
+  it('prefers VAD durationMs over recordingDurationMs for spokenDurationMs and falls back when VAD is null', async () => {
+    storage.getItem.mockImplementation((key: string) =>
+      key === 'keyboard_recording_job_id' ? '100-job' : null,
+    );
+    mockAnalyzeSpeechActivity.mockResolvedValueOnce({
+      noSpeechLikely: false,
+      durationMs: 2840.6,
+    });
+
+    mountWithInitialUrl('openwhispr://ignored');
+    await act(async () => {
+      await mockRecordingStoppedListener?.({ ...stopEvent('100-job'), recordingDurationMs: 3500 });
+    });
+
+    expect(mockAddTranscript).toHaveBeenLastCalledWith(
+      expect.objectContaining({ spokenDurationMs: 2841 }),
+    );
+
+    mockAnalyzeSpeechActivity.mockResolvedValueOnce(null);
+    mockTranscribeAndCleanup.mockRejectedValueOnce(new Error('offline'));
+    await act(async () => {
+      await mockRecordingStoppedListener?.({ ...stopEvent('100-job'), recordingDurationMs: 3500 });
+    });
+
+    expect(mockAddFailedTranscript).toHaveBeenLastCalledWith(
+      expect.objectContaining({ spokenDurationMs: 3500 }),
+    );
   });
 });

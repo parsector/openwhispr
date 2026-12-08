@@ -1,8 +1,11 @@
 const test = require("node:test");
+
 const assert = require("node:assert/strict");
+
 const { createRendererServer, installBrowserGlobals } = require("../lib/rendererTestHarness");
 
 const modelRegistryData = require("../../src/models/modelRegistryData.json");
+
 const english = require("../../src/locales/en/translation.json");
 
 // Tinfoil retires GLM-5.2 on 2026-09-10 (replaced by glm-5-3) and its live
@@ -102,16 +105,45 @@ test("a cached catalog does not displace the named Tinfoil default", async (t) =
   assert.equal(effective.cleanupModel, "glm-5-3");
 });
 
-test("provider memory restores an unlisted Tinfoil model without substitution", async t => {
-  installBrowserGlobals(t, { initialStorage: {
-    _llmScopeKeysMigrated: "1", cleanupMode: "providers", cleanupProvider: "tinfoil",
-    cleanupModel: "my-unlisted-choice",
-  } });
+test("provider memory restores an unlisted Tinfoil model without substitution", async (t) => {
+  installBrowserGlobals(t, {
+    initialStorage: {
+      _llmScopeKeysMigrated: "1",
+      cleanupMode: "providers",
+      cleanupProvider: "tinfoil",
+      cleanupModel: "my-unlisted-choice",
+    },
+  });
   const vite = await createRendererServer(t);
   const { useSettingsStore } = await vite.ssrLoadModule("/stores/settingsStore.ts");
   const state = useSettingsStore.getState();
   assert.equal(state.cleanupModel, "my-unlisted-choice");
   state.switchReasoningProvider("dictationCleanup", "openai", "gpt-6-luna");
-  useSettingsStore.getState().switchReasoningProvider("dictationCleanup", "tinfoil", "wrong-default");
+  useSettingsStore
+    .getState()
+    .switchReasoningProvider("dictationCleanup", "tinfoil", "wrong-default");
   assert.equal(useSettingsStore.getState().cleanupModel, "my-unlisted-choice");
+});
+
+// Kimi K3, the sweep's target for Kimi K2.6, is itself retired, so neither the live
+// catalogue nor the cache names it any more.
+test("fork keeps saved Kimi K2.6 without a retirement-switch notice", async (t) => {
+  installBrowserGlobals(t, {
+    initialStorage: {
+      _llmScopeKeysMigrated: "1",
+      cleanupMode: "providers",
+      cleanupProvider: "tinfoil",
+      cleanupModel: "kimi-k2-6",
+    },
+  });
+  const vite = await createRendererServer(t, {
+    cachePrefix: "openwhispr-tinfoil-kimi-k3-name-test-",
+  });
+  const { useSettingsStore } = await vite.ssrLoadModule("/stores/settingsStore.ts");
+  assert.equal(useSettingsStore.getState().cleanupModel, "kimi-k2-6");
+  const { consumeRetiredModelSwitches } = await vite.ssrLoadModule(
+    "/stores/retiredModelSwitchStore.ts"
+  );
+
+  assert.deepEqual(consumeRetiredModelSwitches(), []);
 });

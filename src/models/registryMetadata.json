@@ -2,9 +2,9 @@
   "authority": "fork",
   "schemaVersion": 2,
   "manifestVersion": 4,
-  "catalogSha256": "2ee34912518d1ec191fa5498fbb63f8564648531155dca591e73dfcadd9749f0",
+  "catalogSha256": "6a0eb1c071fb9f4e77ea3e97027ac7fc2339a72dce6afcd1293150abdeff3521",
   "readerSha256": {
-    "registrySchema.cjs": "279ad1cbee9443b8af734f826c00f8f177f33b52affbf462b46e68ee202b7bb0",
+    "registrySchema.cjs": "bf0e38f9cf092482118063d8adaedd9217b13c6281ffc805b1e2e7a1e26ceb26",
     "registrySelection.js": "0fc6fa28ecb4b08404f771d88c53faf9a484ca8790dc54406482d85e79eeee50"
   }
 }

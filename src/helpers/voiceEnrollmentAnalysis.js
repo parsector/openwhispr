@@ -402,7 +402,10 @@ class Analysis {
           // Missing/unreadable comparison remains unknown for new admission.
         }
       }
-      if (wav.length > 44 + (8 * 24000 + 24) * 2 || (other && other.length > 44 + (8 * 24000 + 24) * 2))
+      if (
+        wav.length > 44 + (8 * 24000 + 24) * 2 ||
+        (other && other.length > 44 + (8 * 24000 + 24) * 2)
+      )
         throw Error("Invalid decoded size");
       signal.throwIfAborted();
       const { pcmIdentity } = require("./voiceRecordingIdentity");
@@ -478,7 +481,9 @@ class Analysis {
             unavailable ? "error" : "complete",
             key,
             unavailable ? Date.now() + 30000 : 0,
-            unavailable ? evaluateEnrollmentSuitability({ analysis: result, purpose }).reason : null,
+            unavailable
+              ? evaluateEnrollmentSuitability({ analysis: result, purpose }).reason
+              : null,
             row.id
           );
         this.db.prepare("DELETE FROM review_row_cache").run();

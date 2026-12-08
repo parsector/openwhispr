@@ -149,7 +149,7 @@ test("completed todo shows a visible check and completion status", async () => {
   assert.ok(status);
   assert.match(status[1], /disabled=""/);
   assert.match(status[1], /aria-label="Completed"/);
-  assert.match(status[1], /bg-primary\/10/);
+  assert.match(status[1], /bg-brand-solid\/10/);
   assert.match(status[1], /\btext-primary\b/);
   assert.doesNotMatch(status[1], /text-transparent|hover:/);
   assert.match(status[2], /data-icon="check"/);
@@ -167,8 +167,8 @@ test("rejected todo shows a visible X, status, and stored reason", async () => {
   assert.match(status[1], /disabled=""/);
   assert.match(status[1], /aria-label="Rejected"/);
   assert.match(status[1], /title="Already handled"/);
-  assert.match(status[1], /bg-destructive\/10/);
-  assert.match(status[1], /\btext-destructive\b/);
+  assert.match(status[1], /bg-red-solid\/10/);
+  assert.match(status[1], /\btext-red-solid\b/);
   assert.doesNotMatch(status[1], /text-transparent|hover:/);
   assert.match(status[2], /data-icon="x"/);
   assert.doesNotMatch(status[2], /data-icon="check"/);
@@ -184,9 +184,9 @@ test("open todo keeps its empty idle circle and overdue accent", () => {
   assert.doesNotMatch(status[1], /disabled=""/);
   assert.match(status[1], /text-transparent/);
   assert.ok(!status[1].match(/class="([^"]+)"/)[1].split(" ").includes("text-primary"));
-  assert.doesNotMatch(status[1], /text-destructive/);
+  assert.doesNotMatch(status[1], /text-red-solid/);
   assert.doesNotMatch(status[2], /data-icon=/);
-  assert.match(html, /data-overdue="true"[^>]*before:bg-destructive/);
+  assert.match(html, /data-overdue="true"[^>]*before:bg-red-solid/);
 });
 
 test("todo date pills use short local labels and a full accessible date", async () => {
@@ -227,9 +227,9 @@ test("todo date pills use short local labels and a full accessible date", async 
     assert.equal(renderPill("2026-11-10").label, "10 Nov");
     assert.equal(renderPill("2027-10-31").label, "10/31");
     const overdue = renderPill("2026-10-27");
-    assert.match(overdue.html, /data-overdue="true"[^>]*before:bg-destructive/);
+    assert.match(overdue.html, /data-overdue="true"[^>]*before:bg-red-solid/);
     assert.match(overdue.attributes, /Overdue/);
-    assert.match(overdue.attributes, /text-destructive/);
+    assert.match(overdue.attributes, /text-red-solid/);
     await i18n.changeLanguage("ar");
     const arabic = renderPill("2027-10-31");
     assert.equal(arabic.label, new Intl.DateTimeFormat("ar", { day: "2-digit", month: "2-digit" }).format(new OriginalDate(2027, 9, 31)));
@@ -277,8 +277,8 @@ test("only overdue rows receive the inset destructive accent", () => {
   const render = (due_date) => renderToStaticMarkup(React.createElement(TodoRow, {
     row: row("1", due_date), onComplete() {}, onReject() {}, onDue() {}, onPerson() {}, onOpenNote() {},
   }));
-  assert.match(render("2020-01-01"), /data-overdue="true"[^>]*before:bg-destructive/);
-  assert.doesNotMatch(render(null), /data-overdue|before:bg-destructive/);
+  assert.match(render("2020-01-01"), /data-overdue="true"[^>]*before:bg-red-solid/);
+  assert.doesNotMatch(render(null), /data-overdue|before:bg-red-solid/);
 });
 
 test("only agent-created todos show the client attribution badge", () => {
@@ -327,7 +327,7 @@ test("todo group headings have the same section top offset with and without over
     });
     assert.ok(Math.max(...offsets) - Math.min(...offsets) <= 0.5);
     const overdue = host.querySelector('section[aria-labelledby="overdue-heading"]');
-    for (const className of ["-mx-[13px]", "px-[13px]", "bg-input"]) assert.ok(overdue.classList.contains(className));
+    for (const className of ["-mx-[13px]", "px-[13px]", "bg-surface-primary"]) assert.ok(overdue.classList.contains(className));
     assert.ok(host.querySelector(".space-y-\\[26px\\]"));
   } finally {
     await React.act(async () => root.unmount());

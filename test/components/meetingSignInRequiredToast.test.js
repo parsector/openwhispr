@@ -1,9 +1,15 @@
 const { createRequire } = require("node:module");
+
 const requireRepo = createRequire(require("node:path").resolve(__dirname, "../../package.json"));
+
 const test = require("node:test");
+
 const assert = require("node:assert/strict");
+
 const React = requireRepo("react");
+
 const { createRoot } = requireRepo("react-dom/client");
+
 const { createRendererServer, installBrowserGlobals, installHookDom, installMicCaptureGlobals } =
   requireRepo("./test/lib/rendererTestHarness");
 
@@ -17,11 +23,13 @@ async function startWithResult(t, startResult, policyState) {
     delete globalThis.__signInToasts;
     delete globalThis.__signInRequests;
     delete globalThis.__meetingStartCount;
+    delete globalThis.__openedSections;
   });
   const noop = () => () => {};
   installBrowserGlobals(t, {
     window: {
       electronAPI: {
+        openSettingsSection: async (section) => globalThis.__openedSections.push(section),
         checkSystemAudioAccess: async () => ({
           granted: true,
           status: "granted",
@@ -43,6 +51,7 @@ async function startWithResult(t, startResult, policyState) {
   globalThis.__signInToasts = [];
   globalThis.__signInRequests = 0;
   globalThis.__meetingStartCount = 0;
+  globalThis.__openedSections = [];
   const vite = await createRendererServer(t, {
     cachePrefix: "openwhispr-meeting-sign-in-toast-",
     mockModules: {
@@ -136,4 +145,91 @@ test("a session that expires mid-recording is explained without a Sign in action
   assert.ok(i18n.exists("notes.meeting.signInExpired"));
   assert.equal(toast.description, i18n.t("notes.meeting.signInExpired"));
   assert.equal(toast.actions, undefined);
+});
+
+// A Cloud note recording whose realtime-token request is refused used to toast
+// the server's bare "Invalid session" / "Not authenticated" (#2427).
+
+async function mountMeetingRecording(t, startResult) {
+  let root;
+  t.after(async () => {
+    if (root) await React.act(async () => root.unmount());
+    delete globalThis.__signInToasts;
+    delete globalThis.__signInRequests;
+    delete globalThis.__openedSections;
+    delete globalThis.__meetingLimitReached;
+  });
+  const noop = () => () => {};
+  installBrowserGlobals(t, {
+    window: {
+      electronAPI: {
+        checkSystemAudioAccess: async () => ({
+          granted: true,
+          status: "granted",
+          mode: "native",
+          strategy: "native",
+        }),
+        meetingTranscriptionStart: async () => startResult,
+        openSettingsSection: async (section) => globalThis.__openedSections.push(section),
+        onMeetingSystemAudioInterrupted: noop,
+        onMeetingSystemAudioResumed: noop,
+        onMeetingAutoEndRequested: noop,
+        onMeetingLimitReached: (callback) => {
+          globalThis.__meetingLimitReached = callback;
+          return () => {};
+        },
+      },
+    },
+  });
+  installMicCaptureGlobals(t);
+  const container = installHookDom(t);
+  globalThis.__signInToasts = [];
+  globalThis.__signInRequests = 0;
+  globalThis.__openedSections = [];
+  const vite = await createRendererServer(t, {
+    cachePrefix: "openwhispr-meeting-sign-in-toast-",
+    mockModules: {
+      "/ui/useToast": `export const useToast = () => ({ toast: (props) => { globalThis.__signInToasts.push(props); return "1"; }, dismiss: () => {} });`,
+      "/utils/requestSignIn": `export const requestSignIn = () => { globalThis.__signInRequests += 1; };`,
+    },
+  });
+  const { default: Mount } = await vite.ssrLoadModule("/components/MeetingRecordingMount.tsx");
+  const store = await vite.ssrLoadModule("/stores/meetingRecordingStore.ts");
+  const { default: i18n } = await vite.ssrLoadModule("/i18n.ts");
+  root = createRoot(container);
+  await React.act(async () => root.render(React.createElement(Mount)));
+  return { i18n, store };
+}
+
+test("exhausted connection retries while the note isn't open toast the translated notice without Sign in", async (t) => {
+  const { toast, i18n } = await startWithResult(t, {
+    success: false,
+    code: "MEETING_CONNECTION_RETRIES_EXHAUSTED",
+    error: "OpenAI Realtime connection timeout",
+  });
+
+  assert.ok(i18n.exists("notes.editor.connectionStartFailed"));
+  assert.equal(toast.description, i18n.t("notes.editor.connectionStartFailed"));
+  assert.equal(toast.actions, undefined);
+});
+
+test("a meeting refused over the monthly limit explains it without purchase actions", async (t) => {
+  const { toast, i18n } = await startWithResult(t, {
+    success: false,
+    error: "Monthly meeting transcription limit reached",
+    code: "MEETING_LIMIT_REACHED",
+    status: 429,
+  });
+
+  assert.ok(i18n.exists("notes.meeting.meetingLimitReached"));
+  assert.equal(toast.description, i18n.t("notes.meeting.meetingLimitReached"));
+  assert.equal(toast.actions, undefined);
+  assert.deepEqual(globalThis.__openedSections, []);
+});
+
+test("fork meeting mount does not subscribe to hosted metering or open a purchase notice", async (t) => {
+  await mountMeetingRecording(t);
+  assert.equal(globalThis.__meetingLimitReached, undefined);
+  assert.deepEqual(globalThis.__signInToasts, []);
+  assert.deepEqual(globalThis.__openedSections, []);
 });

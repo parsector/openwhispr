@@ -30,7 +30,7 @@ async function loadAudioManager(t) {
       "/utils/logger":
         "export default { debug() {}, info() {}, warn() {}, error() {}, logReasoning() {} };",
       "/stores/settingsStore": `
-        export const getSettings = () => globalThis.__wakeWordSettings;
+        export const getSettings = () => ({agentName: localStorage.getItem("agentName") || "OpenWhispr", ...globalThis.__wakeWordSettings});
         export const getEffectiveCleanupModel = () => "cleanup-model";
         export const isCloudCleanupMode = () => false;
         export const isCloudDictationAgentMode = () => false;

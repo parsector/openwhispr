@@ -122,13 +122,26 @@ function _saveMasterKeyBackup() {
   }
 }
 
+function _decodeMasterKey(encoded) {
+  if (typeof encoded !== "string" || Buffer.byteLength(encoded, "base64") !== KEY_LEN) {
+    return null;
+  }
+  const key = Buffer.allocUnsafeSlow(KEY_LEN);
+  const written = key.write(encoded, 0, KEY_LEN, "base64");
+  if (written !== KEY_LEN) {
+    key.fill(0);
+    return null;
+  }
+  return key;
+}
+
 function _loadMasterKeyBackup() {
   if (!safeStorage.isEncryptionAvailable()) return false;
   try {
     const buf = fs.readFileSync(_backupPath());
     const b64 = safeStorage.decryptString(buf);
-    const key = Buffer.from(b64, "base64");
-    if (key.length !== KEY_LEN) return false;
+    const key = _decodeMasterKey(b64);
+    if (!key) return false;
     masterKey = key;
     return true;
   } catch {
@@ -150,8 +163,8 @@ function _initKeychain(allowCreate = false) {
     let stored = null;
     stored = entry.getPassword();
     if (stored) {
-      const key = Buffer.from(stored, "base64");
-      if (key.length !== KEY_LEN) throw new Error("stored key length invalid");
+      const key = _decodeMasterKey(stored);
+      if (!key) throw new Error("stored key length invalid");
       masterKey = key;
       // Existing Keychain keys also need a backup; earlier releases skipped it.
       if (!fs.existsSync(_backupPath())) _saveMasterKeyBackup();
@@ -290,7 +303,9 @@ function decrypt(blob) {
       const ct = blob.subarray(IV_LEN + TAG_LEN);
       const decipher = crypto.createDecipheriv(ALGO, masterKey, iv);
       decipher.setAuthTag(tag);
-      const value = Buffer.concat([decipher.update(ct), decipher.final()]).toString("utf8");
+      // Decoded straight to a string: Buffer.concat would leave a copy of the
+      // plaintext in Node's shared Buffer pool.
+      const value = decipher.update(ct, undefined, "utf8") + decipher.final("utf8");
       return { value, needsReencrypt: false };
     } catch {
       // Legacy safeStorage blob — handled by the fallback below.

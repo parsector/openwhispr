@@ -157,14 +157,14 @@ export default function TodoRow({
   const archived = row.status === "completed" || row.status === "rejected";
   const statusClass =
     row.status === "completed"
-      ? "border-primary/20 bg-primary/10 text-primary"
+      ? "border-brand-solid/20 bg-brand-solid/10 text-primary"
       : row.status === "rejected"
-        ? "border-destructive/20 bg-destructive/10 text-destructive"
-        : "border-border-hover bg-background text-transparent hover:border-primary hover:text-primary focus-visible:outline-2 focus-visible:outline-primary";
+        ? "border-red-solid/20 bg-red-solid/10 text-red-solid"
+        : "border-hover bg-surface-primary text-transparent hover:border-brand-solid hover:text-primary focus-visible:outline-2 focus-visible:outline-brand-solid";
   return (
     <article
       data-overdue={overdue ? "true" : undefined}
-      className={`group relative grid min-h-[46px] grid-cols-[22px_minmax(0,1fr)_76px] items-start gap-x-2.5 border-b border-border py-2.5 transition-colors duration-150 ease-out hover:bg-surface-1 motion-reduce:transition-none last:border-0 ${archived ? "opacity-60" : ""} ${overdue ? "ps-[9px] before:absolute before:inset-y-[9px] before:start-0 before:w-px before:bg-destructive" : ""}`}
+      className={`group relative grid min-h-[46px] grid-cols-[22px_minmax(0,1fr)_76px] items-start gap-x-2.5 border-b border-default py-2.5 transition-colors duration-150 ease-out hover:bg-surface-secondary motion-reduce:transition-none last:border-0 ${archived ? "opacity-60" : ""} ${overdue ? "ps-[9px] before:absolute before:inset-y-[9px] before:start-0 before:w-px before:bg-red-solid" : ""}`}
     >
       <button
         type="button"
@@ -197,23 +197,23 @@ export default function TodoRow({
               autoFocus
               onEscape={() => setEditingText(false)}
               onEnter={() => textRef.current?.form?.requestSubmit()}
-              className="w-full resize-y rounded border border-border bg-background px-2 py-1 text-sm"
+              className="w-full resize-y rounded border border-default bg-surface-primary px-2 py-1 text-sm"
             />
             <button type="submit" className="text-sm text-primary">
               {t("todos.save")}
             </button>
           </form>
         ) : (
-          <div className="whitespace-pre-wrap break-words text-[13px] font-medium leading-[1.55] text-foreground">
+          <div className="whitespace-pre-wrap break-words text-[13px] font-medium leading-[1.55] text-primary">
             {renderTodoText(row.text)}
           </div>
         )}
-        <div className="mt-[3px] flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
+        <div className="mt-[3px] flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-secondary">
           {row.person && (
-            <span className="inline-flex items-center gap-1 rounded-full bg-input px-2 py-[3px] text-foreground">
+            <span className="inline-flex items-center gap-1 rounded-full bg-surface-primary px-2 py-[3px] text-primary">
               <span
                 aria-hidden="true"
-                className="grid size-[14px] place-items-center rounded-full bg-border text-[9px] font-bold"
+                className="grid size-[14px] place-items-center rounded-full bg-border-default text-[9px] font-bold"
               >
                 {peopleLabel(row.person).charAt(0).toUpperCase()}
               </span>
@@ -229,14 +229,14 @@ export default function TodoRow({
           {row.status === "proposed" && <span>{t("todos.proposed")}</span>}
           {archived && (
             <>
-              <span className="rounded-full bg-surface-3 px-[7px] py-0.5 text-[11px] text-muted-foreground">
+              <span className="rounded-full bg-surface-tertiary px-[7px] py-0.5 text-[11px] text-secondary">
                 {t("todos.archiveLabel")}
               </span>
               <span>{t(`todos.${row.status}`)}</span>
             </>
           )}
           {row.source === "agent" && row.source_agent && (
-            <span className="inline-flex items-center gap-1 rounded-full bg-surface-3 px-[7px] py-0.5 text-muted-foreground">
+            <span className="inline-flex items-center gap-1 rounded-full bg-surface-tertiary px-[7px] py-0.5 text-secondary">
               <span
                 aria-hidden="true"
                 className="size-[7px] rotate-45 rounded-[2px] bg-agent-brand"
@@ -256,7 +256,7 @@ export default function TodoRow({
                       )
                     : undefined
                 }
-                className="rounded-full bg-surface-3 px-[7px] py-0.5 text-muted-foreground opacity-70"
+                className="rounded-full bg-surface-tertiary px-[7px] py-0.5 text-secondary opacity-70"
               >
                 {t("todos.handedOff")}
               </span>
@@ -265,7 +265,7 @@ export default function TodoRow({
                 type="button"
                 title={t("todos.openAgentJob")}
                 onClick={() => onOpenAgentJob?.(row.agent_job_id!)}
-                className="rounded-full bg-surface-3 px-[7px] py-0.5 text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-primary"
+                className="rounded-full bg-surface-tertiary px-[7px] py-0.5 text-secondary hover:text-primary focus-visible:outline-2 focus-visible:outline-brand-solid"
               >
                 {t("todos.handedOff")}
               </button>
@@ -330,15 +330,15 @@ export default function TodoRow({
               placeholder={t("todos.rejectReason")}
               value={rejectReason}
               onChange={(event) => setRejectReason(event.target.value)}
-              className="min-w-0 flex-1 rounded border border-border bg-background px-2 py-1 text-sm"
+              className="min-w-0 flex-1 rounded border border-default bg-surface-primary px-2 py-1 text-sm"
             />
-            <button type="submit" className="text-sm text-destructive">
+            <button type="submit" className="text-sm text-red-solid">
               {t("todos.reject")}
             </button>
             <button
               type="button"
               onClick={() => setRejecting(false)}
-              className="text-sm text-muted-foreground hover:text-foreground"
+              className="text-sm text-secondary hover:text-primary"
             >
               {t("common.cancel")}
             </button>
@@ -354,13 +354,13 @@ export default function TodoRow({
             type="button"
             onClick={() => setExpanded(!expanded)}
             aria-expanded={expanded}
-            className="mt-1 text-xs text-muted-foreground underline underline-offset-2"
+            className="mt-1 text-xs text-secondary underline underline-offset-2"
           >
             {expanded ? t("todos.hideQuote") : t("todos.showQuote")}
           </button>
         )}
         {expanded && row.quote && (
-          <blockquote className="mt-2 border-s border-border ps-3 text-sm text-muted-foreground">
+          <blockquote className="mt-2 border-s border-default ps-3 text-sm text-secondary">
             “{row.quote}”
           </blockquote>
         )}
@@ -372,7 +372,7 @@ export default function TodoRow({
             {!archived && (
               <button
                 type="button"
-                className="text-xs text-muted-foreground underline decoration-border-hover underline-offset-2 hover:text-foreground"
+                className="text-xs text-secondary underline decoration-border-hover underline-offset-2 hover:text-primary"
                 onClick={() => onComplete(row)}
               >
                 {t("todos.complete")}
@@ -381,7 +381,7 @@ export default function TodoRow({
             {!archived && (
               <button
                 type="button"
-                className="text-xs text-muted-foreground underline decoration-border-hover underline-offset-2 hover:text-foreground"
+                className="text-xs text-secondary underline decoration-border-hover underline-offset-2 hover:text-primary"
                 onClick={startReject}
               >
                 {t("todos.reject")}
@@ -395,17 +395,17 @@ export default function TodoRow({
                 setMenuOpen(!isMenuOpen);
               }}
               aria-label={t("todos.actions")}
-              className="list-none cursor-pointer rounded text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-primary"
+              className="list-none cursor-pointer rounded text-secondary hover:text-primary focus-visible:outline-2 focus-visible:outline-brand-solid"
             >
               <MoreHorizontal size={16} />
             </summary>
-            <div className="absolute start-0 z-20 mt-1 w-64 rounded-lg border border-border bg-background p-1 shadow-lg text-sm">
+            <div className="absolute start-0 z-20 mt-1 w-64 rounded-lg border border-default bg-surface-primary p-1 shadow-lg text-sm">
               {confirmingDelete ? (
                 <div className="space-y-2 p-2">
-                  <p className="text-xs text-foreground">{t("todos.deleteConfirm")}</p>
+                  <p className="text-xs text-primary">{t("todos.deleteConfirm")}</p>
                   <button
                     type="button"
-                    className="block w-full rounded px-2 py-1.5 text-start text-destructive hover:bg-muted"
+                    className="block w-full rounded px-2 py-1.5 text-start text-red-solid hover:bg-surface-secondary"
                     onClick={() => {
                       setConfirmingDelete(false);
                       commitMenu(() => onDelete?.(row));
@@ -415,7 +415,7 @@ export default function TodoRow({
                   </button>
                   <button
                     type="button"
-                    className="block w-full rounded px-2 py-1.5 text-start hover:bg-muted"
+                    className="block w-full rounded px-2 py-1.5 text-start hover:bg-surface-secondary"
                     onClick={() => setConfirmingDelete(false)}
                   >
                     {t("common.cancel")}
@@ -425,7 +425,7 @@ export default function TodoRow({
                 <>
                   {onText && (
                     <button
-                      className="block w-full rounded px-2 py-1.5 text-start hover:bg-muted"
+                      className="block w-full rounded px-2 py-1.5 text-start hover:bg-surface-secondary"
                       onClick={() => {
                         commitMenu(() => {
                           setText(row.text);
@@ -438,7 +438,7 @@ export default function TodoRow({
                     </button>
                   )}
                   <button
-                    className="block w-full rounded px-2 py-1.5 text-start hover:bg-muted"
+                    className="block w-full rounded px-2 py-1.5 text-start hover:bg-surface-secondary"
                     onClick={() => {
                       commitMenu(() => {
                         setPerson(peopleLabel(row.person));
@@ -460,23 +460,23 @@ export default function TodoRow({
                         onDue(row, date ? { action: "pick", date } : { action: "clear" })
                       );
                     }}
-                    className="w-full rounded px-2 py-1.5 text-foreground"
+                    className="w-full rounded px-2 py-1.5 text-primary"
                   />
                   <button
-                    className="block w-full rounded px-2 py-1.5 text-start hover:bg-muted"
+                    className="block w-full rounded px-2 py-1.5 text-start hover:bg-surface-secondary"
                     onClick={() => commitMenu(() => onDue(row, { action: "push" }))}
                     type="button"
                   >
                     {t("todos.pushDay")}
                   </button>
                   {!archived && projects.length > 0 && (!row.agent_job_id || inactiveJob) && (
-                    <div className="border-t border-border pt-1">
+                    <div className="border-t border-default pt-1">
                       {projects.length > 1 && (
-                        <label className="block px-2 py-1 text-xs text-muted-foreground">
+                        <label className="block px-2 py-1 text-xs text-secondary">
                           {t("todos.agentProject")}
                           <select
                             aria-label={t("todos.agentProject")}
-                            className="mt-1 w-full rounded border border-border bg-background px-1 py-1 text-foreground"
+                            className="mt-1 w-full rounded border border-default bg-surface-primary px-1 py-1 text-primary"
                             value={projects.includes(project) ? project : projects[0]}
                             onChange={(event) => setProject(event.target.value)}
                           >
@@ -489,7 +489,7 @@ export default function TodoRow({
                         </label>
                       )}
                       <button
-                        className="block w-full rounded px-2 py-1.5 text-start hover:bg-muted disabled:opacity-50"
+                        className="block w-full rounded px-2 py-1.5 text-start hover:bg-surface-secondary disabled:opacity-50"
                         disabled={preparing}
                         onClick={() => {
                           commitMenu(() =>
@@ -504,7 +504,7 @@ export default function TodoRow({
                   )}
                   {!archived && (
                     <button
-                      className="block w-full rounded px-2 py-1.5 text-start hover:bg-muted"
+                      className="block w-full rounded px-2 py-1.5 text-start hover:bg-surface-secondary"
                       onClick={() => commitMenu(() => onComplete(row))}
                       type="button"
                     >
@@ -513,7 +513,7 @@ export default function TodoRow({
                   )}
                   {!archived && (
                     <button
-                      className="block w-full rounded px-2 py-1.5 text-start text-destructive hover:bg-muted"
+                      className="block w-full rounded px-2 py-1.5 text-start text-red-solid hover:bg-surface-secondary"
                       onClick={startReject}
                       type="button"
                     >
@@ -522,7 +522,7 @@ export default function TodoRow({
                   )}
                   {debugEnabled && (
                     <button
-                      className="block w-full rounded px-2 py-1.5 text-start text-destructive hover:bg-muted"
+                      className="block w-full rounded px-2 py-1.5 text-start text-red-solid hover:bg-surface-secondary"
                       onClick={() => setConfirmingDelete(true)}
                       type="button"
                     >
@@ -542,7 +542,7 @@ export default function TodoRow({
         <span
           title={dateDescription}
           aria-label={dateDescription}
-          className={`inline-flex min-h-5 items-center justify-end whitespace-nowrap rounded-full px-1 py-px text-[11px] leading-4 tabular-nums ${overdue ? "bg-[color:color-mix(in_srgb,var(--color-destructive)_4%,var(--color-background))] text-destructive dark:text-[color:color-mix(in_srgb,var(--color-destructive)_80%,var(--color-foreground))]" : today ? "bg-[color:color-mix(in_srgb,var(--color-warning)_9%,var(--color-background))] text-foreground" : row.due_date ? "bg-surface-3 text-muted-foreground dark:text-foreground/80" : "text-muted-foreground"}`}
+          className={`inline-flex min-h-5 items-center justify-end whitespace-nowrap rounded-full px-1 py-px text-[11px] leading-4 tabular-nums ${overdue ? "bg-[color:color-mix(in_srgb,var(--color-red-solid)_4%,var(--color-surface-primary))] text-red-solid dark:text-[color:color-mix(in_srgb,var(--color-red-solid)_80%,var(--color-text-primary))]" : today ? "bg-[color:color-mix(in_srgb,var(--color-amber-solid)_9%,var(--color-surface-primary))] text-primary" : row.due_date ? "bg-surface-tertiary text-secondary dark:text-primary/80" : "text-secondary"}`}
         >
           {dateLabel}
         </span>

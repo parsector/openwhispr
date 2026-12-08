@@ -12,6 +12,7 @@ import {
   type StoreBilling,
   type UsageResponse,
   type UsageState,
+  type WorkspaceScope,
 } from "../lib/usageStore";
 
 export interface UseUsageResult {
@@ -31,6 +32,7 @@ export interface UseUsageResult {
    */
   hasPaidAccessOptimistic: boolean;
   plan: string;
+  subscriptionStatus: string | null;
   isPastDue: boolean;
   wordsUsed: number;
   wordsRemaining: number;
@@ -65,9 +67,10 @@ async function fetchUsageResponse(): Promise<UsageResponse> {
 
 export function useUsage(): UseUsageResult | null {
   const { isSignedIn, isLoaded, user } = useAuth();
-  const state = useSyncExternalStore(subscribeUsage, getUsageState);
+  const snapshot = useSyncExternalStore(subscribeUsage, getUsageState);
 
   const accountId = isSignedIn ? (user?.id ?? null) : null;
+  const state = snapshot.accountId === accountId ? snapshot : null;
 
   useEffect(() => {
     if (!isLoaded) return;
@@ -93,7 +96,7 @@ export function useUsage(): UseUsageResult | null {
 
   if (!isSignedIn) return null;
 
-  const data = state.status === "success" ? state.data : null;
+  const data = state?.status === "success" ? state.data : null;
   const wordsUsed = data?.wordsUsed ?? 0;
   const limit = data?.limit ?? 0;
   const isSubscribed = data?.isSubscribed ?? false;
@@ -104,15 +107,16 @@ export function useUsage(): UseUsageResult | null {
     Boolean(data) && !isSubscribed && limit > 0 && wordsUsed >= limit * 0.8 && !isOverLimit;
 
   return {
-    status: state.status,
-    isRefreshing: state.status === "success" && state.isRefreshing,
-    isRetrying: state.status === "error" && state.isRetrying,
-    error: state.status === "error" ? state.error : null,
+    status: state?.status ?? "idle",
+    isRefreshing: state?.status === "success" && state.isRefreshing,
+    isRetrying: state?.status === "error" && state.isRetrying,
+    error: state?.status === "error" ? state.error : null,
     retry,
     refetch,
     hasPaidAccess,
     hasPaidAccessOptimistic: true,
     plan: data?.plan ?? "free",
+    subscriptionStatus: data?.subscriptionStatus ?? null,
     isPastDue: data ? isPastDueUsage(data) : false,
     wordsUsed,
     wordsRemaining: data?.wordsRemaining ?? 0,

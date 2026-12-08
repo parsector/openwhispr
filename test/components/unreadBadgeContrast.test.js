@@ -64,7 +64,7 @@ test("shared unread counts meet 4.5:1 over real folder and Run history backgroun
   const states = folder.match(/isActive\s*\? "([^"]+)"\s*: "([^"]+)"/);
   assert.ok(states, "use the folder's real selected and hover classes");
   const panel = read("components/ControlPanel.tsx")
-    .match(/className="([^"]*rounded-\(--radius-shell\)[^"]*bg-background[^"]*)"/);
+    .match(/className="([^"]*rounded-\(--radius-shell\)[^"]*bg-surface-primary[^"]*)"/);
   assert.ok(panel, "use the actual content panel background");
   const routines = read("components/routines/RoutinesView.tsx");
   assert.ok(

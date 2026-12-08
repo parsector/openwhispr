@@ -1,20 +1,31 @@
 const test = require("node:test");
+
 const assert = require("node:assert/strict");
+
 const fs = require("node:fs");
+
 const path = require("node:path");
 
 const { bundledRegistryData: modelRegistry } = require("../../src/models/registryData.js");
 
 const SRC = path.join(__dirname, "../../src");
+
 const LOCALES = path.join(SRC, "locales");
+
 const NAMESPACES = ["translation", "prompts"];
+
 const PLURAL_SUFFIX = /_(zero|one|two|few|many|other)$/;
+
 const T_CALL = /\bt\(\s*(['"`])([A-Za-z0-9_.-]+)\1/g;
+
 // messageKey values are passed to t() as a variable, so the T_CALL scan
 // cannot see them and a typo would render as the raw key string.
 const MESSAGE_KEY = /\bmessageKey\s*[:=]\s*(['"`])([A-Za-z0-9_.-]+)\1/g;
+
 const INTERPOLATION = /\{\{\s*([\w.]+)/g;
+
 const ARABIC_PLURAL_CATEGORIES = ["zero", "one", "two", "few", "many", "other"];
+
 const ARABIC_PLURAL_BASES = [
   "settingsPage.workspace.members.description",
   "settingsPage.workspace.teamspaces.adminCount",
@@ -84,6 +95,7 @@ const ARABIC_PLURAL_BASES = [
   "skills.upload.fileCount",
   "skills.upload.submitCount",
 ];
+
 const ARABIC_NUMBER_NEUTRAL_TEMPLATES = {
   "notes.upload.partialWarningCount":
     "عدد الأجزاء الصوتية التي تعذر تفريغها: {{failed}} من أصل {{total}}.",
@@ -375,11 +387,14 @@ const OLD_TEAM_NOUN = {
   ja: /グループ/,
   ar: /مجموع/,
 };
+
 const GROUP_FREE_PREFIXES = ["settingsPage.workspace.", "notes.spaces."];
+
 const GROUP_FREE_KEYS = [
   "notes.structureIntro.teamSpace.description",
   "workspaces.invite.roleDescription.admin",
 ];
+
 const GROUP_VERB_PREFIXES = [];
 
 test("no workspace copy says group", () => {
@@ -394,4 +409,62 @@ test("no workspace copy says group", () => {
     }
   }
   assert.deepEqual(found, []);
+});
+
+test("billing summaries and seat purchases have localized copy, variables and plural forms", () => {
+  const billingPrefix = "settingsPage.billing.";
+  const en = flatten(load("en", "translation"));
+  const addSeatsKeys = [...en.keys()]
+    .filter((key) => key.startsWith(billingPrefix + "addSeats.") && !PLURAL_SUFFIX.test(key))
+    .map((key) => key.slice(billingPrefix.length));
+  const ordinaryKeys = [
+    ...addSeatsKeys,
+    "personal.actions.cancelTrial",
+    "personal.actions.cancelBusiness",
+    "personal.actions.keepPlan",
+    "personal.badges.stripeTrial",
+    "personal.price.trialStarts",
+    "personal.price.trialYearlyStarts",
+    "personal.banners.endingDated.title",
+    "personal.banners.endingDated.body",
+    "personal.banners.ending.title",
+    "personal.banners.ending.body",
+    "personal.banners.paymentFailedRetry.title",
+    "personal.banners.paymentFailedRetry.body",
+    "personal.banners.coveredStripeTrial.title",
+    "personal.banners.coveredStripeTrial.body",
+    "personal.banners.coveredStripeTrialUnnamed.title",
+    "personal.banners.coveredStripeTrialUnnamed.body",
+    "personal.details.firstInvoice",
+    "personal.details.ends",
+    "personal.details.ended",
+    ...["personal", "workspace"].flatMap((view) =>
+      ["nextInvoice", "nextRetry", "amountDue", "billingContact"].map(
+        (key) => `${view}.details.${key}`
+      )
+    ),
+    "workspace.interval.monthly",
+    "workspace.interval.annual",
+    "workspace.planLine.seatPrice",
+    "workspace.planLine.customPricing",
+  ];
+  const confirm = billingPrefix + "addSeats.confirm";
+  assert.ok(addSeatsKeys.includes("addSeats.proration"));
+  for (const lang of languages) {
+    const translated = flatten(load(lang, "translation"));
+    const keys = ordinaryKeys.map((key) => billingPrefix + key);
+    for (const category of new Intl.PluralRules(lang).resolvedOptions().pluralCategories) {
+      const key = `${confirm}_${category}`;
+      keys.push(key);
+      assert.deepEqual(variables(translated.get(key)), ["count"], `${lang}/translation ${key}`);
+    }
+    for (const key of keys) {
+      assert.ok(translated.get(key)?.trim(), `${lang}/translation is missing ${key}`);
+    }
+    assert.deepEqual(
+      interpolationMismatches(en, new Map(keys.map((key) => [key, translated.get(key)]))),
+      [],
+      `${lang}/translation`
+    );
+  }
 });

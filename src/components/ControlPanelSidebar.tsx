@@ -1,6 +1,9 @@
 import React, { useEffect } from "react";
+import { useStore } from "zustand";
+import type { SettingsNavigationStore } from "../stores/settingsNavigationStore";
 import { Gift, Settings, HelpCircle } from "./icons";
 import logoIcon from "../assets/icon.png";
+import githubMark from "../assets/icons/github.svg";
 import { useTranslation } from "react-i18next";
 import { cn } from "./lib/utils";
 import SupportDropdown from "./ui/SupportDropdown";
@@ -12,23 +15,28 @@ import { subscribeNoteReads, useNoteReadStore } from "../stores/noteReadStore";
 export type { ControlPanelView };
 
 const rowIconClass =
-  "shrink-0 text-foreground/70 group-hover:text-foreground/90 dark:text-foreground/65 dark:group-hover:text-foreground/85 transition-colors duration-150";
+  "shrink-0 text-primary/70 group-hover:text-primary/90 dark:text-primary/65 dark:group-hover:text-primary/85 transition-colors duration-150";
 const rowLabelClass =
-  "text-[13px] text-foreground/90 group-hover:text-foreground dark:text-foreground/85 dark:group-hover:text-foreground transition-colors duration-150";
+  "text-[13px] text-primary/90 group-hover:text-primary dark:text-primary/85 transition-colors duration-150";
 const rowButtonClass =
-  "group flex items-center gap-2.5 w-full h-8 px-2.5 rounded-md text-start outline-none hover:bg-foreground/4 dark:hover:bg-white/4 focus-visible:ring-1 focus-visible:ring-primary/30 transition-colors duration-150";
+  "group flex items-center gap-2.5 w-full h-8 px-2.5 rounded-md text-start outline-none hover:bg-text-primary/4 focus-visible:ring-1 focus-visible:ring-brand-solid/30 transition-colors duration-150";
 
 interface ControlPanelSidebarProps {
   activeView: ControlPanelView;
   chatNeedsAttention?: boolean;
   onViewChange: (view: ControlPanelView) => void;
   onOpenSettings: () => void;
+  onOpenHelp: () => void;
   onOpenReferrals?: () => void;
   isOverLimit?: boolean;
   isSignedIn?: boolean;
   updateAction?: React.ReactNode;
-  /** False while another modal (Settings) is open, so the workspace intro waits. */
+  settingsNavigation: SettingsNavigationStore;
+  /** False when the layout has no room for it; the intro also waits while Settings is open. */
   workspaceIntroAllowed?: boolean;
+  joinableCount?: number;
+  actionableJoinableCount?: number;
+  onOpenJoinWorkspaces?: () => void;
 }
 
 export default function ControlPanelSidebar({
@@ -36,13 +44,19 @@ export default function ControlPanelSidebar({
   chatNeedsAttention = false,
   onViewChange,
   onOpenSettings,
+  onOpenHelp,
   onOpenReferrals,
   isOverLimit,
   isSignedIn,
   updateAction,
+  settingsNavigation,
   workspaceIntroAllowed = false,
+  joinableCount = 0,
+  actionableJoinableCount = 0,
+  onOpenJoinWorkspaces,
 }: ControlPanelSidebarProps) {
   const { t } = useTranslation();
+  const settingsOpen = useStore(settingsNavigation, (state) => state.section !== null);
 
   const showLimitBanner = Boolean(isSignedIn) && Boolean(isOverLimit);
 
@@ -58,7 +72,7 @@ export default function ControlPanelSidebar({
   useEffect(subscribeNoteReads, []);
 
   return (
-    <div className="w-48 h-full shrink-0 flex flex-col bg-surface-window">
+    <div className="w-48 h-full shrink-0 flex flex-col bg-surface-secondary">
       <div
         className="w-full h-10 shrink-0"
         style={{ WebkitAppRegion: "drag" } as React.CSSProperties}
@@ -75,10 +89,10 @@ export default function ControlPanelSidebar({
               onClick={() => onViewChange(item.id)}
               className={cn(
                 "group relative flex items-center gap-2.5 w-full h-8 px-2.5 rounded-md outline-none transition-colors duration-150 text-start",
-                "focus-visible:ring-1 focus-visible:ring-primary/30",
+                "focus-visible:ring-1 focus-visible:ring-brand-solid/30",
                 isActive
-                  ? "bg-primary/8 dark:bg-primary/10"
-                  : "hover:bg-foreground/4 dark:hover:bg-white/4 active:bg-foreground/6"
+                  ? "bg-brand-solid/8 dark:bg-brand-solid/10"
+                  : "hover:bg-text-primary/4 active:bg-text-primary/6"
               )}
             >
               <Icon
@@ -86,16 +100,16 @@ export default function ControlPanelSidebar({
                 className={cn(
                   "shrink-0 transition-colors duration-150",
                   isActive
-                    ? "text-primary"
-                    : "text-foreground/70 group-hover:text-foreground/90 dark:text-foreground/65 dark:group-hover:text-foreground/85"
+                    ? "text-brand-solid"
+                    : "text-primary/70 group-hover:text-primary/90 dark:text-primary/65 dark:group-hover:text-primary/85"
                 )}
               />
               <span
                 className={cn(
                   "text-[13px] transition-colors duration-150",
                   isActive
-                    ? "text-foreground font-medium"
-                    : "text-foreground/90 group-hover:text-foreground dark:text-foreground/85 dark:group-hover:text-foreground"
+                    ? "text-primary font-medium"
+                    : "text-primary/90 group-hover:text-primary dark:text-primary/85"
                 )}
               >
                 {item.label}
@@ -105,7 +119,7 @@ export default function ControlPanelSidebar({
                   role="status"
                   aria-label={t("agentWindow.waitingForAnswer")}
                   title={t("agentWindow.waitingForAnswer")}
-                  className="ms-auto size-1.5 shrink-0 rounded-full bg-primary"
+                  className="ms-auto size-1.5 shrink-0 rounded-full bg-brand-solid"
                 />
               )}
               {item.id === "personal-notes" && notesUnread > 0 && (
@@ -114,12 +128,12 @@ export default function ControlPanelSidebar({
                 </span>
               )}
               {item.id === "routines" && routineUnread > 0 && (
-                <span className="ms-auto rounded-full bg-surface-3 px-1.5 text-[10px] text-badge-muted-foreground">
+                <span className="ms-auto rounded-full bg-surface-tertiary px-1.5 text-[10px] text-badge-muted-foreground">
                   {routineUnread}
                 </span>
               )}
               {item.id === "todos" && overdueCount > 0 && (
-                <span className="ms-auto rounded-full bg-[color:color-mix(in_srgb,var(--color-destructive)_9%,var(--color-background))] px-1.5 text-[10px] font-semibold text-destructive">
+                <span className="ms-auto rounded-full bg-[color:color-mix(in_srgb,var(--color-red-solid)_9%,var(--color-surface-primary))] px-1.5 text-[10px] font-semibold text-red-solid">
                   {overdueCount}
                 </span>
               )}
@@ -132,16 +146,14 @@ export default function ControlPanelSidebar({
 
       {showLimitBanner && (
         <div className="px-2 pb-2">
-          <div className="rounded-lg border border-destructive/25 bg-destructive/5 dark:bg-destructive/10 p-3">
+          <div className="rounded-lg border border-red-solid/25 bg-red-solid/5 dark:bg-red-solid/10 p-3">
             <div className="flex flex-col items-center text-center">
               <img src={logoIcon} alt="" className="w-7 h-7 rounded-md mb-2" />
-              <p className="text-xs font-medium text-foreground mb-0.5">
-                {t("sidebar.limitReached")}
-              </p>
-              <p className="text-[11px] leading-snug text-muted-foreground mb-2.5">
+              <p className="text-xs font-medium text-primary mb-0.5">{t("sidebar.limitReached")}</p>
+              <p className="text-[11px] leading-snug text-secondary mb-2.5">
                 {t("sidebar.limitReachedDescription")}
               </p>
-              <p className="text-[11px] text-muted-foreground">{t("common.unavailableInBuild")}</p>
+              <p className="text-[11px] text-secondary">{t("common.unavailableInBuild")}</p>
             </div>
           </div>
         </div>
@@ -174,17 +186,18 @@ export default function ControlPanelSidebar({
           <span className={rowLabelClass}>{t("sidebar.settings")}</span>
         </button>
 
-        <SupportDropdown
-          trigger={
-            <button aria-label={t("sidebar.support")} className={rowButtonClass}>
-              <HelpCircle size={16} className={rowIconClass} />
-              <span className={rowLabelClass}>{t("sidebar.support")}</span>
-            </button>
-          }
-        />
+        <button onClick={onOpenHelp} aria-label={t("sidebar.getHelp")} className={rowButtonClass}>
+          <HelpCircle size={16} className={rowIconClass} />
+          <span className={rowLabelClass}>{t("sidebar.getHelp")}</span>
+        </button>
 
         <div className="pt-1">
-          <WorkspaceSwitcher introAllowed={workspaceIntroAllowed} />
+          <WorkspaceSwitcher
+            introAllowed={workspaceIntroAllowed && !settingsOpen}
+            joinableCount={joinableCount}
+            actionableJoinableCount={actionableJoinableCount}
+            onOpenJoinWorkspaces={onOpenJoinWorkspaces}
+          />
         </div>
       </div>
     </div>

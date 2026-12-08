@@ -1,9 +1,15 @@
 const test = require("node:test");
+
 const assert = require("node:assert/strict");
+
 const fs = require("node:fs");
+
 const path = require("node:path");
+
 const React = require("react");
+
 const { renderToStaticMarkup } = require("react-dom/server");
+
 const {
   SIGNED_OUT_AUTH_MOCK,
   addTeardown,
@@ -98,11 +104,13 @@ async function renderChatStreaming(
 
 // Typed chat, the voice panel and a note's chat opt in; container chat leaves it off.
 const CONNECTOR_SURFACE = { allowConnectors: true };
+
 const BYOK_SETTINGS = {
   chatAgentMode: "providers",
   chatAgentProvider: "openai",
   chatAgentModel: "gpt-5-mini",
 };
+
 const MANAGED_POLICY = {
   version: 1,
   transcription: { allowedModes: ["openwhispr"], allowedByokProviders: [] },
@@ -404,6 +412,7 @@ const STREAM_ENDINGS = {
     throw new Error("stream dropped");
   },
 };
+
 for (const [ending, finishStream] of Object.entries(STREAM_ENDINGS)) {
   test(`a send that ${ending} releases a tool still running in its turn`, async (t) => {
     const cancels = [];
@@ -992,7 +1001,7 @@ test("signed out, the model is told to point the user at signing in", async (t) 
   );
   assert.match(
     prompt,
-    /- Integrations \(Email, Slack, Linear, GitHub\): needs the user to sign in/
+    /- Integrations \(Email, Slack, Linear, GitHub, Salesforce\): needs the user to sign in/
   );
 });
 
@@ -1293,84 +1302,155 @@ test("onboarding excludes product-help tools", async (t) => {
 });
 
 for (const provider of ["Cloud", "BYOK"]) {
-  test(`${provider} help tools expose evidence to the model but persist no articles or settings snapshot`, async (t) => {
-    const modelOutputs = [];
-    const { captured, reasoningService, getMessages } = await renderChatStreaming(
-      t,
-      {},
-      {
-        settings: {
-          ...(provider === "BYOK" ? BYOK_SETTINGS : {}),
-          dictationKey: "Control+Alt+Q",
-          activeDictationKey: "Control+Alt+Q",
+  for (const presentFindings of [false, true]) {
+    test(`${provider} keeps the model's reply and saves the rendered Salesforce briefing after it when the model ${presentFindings ? "rewrites it" : "skips analysis"}`, async (t) => {
+      const saved = [];
+      const { captured, reasoningService, getMessages } = await renderChatStreaming(
+        t,
+        {
+          ...CONNECTOR_SURFACE,
+          openNoteId: 7,
+          onStreamComplete: (_id, content) => saved.push(content),
         },
-        electronAPI: {
-          productHelpBasics: async () => ({ platform: "darwin", version: "1.10.2" }),
-          productHelp: async () => ({
-            source: "live",
-            reason: null,
-            retrievedAt: "2026-10-07T12:00:00Z",
-            articles: [
-              {
-                title: "Hotkeys",
-                path: "/help/dictation/hotkeys",
-                url: "https://docs.openwhispr.com/help/dictation/hotkeys",
-                text: "ARTICLE_BODY_SENTINEL: use Settings to change hotkeys.",
-              },
+        {
+          settings: provider === "BYOK" ? BYOK_SETTINGS : {},
+          electronAPI: {
+            connectorStatus: async () => [
+              { id: "salesforce", connected: true, needsReconnect: false },
             ],
-          }),
-          cancelProductHelp() {},
-        },
-      }
-    );
-    async function* stream(execute) {
-      for (const name of ["search_openwhispr_help", "get_openwhispr_context"]) {
-        const id = `call-${name}`;
-        yield { type: "tool_calls", calls: [{ id, name, arguments: '{"topic":"hotkeys"}' }] };
-        const result = await execute(name, id);
-        modelOutputs.push(result.data);
+            getNote: async () => ({
+              id: 7,
+              space_id: 1,
+              title: "Pilot discussion",
+              content:
+                "Proposed pilot:\n8 reps for two weeks.\n\nUnselected detail:\nRAW_NOTE_SENTINEL",
+              transcript: "",
+              created_at: "2026-11-17 11:07:00",
+            }),
+            connectorQuery: async () => ({
+              status: "ok",
+              truncated: false,
+              items: [
+                {
+                  kind: "record",
+                  Name: "Test 2",
+                  objectType: "Opportunity",
+                  recordId: "006000000000001AAA",
+                  retrievedAt: "2026-11-17T12:09:35.016Z",
+                  Amount: null,
+                  unavailableFields: [],
+                },
+                { kind: "note", noteId: 7 },
+              ],
+            }),
+          },
+        }
+      );
+      async function* stream(execute) {
+        const args = { objectType: "Opportunity", recordId: "006000000000001AAA" };
+        yield { type: "content", text: "Pulling up the record." };
+        yield {
+          type: "tool_calls",
+          calls: [
+            { id: "sf-read", name: "salesforce_get_briefing", arguments: JSON.stringify(args) },
+          ],
+        };
+        const read = await execute("salesforce_get_briefing", args, "sf-read");
         yield {
           type: "tool_result",
-          callId: id,
-          toolName: name,
-          displayText: result.displayText,
-          metadata: result.metadata,
+          callId: "sf-read",
+          toolName: "salesforce_get_briefing",
+          ...read,
         };
+        if (presentFindings) {
+          const data = typeof read.data === "string" ? JSON.parse(read.data) : read.data;
+          const presentation = {
+            briefingId: data.briefingId,
+            findings: [
+              {
+                passageId: data.sources[0].passages[0].id,
+                status: "proposed",
+                category: "proposal",
+              },
+            ],
+            conflicts: [],
+          };
+          yield {
+            type: "tool_calls",
+            calls: [
+              {
+                id: "sf-present",
+                name: "salesforce_present_briefing",
+                arguments: JSON.stringify(presentation),
+              },
+            ],
+          };
+          const presented = await execute(
+            "salesforce_present_briefing",
+            presentation,
+            "sf-present"
+          );
+          yield {
+            type: "tool_result",
+            callId: "sf-present",
+            toolName: "salesforce_present_briefing",
+            ...presented,
+          };
+        }
+        yield { type: "content", text: "UNSUPPORTED: 40 reps approved for the pilot." };
+        yield { type: "done", finishReason: "stop" };
       }
-      yield { type: "content", text: "Your shortcut can be changed in Settings." };
-      yield { type: "done", finishReason: "stop" };
-    }
-    if (provider === "Cloud") {
-      reasoningService.processTextStreamingCloud.mock.mockImplementation((_messages, config) =>
-        stream((name, id) => config.executeToolCall(name, '{"topic":"hotkeys"}', id))
+      if (provider === "Cloud") {
+        reasoningService.processTextStreamingCloud.mock.mockImplementation((_messages, config) =>
+          stream((name, args, id) => config.executeToolCall(name, JSON.stringify(args), id))
+        );
+      } else {
+        reasoningService.processTextStreamingAI.mock.mockImplementation(
+          (_messages, _model, _provider, _config, tools) =>
+            stream(async (name, args, id) => {
+              const data = await tools[name].execute(args, { toolCallId: id, messages: [] });
+              return { data, metadata: data, displayText: "Retrieved" };
+            })
+        );
+      }
+      const completed = [];
+      await captured.sendToAI("Brief me on the selected Opportunity", [], {
+        onComplete: (result) => completed.push(result),
+      });
+      // Only read tools ran, but a briefing is never typed into another app.
+      assert.equal(completed[0].onlyRead, false);
+      const reply = getMessages().at(-1);
+      assert.match(reply.content, /Amount: not recorded/);
+      // The day the record was read, in this machine's zone.
+      const retrievedDay = new Date("2026-11-17T12:09:35.016Z").toLocaleDateString("en", {
+        year: "numeric",
+        month: "short",
+        day: "numeric",
+      });
+      assert.ok(reply.content.includes(`Retrieved: ${retrievedDay}`));
+      // The model's own words come first, whole; a rule sets the code-rendered
+      // briefing apart, so a card placed in those words never lands inside it.
+      const briefingStart = reply.content.indexOf("**Test 2**");
+      assert.ok(briefingStart > 0);
+      assert.match(
+        reply.content.slice(0, briefingStart),
+        /^Pulling up the record\.[\s\S]*UNSUPPORTED: 40 reps approved for the pilot\.\n\n---\n\n$/
       );
-    } else {
-      reasoningService.processTextStreamingAI.mock.mockImplementation(
-        (_messages, _model, _provider, _config, tools) =>
-          stream(async (name, id) => {
-            const output = await tools[name].execute(
-              { topic: "hotkeys" },
-              { toolCallId: id, messages: [] }
-            );
-            return { data: output, metadata: output, displayText: "Done" };
-          })
+      assert.doesNotMatch(reply.content.slice(briefingStart), /UNSUPPORTED|40 reps/);
+      assert.doesNotMatch(reply.content, /RAW_NOTE_SENTINEL/);
+      assert.ok(reply.toolCalls.every((call) => call.textOffset <= briefingStart));
+      assert.equal(reply.toolCalls[0].textOffset, "Pulling up the record.".length);
+      assert.match(
+        reply.content,
+        presentFindings ? /Proposed.*8 reps for two weeks/s : /Meeting findings were not prepared/
       );
-    }
-    await captured.sendToAI("What is my OpenWhispr shortcut?", []);
-    assert.match(JSON.stringify(modelOutputs), /ARTICLE_BODY_SENTINEL/);
-    assert.match(JSON.stringify(modelOutputs), /Control\+Alt\+Q/);
-    const saved = getMessages().find((message) => message.role === "assistant").toolCalls;
-    assert.match(
-      JSON.stringify(saved),
-      /https:\/\/docs\.openwhispr\.com\/help\/dictation\/hotkeys/
-    );
-    assert.doesNotMatch(
-      JSON.stringify(saved),
-      /ARTICLE_BODY_SENTINEL|Control\+Alt\+Q|activationMode/
-    );
-    assert.equal(saved[1].metadata.settingsRead, true);
-    assert.ok(saved[1].metadata.readAt);
-  });
+      assert.doesNotMatch(
+        JSON.stringify(reply.toolCalls),
+        /RAW_NOTE_SENTINEL|renderedAnswer|sources/
+      );
+      assert.equal(saved.at(-1), reply.content);
+    });
+  }
 }
 
 // Sends capture the prompt the cloud agent receives.
@@ -2002,13 +2082,15 @@ test("an answer typed at another app's caret names nothing to connect", async (t
     { settings: { ...BYOK_SETTINGS, isSignedIn: false } }
   );
   const configs = [];
-  reasoningService.processTextStreamingAI.mock.mockImplementation((_messages, _model, _provider, config) => {
-    configs.push(config);
-    return (async function* () {
-      yield { type: "content", text: "Monday works." };
-      yield { type: "done", finishReason: "stop" };
-    })();
-  });
+  reasoningService.processTextStreamingAI.mock.mockImplementation(
+    (_messages, _model, _provider, config) => {
+      configs.push(config);
+      return (async function* () {
+        yield { type: "content", text: "Monday works." };
+        yield { type: "done", finishReason: "stop" };
+      })();
+    }
+  );
   await captured.sendToAI("Reply to this email", [], { plainTextResponse: true });
   await captured.sendToAI("Reply to this email", []);
 
@@ -2248,3 +2330,128 @@ test("real local SSE completion controls whether a caret answer can be pasted", 
     assert.equal(getMessages().at(-1).content, "Monday works.");
   }
 });
+
+for (const provider of ["Cloud", "BYOK"]) {
+  test(`${provider} help tools expose evidence to the model but persist no articles or settings snapshot`, async (t) => {
+    const modelOutputs = [];
+    const { captured, reasoningService, getMessages } = await renderChatStreaming(
+      t,
+      {},
+      {
+        settings: {
+          ...(provider === "BYOK" ? BYOK_SETTINGS : {}),
+          dictationKey: "Control+Alt+Q",
+          activeDictationKey: "Control+Alt+Q",
+        },
+        electronAPI: {
+          productHelpBasics: async () => ({ platform: "darwin", version: "1.10.2" }),
+          productHelp: async () => ({
+            source: "live",
+            reason: null,
+            retrievedAt: "2026-10-07T12:00:00Z",
+            articles: [
+              {
+                title: "Hotkeys",
+                path: "/help/dictation/hotkeys",
+                url: "https://docs.openwhispr.com/help/dictation/hotkeys",
+                text: "ARTICLE_BODY_SENTINEL: use Settings to change hotkeys.",
+              },
+            ],
+          }),
+          cancelProductHelp() {},
+        },
+      }
+    );
+    async function* stream(execute) {
+      for (const name of ["search_openwhispr_help", "get_openwhispr_context"]) {
+        const id = `call-${name}`;
+        yield { type: "tool_calls", calls: [{ id, name, arguments: '{"topic":"hotkeys"}' }] };
+        const result = await execute(name, id);
+        modelOutputs.push(result.data);
+        yield {
+          type: "tool_result",
+          callId: id,
+          toolName: name,
+          displayText: result.displayText,
+          metadata: result.metadata,
+        };
+      }
+      yield { type: "content", text: "Your shortcut can be changed in Settings." };
+      yield { type: "done", finishReason: "stop" };
+    }
+    if (provider === "Cloud") {
+      reasoningService.processTextStreamingCloud.mock.mockImplementation((_messages, config) =>
+        stream((name, id) => config.executeToolCall(name, '{"topic":"hotkeys"}', id))
+      );
+    } else {
+      reasoningService.processTextStreamingAI.mock.mockImplementation(
+        (_messages, _model, _provider, _config, tools) =>
+          stream(async (name, id) => {
+            const output = await tools[name].execute(
+              { topic: "hotkeys" },
+              { toolCallId: id, messages: [] }
+            );
+            return { data: output, metadata: output, displayText: "Done" };
+          })
+      );
+    }
+    await captured.sendToAI("What is my OpenWhispr shortcut?", []);
+    assert.match(JSON.stringify(modelOutputs), /ARTICLE_BODY_SENTINEL/);
+    assert.match(JSON.stringify(modelOutputs), /Control\+Alt\+Q/);
+    const saved = getMessages().find((message) => message.role === "assistant").toolCalls;
+    assert.match(
+      JSON.stringify(saved),
+      /https:\/\/docs\.openwhispr\.com\/help\/dictation\/hotkeys/
+    );
+    assert.doesNotMatch(
+      JSON.stringify(saved),
+      /ARTICLE_BODY_SENTINEL|Control\+Alt\+Q|activationMode/
+    );
+    assert.equal(saved[1].metadata.settingsRead, true);
+    assert.ok(saved[1].metadata.readAt);
+  });
+}
+
+for (const [surface, hookOptions] of [
+  ["chat", {}],
+  ["voice panel", { inferenceScope: "dictationAgent" }],
+]) {
+  test(`${surface} with no local model answers with the settings line`, async (t) => {
+    const llamaServerStart = t.mock.fn(async () => ({ success: true }));
+    const { captured, reasoningService, getMessages } = await renderChatStreaming(t, hookOptions, {
+      settings: ASSISTANT_OFF,
+      electronAPI: { llamaServerStart },
+    });
+    const user = { id: "u1", role: "user", content: "Hello" };
+
+    await captured.sendToAI(user.content, [user]);
+
+    const reply = getMessages().at(-1);
+    assert.equal(reply.role, "assistant");
+    assert.equal(reply.content, "Choose a model for Chat in Settings to chat on this device.");
+    assert.equal(llamaServerStart.mock.callCount(), 0);
+    assert.equal(reasoningService.processTextStreamingAI.mock.callCount(), 0);
+    assert.equal(reasoningService.processTextStreamingCloud.mock.callCount(), 0);
+  });
+
+  test(`${surface} says so while the assistant model is still downloading`, async (t) => {
+    const { captured, getMessages } = await renderChatStreaming(t, hookOptions, {
+      settings: ASSISTANT_OFF,
+      electronAPI: {
+        modelGetActiveDownloads: async () => [{ modelType: "llm", modelId: "qwen3.5-4b-q4_k_m" }],
+      },
+    });
+    localStorage.setItem(
+      "pendingLocalModelSelectionsV1",
+      JSON.stringify({ assistant: { provider: "qwen", modelId: "qwen3.5-4b-q4_k_m" } })
+    );
+    const user = { id: "u1", role: "user", content: "Hello" };
+
+    await captured.sendToAI(user.content, [user]);
+
+    assert.equal(
+      getMessages().at(-1).content,
+      "Your assistant model is still downloading. Chat turns on when it's ready."
+    );
+  });
+}

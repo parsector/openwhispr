@@ -18,7 +18,7 @@ test('speaker surfaces use tokens, shared selects, and keys present in all 11 lo
     const source = fs.readFileSync(path.join(root, file), 'utf8');
     assert.equal(/#[0-9a-f]{3,8}\b/i.test(source), false, `${file} has a hex literal`);
     assert.equal(/<(?:select|option)\b/.test(source), false, `${file} has a native select`);
-    assert.equal(/\b(?:bg|text|border)-(?:amber|blue|green|red|yellow|orange|purple|pink|cyan)-/.test(source), false,
+    assert.equal(/\b(?:bg|text|border)-(?:amber|blue|green|red|yellow|orange|purple|pink|cyan)-\d{2,3}\b/.test(source), false,
       `${file} has a palette color instead of a token`);
     for (const [, key] of source.matchAll(/\bt\(["']([^"']+)["']/g)) {
       if (key.includes('${') || key.endsWith('.')) continue;

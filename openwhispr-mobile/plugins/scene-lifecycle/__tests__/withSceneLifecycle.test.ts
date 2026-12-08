@@ -1,109 +1,48 @@
-const { adoptSceneLifecycle, SCENE_MANIFEST } = require('../withSceneLifecycle');
+// Expo 58 owns scene startup. These retain the old plugin's window/link
+// obligations at the SDK entry point instead of registering it a second time.
+import fs from 'node:fs';
+import path from 'node:path';
 
-// Expo 55 template with a synthetic native plugin hook to verify preservation.
-const EXPO_55_APP_DELEGATE = `import TestNativePlugin
-internal import Expo
-import React
-import ReactAppDependencyProvider
+const expoRoot = path.dirname(require.resolve('expo/package.json'));
+const scene = fs.readFileSync(path.join(expoRoot, 'ios/Expo/ExpoAppSceneDelegate.swift'), 'utf8');
+const config = require('../../../app.base.json').expo;
 
-@main
-class AppDelegate: ExpoAppDelegate {
-  var window: UIWindow?
+describe('Expo 58 scene lifecycle', () => {
+  it('creates one scene window and starts React Native once', () => {
+    expect(scene.match(/let window = UIWindow\(windowScene: windowScene\)/g)).toHaveLength(1);
+    expect(scene.match(/factory\.startReactNative\(/g)).toHaveLength(1);
+    expect(scene).toContain('provider.window = window');
+  });
 
-  var reactNativeDelegate: ExpoReactNativeFactoryDelegate?
-  var reactNativeFactory: RCTReactNativeFactory?
+  it('keeps AppDelegate and its native subscribers as event recipients', () => {
+    expect(scene).toContain('UIApplication.shared.delegate as? ExpoAppDelegate');
+    expect(scene).toContain('forwarder.didBecomeActive()');
+    expect(scene).toContain('forwarder.didEnterBackground()');
+    expect(scene).toContain('forwarder.open(url:');
+  });
 
-  public override func application(
-    _ application: UIApplication,
-    didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil
-  ) -> Bool {
-    TestNativePlugin.shared.handleLaunchOptions(launchOptions)
-    let delegate = ReactNativeDelegate()
-    let factory = ExpoReactNativeFactory(delegate: delegate)
-    delegate.dependencyProvider = RCTAppDependencyProvider()
+  it('carries cold-start URLs and activities into React Native launch options', () => {
+    expect(scene).toContain('launchOptions: Self.launchOptions(');
+    expect(scene).toContain('url: connectionOptions.urlContexts.first?.url');
+    expect(scene).toContain('userActivity: browsingWebActivity');
+  });
 
-    reactNativeDelegate = delegate
-    reactNativeFactory = factory
+  it('forwards warm URL and universal-link events through the scene entry point', () => {
+    expect(scene).toContain('openURLContexts URLContexts: Set<UIOpenURLContext>');
+    expect(scene).toContain('scene:openURLContexts:');
+    expect(scene).toContain('forwarder.continue(userActivity)');
+    expect(scene).toContain('scene:continueUserActivity:');
+  });
 
-#if os(iOS) || os(tvOS)
-    window = UIWindow(frame: UIScreen.main.bounds)
-    factory.startReactNative(
-      withModuleName: "main",
-      in: window,
-      launchOptions: launchOptions)
-#endif
-
-    return super.application(application, didFinishLaunchingWithOptions: launchOptions)
-  }
-
-  // Linking API
-  public override func application(
-    _ app: UIApplication,
-    open url: URL,
-    options: [UIApplication.OpenURLOptionsKey: Any] = [:]
-  ) -> Bool {
-    TestNativePlugin.shared.handleOpen(url, options: options)
-    return super.application(app, open: url, options: options) || RCTLinkingManager.application(app, open: url, options: options)
-  }
-}
-
-class ReactNativeDelegate: ExpoReactNativeFactoryDelegate {
-  // Extension point for config-plugins
-}
-`;
-
-const SCENE_DELEGATE = `// MARK: - Scene life cycle (plugins/scene-lifecycle)
-@objc(SceneDelegate)
-class SceneDelegate: UIResponder, UIWindowSceneDelegate {}
-`;
-
-describe('withSceneLifecycle', () => {
-  it('stops AppDelegate from creating the window and starting React Native', () => {
-    const result = adoptSceneLifecycle(EXPO_55_APP_DELEGATE, SCENE_DELEGATE);
-
-    expect(result).not.toContain('UIWindow(frame: UIScreen.main.bounds)');
-    expect(result).not.toContain('factory.startReactNative(');
-    expect(result).toContain('reactNativeFactory = factory');
-    expect(result).toContain(
-      'return super.application(application, didFinishLaunchingWithOptions: launchOptions)',
+  it('does not install the replaced scene plugin or an attribution callback adapter', () => {
+    const plugins = config.plugins.map((entry: string | [string, unknown]) =>
+      Array.isArray(entry) ? entry[0] : entry,
     );
-  });
-
-  it('leaves the URL handling and other plugins edits in AppDelegate untouched', () => {
-    const result = adoptSceneLifecycle(EXPO_55_APP_DELEGATE, SCENE_DELEGATE);
-
-    expect(result).toContain('TestNativePlugin.shared.handleLaunchOptions(launchOptions)');
-    expect(result).toContain('TestNativePlugin.shared.handleOpen(url, options: options)');
-    expect(result).toContain('class ReactNativeDelegate: ExpoReactNativeFactoryDelegate {');
-  });
-
-  it('appends SceneDelegate after the existing classes, once', () => {
-    const once = adoptSceneLifecycle(EXPO_55_APP_DELEGATE, SCENE_DELEGATE);
-    const twice = adoptSceneLifecycle(once, SCENE_DELEGATE);
-
-    expect(twice).toBe(once);
-    expect(once.match(/class SceneDelegate/g)).toHaveLength(1);
-    expect(once.indexOf('class SceneDelegate')).toBeGreaterThan(
-      once.indexOf('class ReactNativeDelegate'),
-    );
-  });
-
-  it('fails the prebuild when the template no longer creates the window', () => {
-    const changed = EXPO_55_APP_DELEGATE.replace(
-      'window = UIWindow(frame: UIScreen.main.bounds)',
-      '// window created elsewhere',
-    );
-
-    expect(() => adoptSceneLifecycle(changed, SCENE_DELEGATE)).toThrow(/scene-lifecycle/);
-  });
-
-  it('declares one application scene backed by SceneDelegate', () => {
-    expect(SCENE_MANIFEST.UIApplicationSupportsMultipleScenes).toBe(false);
-    expect(SCENE_MANIFEST.UISceneConfigurations.UIWindowSceneSessionRoleApplication).toEqual([
-      {
-        UISceneConfigurationName: 'Default Configuration',
-        UISceneDelegateClassName: '$(PRODUCT_MODULE_NAME).SceneDelegate',
-      },
-    ]);
+    expect(
+      plugins.some((name: string) =>
+        /scene-lifecycle|app-delegate-links|appsflyer|tracking-transparency/.test(name),
+      ),
+    ).toBe(false);
+    expect(Number(require('expo/package.json').version.split('.')[0])).toBe(58);
   });
 });

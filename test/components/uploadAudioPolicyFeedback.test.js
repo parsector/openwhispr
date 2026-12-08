@@ -52,10 +52,10 @@ test("upload policy feedback names the disabled feature independently of recordi
   const vite = await createRendererServer(t, {
     cachePrefix: "ow-upload-policy-feedback-",
     mockModules: {
+      "/ui/useToast": "export const useToast = () => ({ toast: () => {} });",
       // Signed in to OpenWhispr Cloud, so the provider is ready and the inputs render.
       "/hooks/useAuth": `export const useAuth = () => ({ isSignedIn: true, user: null });`,
       "/hooks/useUsage": `export const useUsage = () => null;`,
-      "/hooks/useSettings": `export const useSettings = () => ({});`,
       "/lib/auth": `export const withSessionRefresh = fn => fn();`,
       "/utils/generateTitle": `export const generateNoteTitle = async () => "";`,
     },
@@ -66,7 +66,9 @@ test("upload policy feedback names the disabled feature independently of recordi
     "/components/notes/UploadAudioView.tsx"
   );
   const { usePolicyStore } = await vite.ssrLoadModule("/stores/policyStore.ts");
-  const { useSettingsStore: _useSettingsStore } = await vite.ssrLoadModule("/stores/settingsStore.ts");
+  const { useSettingsStore: _useSettingsStore } = await vite.ssrLoadModule(
+    "/stores/settingsStore.ts"
+  );
   const scope = {
     allowedModes: ["openwhispr", "providers", "local", "self-hosted", "enterprise"],
     allowedByokProviders: [],

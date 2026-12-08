@@ -22,12 +22,17 @@ function speakerRendererPayload(value) {
     const result = value.map(speakerRendererPayload);
     return result.every((item, i) => item === value[i]) ? value : result;
   }
-  if (!value || typeof value !== "object" ||
-      ![Object.prototype, null].includes(Object.getPrototypeOf(value))) return value;
+  if (
+    !value ||
+    typeof value !== "object" ||
+    ![Object.prototype, null].includes(Object.getPrototypeOf(value))
+  )
+    return value;
   let result = value;
   for (const key of Object.keys(value)) {
     const projected = ["speaker_action_log", "speaker_label_undo"].includes(key)
-      ? historyProjection(value[key]) : speakerRendererPayload(value[key]);
+      ? historyProjection(value[key])
+      : speakerRendererPayload(value[key]);
     if (projected !== value[key]) {
       if (result === value) result = { ...value };
       result[key] = projected;
@@ -40,8 +45,11 @@ function speakerRendererPayload(value) {
 function rendererIpcMain(mainIpc) {
   return new Proxy(mainIpc, {
     get(target, key) {
-      if (key === "handle") return (channel, listener) => target.handle(channel,
-        async (...args) => speakerRendererPayload(await listener(...args)));
+      if (key === "handle")
+        return (channel, listener) =>
+          target.handle(channel, async (...args) =>
+            speakerRendererPayload(await listener(...args))
+          );
       const value = Reflect.get(target, key);
       return typeof value === "function" ? value.bind(target) : value;
     },

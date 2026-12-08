@@ -4,7 +4,7 @@
     "slug": "openwhispr-mobile",
     "scheme": "openwhispr",
     "owner": "gizmo-labs",
-    "version": "1.2.6",
+    "version": "1.4.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
@@ -19,24 +19,15 @@
         "NSMicrophoneUsageDescription": "This app needs access to the microphone to record audio for transcription.",
         "CFBundleAllowMixedLocalizations": true,
         "ITSAppUsesNonExemptEncryption": false,
-        "UIBackgroundModes": [
-          "audio"
-        ],
+        "UIBackgroundModes": ["audio"],
         "NSSupportsLiveActivities": true,
-        "LSApplicationQueriesSchemes": [
-          "whatsapp",
-          "slack",
-          "twitter",
-          "x"
-        ]
+        "LSApplicationQueriesSchemes": ["whatsapp", "slack", "twitter", "x"]
       },
       "privacyManifests": {
         "NSPrivacyAccessedAPITypes": [
           {
             "NSPrivacyAccessedAPIType": "NSPrivacyAccessedAPICategoryUserDefaults",
-            "NSPrivacyAccessedAPITypeReasons": [
-              "CA92.1"
-            ]
+            "NSPrivacyAccessedAPITypeReasons": ["CA92.1"]
           }
         ]
       },
@@ -49,10 +40,7 @@
       },
       "predictiveBackGestureEnabled": false,
       "package": "com.gizmolabs.openwhispr",
-      "permissions": [
-        "android.permission.RECORD_AUDIO",
-        "android.permission.MODIFY_AUDIO_SETTINGS"
-      ]
+      "permissions": ["android.permission.RECORD_AUDIO", "android.permission.MODIFY_AUDIO_SETTINGS"]
     },
     "web": {
       "bundler": "metro",
@@ -87,7 +75,6 @@
       "./plugins/provider-networking/withProviderNetworking",
       "./plugins/ios-cxx-standard/withIosCxxStandard",
       "./plugins/pod-deployment-target/withPodDeploymentTarget",
-      "./plugins/scene-lifecycle/withSceneLifecycle",
       "./modules/background-uploader/app.plugin",
       "./plugins/storekit/withStoreKitConfiguration",
       "./plugins/keyboard-extension/withKeyboardExtension",
@@ -125,18 +112,14 @@
                   "targetName": "OpenWhisprKeyboard",
                   "bundleIdentifier": "com.gizmolabs.openwhispr.keyboard",
                   "entitlements": {
-                    "com.apple.security.application-groups": [
-                      "group.com.gizmolabs.openwhispr"
-                    ]
+                    "com.apple.security.application-groups": ["group.com.gizmolabs.openwhispr"]
                   }
                 },
                 {
                   "targetName": "OpenWhisprActivity",
                   "bundleIdentifier": "com.gizmolabs.openwhispr.activity",
                   "entitlements": {
-                    "com.apple.security.application-groups": [
-                      "group.com.gizmolabs.openwhispr"
-                    ]
+                    "com.apple.security.application-groups": ["group.com.gizmolabs.openwhispr"]
                   }
                 }
               ]

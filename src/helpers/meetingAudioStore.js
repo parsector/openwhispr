@@ -47,41 +47,37 @@ function indexHash(manifest) {
 
 function encodeArgs() {
   return [
-      "-hide_banner",
-      "-loglevel",
-      "error",
-      "-f",
-      "s16le",
-      "-ar",
-      String(RATE),
-      "-ac",
-      "1",
-      "-i",
-      "pipe:0",
-      "-c:a",
-      "libopus",
-      "-b:a",
-      "32k",
-      "-application",
-      "audio",
-      "-f",
-      "ogg",
-      "pipe:1",
-    ];
+    "-hide_banner",
+    "-loglevel",
+    "error",
+    "-f",
+    "s16le",
+    "-ar",
+    String(RATE),
+    "-ac",
+    "1",
+    "-i",
+    "pipe:0",
+    "-c:a",
+    "libopus",
+    "-b:a",
+    "32k",
+    "-application",
+    "audio",
+    "-f",
+    "ogg",
+    "pipe:1",
+  ];
 }
 
 function encode(pcm) {
-  const result = spawnSync(
-    getFFmpegPath(),
-    encodeArgs(),
-    {
-      input: pcm,
-      maxBuffer: 8 * 1024 * 1024,
-      windowsHide: true,
-      timeout: CODEC_TIMEOUT_MS,
-      killSignal: "SIGKILL",
-    }
-  );
+  const result = spawnSync(getFFmpegPath(), encodeArgs(), {
+    input: pcm,
+    maxBuffer: 8 * 1024 * 1024,
+    windowsHide: true,
+    timeout: CODEC_TIMEOUT_MS,
+    killSignal: "SIGKILL",
+  });
   if (result.status !== 0 || !result.stdout?.length) {
     throw new Error(
       `Audio encoding failed: ${String(result.stderr || result.error || "unknown error")}`
@@ -92,14 +88,23 @@ function encode(pcm) {
 
 function encodeAsync(pcm, { signal } = {}) {
   return new Promise((resolve, reject) => {
-    const child = execFile(getFFmpegPath(), encodeArgs(), {
-      signal, encoding: "buffer", maxBuffer: 8 * 1024 * 1024,
-      windowsHide: true, timeout: CODEC_TIMEOUT_MS, killSignal: "SIGKILL",
-    }, (error, stdout) => {
-      if (error) reject(error);
-      else if (!stdout?.length) reject(new Error("Audio encoding failed: empty output"));
-      else resolve(stdout);
-    });
+    const child = execFile(
+      getFFmpegPath(),
+      encodeArgs(),
+      {
+        signal,
+        encoding: "buffer",
+        maxBuffer: 8 * 1024 * 1024,
+        windowsHide: true,
+        timeout: CODEC_TIMEOUT_MS,
+        killSignal: "SIGKILL",
+      },
+      (error, stdout) => {
+        if (error) reject(error);
+        else if (!stdout?.length) reject(new Error("Audio encoding failed: empty output"));
+        else resolve(stdout);
+      }
+    );
     child.stdin.on("error", reject);
     child.stdin.end(pcm);
   });
@@ -442,19 +447,21 @@ class MeetingAudioStore {
     const input = Buffer.from(pcm);
     session.queuedBytes = (session.queuedBytes || 0) + input.length;
     (session.queuedInputs ||= new Set()).add(input);
-    const write = (session.writeQueue || Promise.resolve()).then(async () => {
-      if (this.active.get(noteId) !== session) return;
-      let pending = this._pendingAudio(noteId, track, input, capturedAt);
-      while (pending.length >= CHUNK_SAMPLES * 2) {
-        await this._flushAsync(noteId, track, pending.subarray(0, CHUNK_SAMPLES * 2));
-        pending = pending.subarray(CHUNK_SAMPLES * 2);
-      }
-      session.pending[track] = pending;
-    }).finally(() => {
-      session.queuedBytes -= input.length;
-      session.queuedInputs.delete(input);
-      input.fill(0);
-    });
+    const write = (session.writeQueue || Promise.resolve())
+      .then(async () => {
+        if (this.active.get(noteId) !== session) return;
+        let pending = this._pendingAudio(noteId, track, input, capturedAt);
+        while (pending.length >= CHUNK_SAMPLES * 2) {
+          await this._flushAsync(noteId, track, pending.subarray(0, CHUNK_SAMPLES * 2));
+          pending = pending.subarray(CHUNK_SAMPLES * 2);
+        }
+        session.pending[track] = pending;
+      })
+      .finally(() => {
+        session.queuedBytes -= input.length;
+        session.queuedInputs.delete(input);
+        input.fill(0);
+      });
     session.writeQueue = write;
     return write;
   }
@@ -465,7 +472,9 @@ class MeetingAudioStore {
     session.encodeController = new AbortController();
     session.encodingPcm = pcm;
     try {
-      const encoded = await this.codec.encodeAsync(pcm, { signal: session.encodeController.signal });
+      const encoded = await this.codec.encodeAsync(pcm, {
+        signal: session.encodeController.signal,
+      });
       if (this.active.get(noteId) === session) this._writeChunk(noteId, track, pcm, encoded);
     } finally {
       pcm.fill(0);
@@ -575,7 +584,8 @@ class MeetingAudioStore {
         ["deleted", "expired", "evicted"].includes(manifest.status)
       )
         continue;
-      if (manifest.status === "complete" && manifest.cleanIndexHash === indexHash(manifest)) continue;
+      if (manifest.status === "complete" && manifest.cleanIndexHash === indexHash(manifest))
+        continue;
       let authenticated = true;
       let changed = false;
       if (manifest.status === "recording") {
@@ -1046,7 +1056,13 @@ class MeetingAudioStore {
 
   purgeAll() {
     require("./calibrationValidationMarker").invalidate(this.root);
-    if (this.database?.db?.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='voice_analysis_sources'").get())
+    if (
+      this.database?.db
+        ?.prepare(
+          "SELECT 1 FROM sqlite_master WHERE type='table' AND name='voice_analysis_sources'"
+        )
+        .get()
+    )
       require("./voiceEnrollmentAnalysis").erase(this.database.db);
     const noteIds = fs.existsSync(this.root)
       ? fs
@@ -1158,7 +1174,10 @@ class MeetingAudioStore {
       if (!/^\d+$/.test(name)) continue;
       const manifest = this._manifest(Number(name));
       if (manifest && !["deleted", "expired", "evicted"].includes(manifest.status))
-        usedBytes += TRACKS.reduce((sum, track) => sum + (manifest.tracks?.[track]?.byteLength || 0), 0);
+        usedBytes += TRACKS.reduce(
+          (sum, track) => sum + (manifest.tracks?.[track]?.byteLength || 0),
+          0
+        );
     }
     const hasExemplars = this.database?.db
       ?.prepare(
@@ -1202,7 +1221,8 @@ class MeetingAudioStore {
       if (usedBytes + incomingBytes <= this.policy.budgetBytes) break;
       if (this.active.has(manifest.noteId)) continue;
       const accountedBytes = TRACKS.reduce(
-        (sum, track) => sum + (manifest.tracks?.[track]?.byteLength || 0), 0
+        (sum, track) => sum + (manifest.tracks?.[track]?.byteLength || 0),
+        0
       );
       const result = this.delete(this._noteId(manifest.noteId), "evicted");
       usedBytes -= accountedBytes;

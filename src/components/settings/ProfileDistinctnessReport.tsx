@@ -21,7 +21,7 @@ export function ProfileDistinctnessReport({ data }: { data: ProfileDistinctnessD
   ];
   return (
     <details className="mt-2">
-      <summary className="cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring">
+      <summary className="cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus">
         {label("title")}
       </summary>
       <div className="mt-2 space-y-3">

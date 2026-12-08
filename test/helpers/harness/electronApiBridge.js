@@ -64,6 +64,51 @@ function inertSnippetApi() {
   };
 }
 
+// The skill sync surface, served by skillsIpc.js over a real SkillLibrary when the test gives
+// one, otherwise empty so a notes pass doesn't trip the binding check.
+function skillApi(library, onBroadcast) {
+  if (!library) {
+    return {
+      getPendingSkills: async () => [],
+      getPendingSkillDeletes: async () => [],
+      exportSkillForCloud: async () => null,
+      getSkillForCloudMerge: async () => null,
+      applySkillFromCloud: async () => false,
+      markSkillSynced: async () => ({ success: true, changes: 1 }),
+      hardDeleteSkill: async () => ({ success: true }),
+      queueSkillCloudDelete: async () => ({ success: true }),
+      clearSkillCloudId: async () => ({ success: true }),
+      broadcastSkillsUpdated: async () => undefined,
+    };
+  }
+  // The real handlers, so what a failing step answers is what SyncService reads.
+  const { registerSkillsIpc } = require("../../../src/helpers/skills/skillsIpc");
+  const handlers = new Map();
+  registerSkillsIpc({
+    ipcMain: { handle: (channel, handler) => handlers.set(channel, handler) },
+    library,
+    shell: {},
+    broadcast: onBroadcast,
+  });
+  const invoke =
+    (channel) =>
+    async (...args) =>
+      handlers.get(channel)({ sender: null }, ...args);
+  return {
+    skillsList: invoke("skills-list"),
+    getPendingSkills: invoke("skills-get-pending"),
+    getPendingSkillDeletes: invoke("skills-get-pending-deletes"),
+    exportSkillForCloud: invoke("skills-export-for-cloud"),
+    getSkillForCloudMerge: invoke("skills-get-for-cloud-merge"),
+    applySkillFromCloud: invoke("skills-apply-from-cloud"),
+    markSkillSynced: invoke("skills-mark-synced"),
+    hardDeleteSkill: invoke("skills-hard-delete"),
+    queueSkillCloudDelete: invoke("skills-queue-cloud-delete"),
+    clearSkillCloudId: invoke("skills-clear-cloud-id"),
+    broadcastSkillsUpdated: invoke("skills-broadcast-updated"),
+  };
+}
+
 // Every analytics binding syncPendingAnalytics reaches for. A missing one does
 // not fail loudly here -- SyncService catches the TypeError and logs it -- so
 // the pass silently does nothing and the test that asserts it drained still
@@ -226,11 +271,15 @@ function createElectronApi(db, options = {}) {
     setNoteOwnerFromCloud: async (id, ownerUserId) => db.setNoteOwnerFromCloud(id, ownerUserId),
     countTeamNotesMissingOwner: async () => db.countTeamNotesMissingOwner(),
     countNotesMissingRevision: async (spaceKind) => db.countNotesMissingRevision(spaceKind),
+    keepDeletedNoteTranscript: async (id, transcript, guard) =>
+      guard?.accountId !== db.activeAccountId
+        ? { success: false, error: "Account changed" }
+        : db.keepTranscriptOnDeletedNote(id, transcript),
     restoreNoteAfterDeniedDelete: async (id) => db.restoreNoteAfterDeniedDelete(id),
-    hardDeleteNote: async (id, generation) =>
+    hardDeleteNote: async (id, generation, options) =>
       generation !== undefined && authState.isStale(generation)
         ? STALE_SYNC_ACK
-        : db.hardDeleteNote(id),
+        : db.hardDeleteNote(id, { expected: options?.expected }),
 
     // Folders
     getFolders: async (spaceId) => db.getFolders(spaceId),
@@ -238,6 +287,13 @@ function createElectronApi(db, options = {}) {
     getPendingFolderDeletes: async () => db.getPendingFolderDeletes(),
     getFolderByClientId: async (clientFolderId) => db.getFolderByClientId(clientFolderId),
     getFolderByCloudId: async (cloudId) => db.getFolderByCloudId(cloudId),
+    // Mirrors isStaleNoteWrite: a guard naming another account or sign-in is refused.
+    setFolderParent: async (id, parentFolderId, writeGuard) =>
+      writeGuard !== undefined &&
+      (writeGuard?.accountId !== db.activeAccountId ||
+        writeGuard?.authGeneration !== authState.generation)
+        ? { success: false, error: "Account changed" }
+        : db.setFolderParent(id, parentFolderId),
     upsertFolderFromCloud: async (cloudFolder, localSpaceId, expectedAuthGeneration, options) =>
       expectedAuthGeneration !== undefined && authState.isStale(expectedAuthGeneration)
         ? STALE_SYNC_ACK
@@ -272,10 +328,14 @@ function createElectronApi(db, options = {}) {
       db.relocateRevokedFolder(id, privateSpaceId, preserveFolder),
     forkFolderIdentity: async (id) => db.forkFolderIdentity(id),
     getFolderIdMap: async () => db.getFolderIdMap(),
-    hardDeleteFolder: async (id, generation) =>
+    applyCloudFolderParents: async (links, generation) => {
+      if (generation !== undefined && authState.isStale(generation)) return STALE_SYNC_ACK;
+      db.applyCloudFolderParents(links);
+    },
+    hardDeleteFolder: async (id, generation, options) =>
       generation !== undefined && authState.isStale(generation)
         ? STALE_SYNC_ACK
-        : db.hardDeleteFolder(id),
+        : db.hardDeleteFolder(id, options),
 
     // Spaces
     getSpaces: async () => db.getSpaces(),
@@ -340,6 +400,12 @@ function createElectronApi(db, options = {}) {
       authState.isStale(expectedAuthGeneration)
         ? STALE_SYNC_ACK
         : db.markConversationCreateAttempted(id),
+    markConversationPending: async (id, expectedAuthGeneration) =>
+      authState.isStale(expectedAuthGeneration) ? STALE_SYNC_ACK : db.markConversationPending(id),
+    getSyncedLinkedConversations: async (expectedAuthGeneration) =>
+      authState.isStale(expectedAuthGeneration)
+        ? STALE_SYNC_ACK
+        : db.getSyncedLinkedConversations(),
     clearConversationCreateAttempted: async (id) => db.clearConversationCreateAttempted(id),
     acknowledgeConversationCreate: async (id, snapshot, cloudId, accountId, authGeneration) => {
       const sender = syncSender(accountId, authGeneration);
@@ -373,6 +439,7 @@ function createElectronApi(db, options = {}) {
     getPendingTranscriptions: async () => db.getPendingTranscriptions(),
     getPendingTranscriptionDeletes: async () => db.getPendingTranscriptionDeletes(),
     getTranscriptionByClientId: async (clientId) => db.getTranscriptionByClientId(clientId),
+    getTranscriptionByCloudId: async (cloudId) => db.getTranscriptionByCloudId(cloudId),
     upsertTranscriptionFromCloud: async (cloudTranscription, expectedAuthGeneration) =>
       authState.isStale(expectedAuthGeneration)
         ? STALE_SYNC_ACK
@@ -437,6 +504,7 @@ function createElectronApi(db, options = {}) {
     pruneSharedDictionary: async (keepWorkspaceIds) => db.pruneSharedDictionary(keepWorkspaceIds),
 
     ...(options.snippets ? snippetApi(db, authState) : inertSnippetApi()),
+    ...skillApi(options.skillLibrary, (name) => syncEvents.push({ name })),
     ...inertAnalyticsApi(),
   };
 }

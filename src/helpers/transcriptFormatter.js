@@ -2,7 +2,8 @@ const { i18nMain } = require("./i18nMain");
 const { recordedNameAllowed } = require("./speakerRosterPolicy");
 const { isSpeakerLocked } = require("./speakerAssignmentPolicy");
 
-function resolveSpeaker(seg, speakerMappings) {
+function resolveSpeaker(seg, speakerMappings, recorderLabel) {
+  const recorderName = seg.recorderName || recorderLabel;
   if (!recordedNameAllowed(seg))
     return i18nMain.t("notes.speaker.unknownNumber", { n: seg.unknownNumber || 1 });
   if (isSpeakerLocked(seg) || seg.diarizationRunId || seg.speakerDecision) {
@@ -10,22 +11,24 @@ function resolveSpeaker(seg, speakerMappings) {
       const name = seg.speakerName.trim().toLowerCase();
       const isSelfName =
         name === "you" || name === i18nMain.t("transcript.speaker.you").toLowerCase();
-      return isSelfName && seg.recorderName ? seg.recorderName : seg.speakerName;
+      return isSelfName && recorderName ? recorderName : seg.speakerName;
     }
     return i18nMain.t("notes.speaker.unknownNumber", { n: seg.unknownNumber || 1 });
   }
   const mappedName =
-    seg.speaker && !seg.speakerIsPlaceholder && !(seg.speaker === "you" && seg.recorderName)
+    seg.speaker && !seg.speakerIsPlaceholder && !(seg.speaker === "you" && recorderName)
       ? speakerMappings[seg.speaker]
       : undefined;
-  if (mappedName) return mappedName;
+  if (mappedName && !(seg.speakerName && (seg.speakerNameFromUser || isSpeakerLocked(seg)))) {
+    return mappedName;
+  }
   if (seg.speakerName && !seg.speakerIsPlaceholder) {
     const name = seg.speakerName.trim().toLowerCase();
     const isSelfName =
       name === "you" || name === i18nMain.t("transcript.speaker.you").toLowerCase();
-    return isSelfName && seg.recorderName ? seg.recorderName : seg.speakerName;
+    return isSelfName && recorderName ? recorderName : seg.speakerName;
   }
-  if (seg.speaker === "you" && seg.recorderName) return seg.recorderName;
+  if (seg.speaker === "you" && recorderName) return recorderName;
   if (seg.speaker === "you") return i18nMain.t("transcript.speaker.you");
   if (
     typeof seg.speaker === "string" &&
@@ -39,9 +42,7 @@ function resolveSpeaker(seg, speakerMappings) {
       return i18nMain.t("notes.speaker.unknownNumber", { n: seg.unknownNumber || num + 1 });
   }
   if (seg.source === "mic")
-    return (
-      seg.recorderName || i18nMain.t("notes.speaker.unknownNumber", { n: seg.unknownNumber || 1 })
-    );
+    return recorderName || i18nMain.t("notes.speaker.unknownNumber", { n: seg.unknownNumber || 1 });
   if (seg.source === "system")
     return i18nMain.t("notes.speaker.unknownNumber", { n: seg.unknownNumber || 1 });
   return typeof seg.speakerName === "string" && seg.speakerName
@@ -62,6 +63,7 @@ function speakerKey(seg) {
     seg.speaker ? "" : seg.source || "",
     seg.recorderName || "",
     isSpeakerLocked(seg),
+    seg.speakerNameFromUser === true,
     recordedNameAllowed(seg),
   ].join("\u0000");
 }
@@ -85,7 +87,7 @@ function parseNoteDate(createdAt) {
 
 function resolveRecordingStartMs(segments, note) {
   const segmentTimestamps = segments
-    .map((seg) => seg.timestamp)
+    .flatMap((seg) => [seg.timestamp, seg.recordingStartTimestamp])
     .filter((ts) => typeof ts === "number" && Number.isFinite(ts));
 
   if (segmentTimestamps.length > 0) {
@@ -114,21 +116,40 @@ function normalizeSegmentTimestamps(segments, note) {
   });
 }
 
-function mergeSegments(segments) {
+function mergeSegments(segments, { preserveTimedCues = false } = {}) {
   const merged = [];
   let lastTimestamp = null;
   for (const rawSeg of require("./transcriptDocument").allocateUnknownNumbers(segments)) {
     const seg = { ...rawSeg };
     if (!seg.text?.trim()) continue;
-    const ts = seg.timestamp || 0;
-    const last = merged[merged.length - 1];
-    if (last && speakerKey(last) === speakerKey(seg) && ts - lastTimestamp < 2) {
+    const timestamp = seg.timestamp || 0;
+    const endTimestamp =
+      Number.isFinite(seg.endTimestamp) && seg.endTimestamp > timestamp
+        ? seg.endTimestamp
+        : undefined;
+    const last = merged.at(-1);
+    const hasCueBoundary =
+      preserveTimedCues && (last?.endTimestamp !== undefined || endTimestamp !== undefined);
+    if (
+      last &&
+      !hasCueBoundary &&
+      speakerKey(last) === speakerKey(seg) &&
+      timestamp - last.lastTimestamp < 2
+    ) {
       last.text = last.text + " " + seg.text.trim();
-      last.endTimestamp = ts;
+      last.lastTimestamp = timestamp;
+      if (endTimestamp !== undefined) {
+        last.endTimestamp = Math.max(last.endTimestamp ?? timestamp, endTimestamp);
+      }
     } else {
-      merged.push({ ...seg, timestamp: ts, endTimestamp: ts, text: seg.text.trim() });
+      merged.push({
+        ...seg,
+        timestamp,
+        endTimestamp,
+        lastTimestamp: timestamp,
+        text: seg.text.trim(),
+      });
     }
-    lastTimestamp = ts;
   }
   return merged;
 }
@@ -181,7 +202,7 @@ function extractMetadata(note) {
   return { title, dateStr, participants };
 }
 
-function formatTxt(note, segments, speakerMappings) {
+function formatTxt(note, segments, speakerMappings, { recorderLabel } = {}) {
   const merged = mergeSegments(normalizeSegmentTimestamps(segments, note));
   const { title, dateStr, participants } = extractMetadata(note);
 
@@ -192,7 +213,7 @@ function formatTxt(note, segments, speakerMappings) {
   const untimed = isUntimed(segments);
   for (const seg of merged) {
     if (!untimed) {
-      const label = resolveSpeaker(seg, speakerMappings);
+      const label = resolveSpeaker(seg, speakerMappings, recorderLabel);
       lines.push(`[${formatTimestamp(seg.timestamp)}]${label ? ` ${label}:` : ""}`);
     }
     lines.push(seg.text);
@@ -201,27 +222,32 @@ function formatTxt(note, segments, speakerMappings) {
   return lines.join("\n");
 }
 
-function formatSrt(segments, speakerMappings, note = {}) {
-  const merged = mergeSegments(normalizeSegmentTimestamps(segments, note));
+function formatSrt(segments, speakerMappings, note = {}, { recorderLabel } = {}) {
+  const merged = mergeSegments(normalizeSegmentTimestamps(segments, note), {
+    preserveTimedCues: true,
+  });
   // Each cue is labelled independently: uploads can later gain meeting rows.
   // Untimed text has one cue at 0; it spans the recording when its length is known.
+  const last = merged.at(-1);
   const lastEnd =
-    isUntimed(segments) && note.audio_duration_seconds > 0 ? note.audio_duration_seconds : null;
+    last && !last.source && note.audio_duration_seconds > last.lastTimestamp
+      ? note.audio_duration_seconds
+      : undefined;
   const entries = [];
   for (let i = 0; i < merged.length; i++) {
     const seg = merged[i];
-    const nextTs =
-      i + 1 < merged.length ? merged[i + 1].timestamp : (lastEnd ?? seg.endTimestamp + 3);
+    const nextStart = merged[i + 1]?.timestamp;
+    const cueEnd = seg.endTimestamp ?? nextStart ?? lastEnd ?? seg.lastTimestamp + 3;
     entries.push(`${i + 1}`);
-    entries.push(`${formatSrtTimestamp(seg.timestamp)} --> ${formatSrtTimestamp(nextTs)}`);
-    const label = resolveSpeaker(seg, speakerMappings);
+    entries.push(`${formatSrtTimestamp(seg.timestamp)} --> ${formatSrtTimestamp(cueEnd)}`);
+    const label = resolveSpeaker(seg, speakerMappings, recorderLabel);
     entries.push(label ? `${label}: ${seg.text}` : seg.text);
     entries.push("");
   }
   return entries.join("\n");
 }
 
-function formatJson(note, segments, speakerMappings) {
+function formatJson(note, segments, speakerMappings, { recorderLabel } = {}) {
   const merged = mergeSegments(normalizeSegmentTimestamps(segments, note));
   const { title, dateStr } = extractMetadata(note);
 
@@ -229,11 +255,19 @@ function formatJson(note, segments, speakerMappings) {
   const speakersSet = new Set();
   if (!untimed) {
     for (const seg of merged) {
-      const label = resolveSpeaker(seg, speakerMappings);
+      const label = resolveSpeaker(seg, speakerMappings, recorderLabel);
       if (label) speakersSet.add(label);
     }
   }
-  const lastSeg = merged[merged.length - 1];
+  const knownDuration = note.audio_duration_seconds > 0 ? note.audio_duration_seconds : 0;
+  // The source duration describes the entire upload. Appended live audio can extend it.
+  const durationSeconds =
+    knownDuration > 0 && !merged.some((seg) => seg.source)
+      ? knownDuration
+      : merged.reduce(
+          (latest, seg) => Math.max(latest, seg.lastTimestamp, seg.endTimestamp ?? 0),
+          knownDuration
+        );
 
   return JSON.stringify(
     {
@@ -246,12 +280,7 @@ function formatJson(note, segments, speakerMappings) {
       metadata: {
         title,
         date: dateStr,
-        duration_seconds:
-          untimed && note.audio_duration_seconds > 0
-            ? Math.round(note.audio_duration_seconds)
-            : lastSeg
-              ? Math.round(lastSeg.endTimestamp)
-              : 0,
+        duration_seconds: Math.round(durationSeconds),
         speaker_count: speakersSet.size,
         segment_count: merged.length,
       },
@@ -263,7 +292,7 @@ function formatJson(note, segments, speakerMappings) {
       ).rows,
       segments: merged.map((seg) => ({
         id: seg.id,
-        speaker: untimed ? null : resolveSpeaker(seg, speakerMappings) || null,
+        speaker: untimed ? null : resolveSpeaker(seg, speakerMappings, recorderLabel) || null,
         timestamp: seg.timestamp,
         text: seg.text,
       })),
@@ -273,7 +302,7 @@ function formatJson(note, segments, speakerMappings) {
   );
 }
 
-function formatMd(note, segments, speakerMappings) {
+function formatMd(note, segments, speakerMappings, { recorderLabel } = {}) {
   const merged = mergeSegments(normalizeSegmentTimestamps(segments, note));
   const { title, dateStr, participants } = extractMetadata(note);
 
@@ -284,7 +313,7 @@ function formatMd(note, segments, speakerMappings) {
   const untimed = isUntimed(segments);
   for (const seg of merged) {
     if (!untimed) {
-      const label = resolveSpeaker(seg, speakerMappings);
+      const label = resolveSpeaker(seg, speakerMappings, recorderLabel);
       lines.push(`${label ? `**${label}** ` : ""}\`${formatTimestamp(seg.timestamp)}\``);
     }
     lines.push(`${seg.text}`, "");

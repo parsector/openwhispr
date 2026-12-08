@@ -1,4 +1,3 @@
-
 import React from 'react';
 import { fireEvent, render, waitFor } from '@testing-library/react-native';
 import { Alert } from 'react-native';
@@ -31,7 +30,6 @@ const mockAuthState: {
   deleteAccount: jest.fn(),
 };
 const mockPrepareAffiliate = jest.fn().mockResolvedValue(true);
-
 
 const mockRegisterSuperwallGate = jest.fn();
 const mockRouterReplace = jest.fn();
@@ -163,6 +161,9 @@ jest.mock('@/components/ui/SettingsScreen', () => ({
   },
 }));
 jest.mock('@/components/ui/PlanBadge', () => ({ PlanBadge: () => null }));
+jest.mock('@/components/notes/PrivateWorkspaceSwitcher', () => ({
+  PrivateWorkspaceSwitcher: () => null,
+}));
 jest.mock('@/components/ui/UsageMeter', () => ({ UsageMeter: () => null }));
 jest.mock('@/components/ui/SystemIcon', () => ({ SystemIcon: () => null }));
 jest.mock('@/components/ui/GlassBackButton', () => ({ GlassBackButton: () => null }));

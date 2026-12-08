@@ -1,13 +1,21 @@
 const createTempDir = require("../lib/tempDir");
+
 const test = require("node:test");
+
 const assert = require("node:assert/strict");
+
 const Module = require("node:module");
+
 const fs = require("node:fs");
+
 const os = require("node:os");
+
 const path = require("node:path");
 
 const handlersModulePath = require.resolve("../../src/helpers/ipcHandlers");
+
 const diarizationModulePath = require.resolve("../../src/helpers/diarization");
+
 const originalLoad = Module._load;
 
 const electronStub = {
@@ -40,9 +48,13 @@ const electronStub = {
 
 // Voices per cluster id; dot product stands in for cosine on unit vectors.
 let voices = new Map();
+
 let voicesUnreadable = false;
+
 let embeddingModelAvailable = false;
+
 let profiles = [];
+
 const speakerEmbeddingsStub = {
   isAvailable: () => embeddingModelAvailable,
   extractClusterCentroids: async () => {
@@ -61,8 +73,11 @@ Module._load = function loadWithMocks(request, parent, isMain) {
 };
 
 const START_MS = 1_760_000_000_000;
+
 let IPCHandlers;
+
 let DiarizationManager;
+
 let tmpDir;
 
 test.before(() => {
@@ -91,7 +106,13 @@ function turns(speakers, count, seconds) {
 // line per diarized turn of 2 s or more, and returns the labelled lines.
 function diarizeMeeting(
   diarizerOutput,
-  { sessionConfig = null, source = "system", liveSpeakerState = null, liveLabel = {} } = {}
+  {
+    sessionConfig = null,
+    source = "system",
+    liveSpeakerState = null,
+    liveLabel = {},
+    note = null,
+  } = {}
 ) {
   const diarizationManager = Object.assign(new DiarizationManager(), {
     isAvailable: () => true,
@@ -105,7 +126,13 @@ function diarizeMeeting(
   const handlers = Object.assign(Object.create(IPCHandlers.prototype), {
     diarizationManager,
     speakerDiarizationEnabled: true,
-    databaseManager: { getNote: () => null, getSpeakerProfiles: () => profiles },
+    databaseManager: {
+      getNote: () => note,
+      getGoogleAccounts: () => [],
+      getSpeakerProfiles: () => profiles,
+      getSpeakerMappings: () => [],
+    },
+    _diarizationSpeakerReservations: new Map(),
   });
   const transcript = diarizerOutput
     .filter((turn) => turn.end - turn.start >= 2)
@@ -126,12 +153,13 @@ function diarizeMeeting(
       { isDestroyed: () => false, webContents: { send: (_channel, payload) => resolve(payload) } },
       liveSpeakerState,
       sessionConfig,
-      null,
+      note ? 42 : null,
       source
     );
   }).then((payload) => ({
     lines: payload.segments,
     splitLiveSpeakers: payload.splitLiveSpeakers,
+    reconciledLiveSpeakerIds: payload.reconciledLiveSpeakerIds,
   }));
 }
 
@@ -431,6 +459,7 @@ test("a raw profile cache cannot automatically enroll or name an unknown live sp
 
 const startingAt = (seconds, turnList) =>
   turnList.map((turn) => ({ ...turn, start: turn.start + seconds, end: turn.end + seconds }));
+
 const speakerAt = (lines, seconds) => lines.find((line) => line.timestamp === seconds).speaker;
 
 // A count is a ceiling, but it also says how many people to expect: the rules
@@ -524,11 +553,133 @@ test("a split cannot move a human label through an automatic naming path", async
     liveLabel,
   });
   assert.equal(split.splitLiveSpeakers, undefined);
-  assert.ok(split.lines.every(line => line.speakerName === null));
+  assert.ok(split.lines.every((line) => line.speakerName === null));
 
   const oneVoice = await diarizeMeeting(turns(["speaker_01"], 30, 8), {
     liveSpeakerState,
     liveLabel,
   });
   assert.equal(oneVoice.splitLiveSpeakers, undefined);
+});
+
+// Automatic mode names several remote speakers live; after the call each name
+// must land on the cluster with that speaker's voice, whatever order the
+// diarizer numbered them in.
+test("names set on two live speakers carry to their matching after-call voices", async () => {
+  embeddingModelAvailable = true;
+  const voiceOf = { A: [1, 0, 0], B: [0, 1, 0], C: [0, 0, 1] };
+  const clusterVoices = { speaker_00: "B", speaker_01: "A", speaker_02: "C" };
+  voices = new Map(
+    Object.entries(clusterVoices).map(([cluster, voice]) => [cluster, voiceOf[voice]])
+  );
+  const output = turns(Object.keys(clusterVoices), 30, 8);
+  const note = { id: 42, participants: "[]", speaker_roster_revision: 0 };
+  profiles = ["Ana", "Bea"].map((display_name, i) => ({
+    id: i + 1,
+    display_name,
+    voice_usable: 1,
+    embedding: Buffer.from(new Float32Array(voiceOf[i === 0 ? "A" : "B"]).buffer),
+  }));
+  const policy = require("../../src/helpers/speakerRosterPolicy");
+  const scope = policy.resolveSpeakerRoster(note, null, profiles);
+  const live = (i, voice) => ({
+    displayName: profiles[i].display_name,
+    embedding: voice,
+    profileId: profiles[i].id,
+    noteId: note.id,
+    speakerDecision: require("../../src/helpers/noteSpeakerScope").decision(scope, {
+      profile: profiles[i],
+      profiles,
+      path: "live_profile",
+      runId: "session",
+      scores: { best: 1, runnerUp: 0 },
+    }),
+  });
+  const result = await diarizeMeeting(output, {
+    note,
+    liveSpeakerState: {
+      speaker_0: live(0, voiceOf.A),
+      speaker_1: live(1, voiceOf.B),
+    },
+  });
+
+  // Every line of a voice must carry the same name, so a voice with mixed names
+  // reads as a list and fails the comparison.
+  const namesByVoice = ({ lines }) => {
+    const names = {};
+    for (const turn of output) {
+      const line = lines.find((candidate) => candidate.timestamp === turn.start);
+      const voice = clusterVoices[turn.speaker];
+      names[voice] = [...new Set([...(names[voice] ?? []), line.speakerName ?? null])];
+    }
+    return Object.fromEntries(
+      Object.entries(names).map(([voice, voiceNames]) => [
+        voice,
+        voiceNames.length === 1 ? voiceNames[0] : voiceNames,
+      ])
+    );
+  };
+  assert.deepEqual(namesByVoice(result), { A: "Ana", B: "Bea", C: null });
+});
+
+// Names the user gave without a lock (local-model lines, lines only carried onto
+// a speaker) must survive as a locked name would when their voice matches nothing.
+
+// Automatic mode confirmed four remote voices, then one attendee was added to
+// the note: its count of two must not fold the four into one (#2641).
+const oneAttendee = { participants: JSON.stringify([{ email: "guest@example.com" }]) };
+
+const liveSpeakers = (count) =>
+  Object.fromEntries(Array.from({ length: count }, (_, i) => [`speaker_${i}`, {}]));
+
+const fourVoices = () => {
+  voices = new Map([
+    ["speaker_00", [1, 0, 0, 0]],
+    ["speaker_01", [0, 1, 0, 0]],
+    ["speaker_02", [0, 0, 1, 0]],
+    ["speaker_03", [0, 0, 0, 1]],
+  ]);
+  return [
+    ...turns(["speaker_00"], 20, 12),
+    ...startingAt(13, turns(["speaker_01"], 20, 6)),
+    ...startingAt(400, turns(["speaker_02"], 10, 8)),
+    ...startingAt(600, turns(["speaker_03"], 6, 2.5)),
+  ];
+};
+
+test("attendees added mid-call don't fold the voices live identification confirmed", async () => {
+  const kept = await diarizeMeeting(fourVoices(), {
+    note: oneAttendee,
+    liveSpeakerState: liveSpeakers(4),
+  });
+  assert.equal(speakersOf(kept.lines).length, 4, "the quiet fourth voice included");
+});
+
+test("fork attendee advice never forces four offline voices into one without live state", async () => {
+  const result = await diarizeMeeting(fourVoices(), { note: oneAttendee });
+  assert.equal(speakersOf(result.lines).length, 4);
+  assert.equal(new Set([0, 13, 400, 600].map((at) => speakerAt(result.lines, at))).size, 4);
+});
+
+test("a voice live identification split in two is still one speaker after the call", async () => {
+  const similarity =
+    require("../../src/helpers/diarizationPolicy").CONSOLIDATION_MIN_SIMILARITY + 0.01;
+  voices = new Map([
+    ["speaker_00", [1, 0, 0]],
+    ["speaker_01", [similarity, Math.sqrt(1 - similarity ** 2), 0]],
+    ["speaker_02", [0, 0, 1]],
+  ]);
+  const output = [
+    ...turns(["speaker_00"], 20, 12),
+    ...startingAt(13, turns(["speaker_01"], 20, 6)),
+    ...startingAt(400, turns(["speaker_02"], 10, 8)),
+  ];
+
+  const { lines } = await diarizeMeeting(output, {
+    note: oneAttendee,
+    liveSpeakerState: liveSpeakers(4),
+  });
+
+  assert.equal(speakersOf(lines).length, 2);
+  assert.equal(speakerAt(lines, 13), speakerAt(lines, 0));
 });

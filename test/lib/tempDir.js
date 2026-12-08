@@ -10,4 +10,12 @@ function createTempDir(prefix, parent = os.tmpdir()) {
   return fs.mkdtempSync(resolvedPrefix);
 }
 
+// Production-temp tests observe the native boundary here so every test-created
+// directory still goes through this helper. The factory receives the original
+// function for fault injection and permission checks without recursive mocks.
+createTempDir.mockNative = (t, factory) => {
+  const native = fs.mkdtempSync;
+  return t.mock.method(fs, "mkdtempSync", factory(native));
+};
+
 module.exports = createTempDir;

@@ -1,7 +1,6 @@
+import { Platform } from 'react-native';
 import { getStepProgress, useOnboardingStore } from '../useOnboardingStore';
 import { OnboardingService } from '@/utils/onboarding';
-
-
 
 let mockConfig = { defaultMode: 'cloud' };
 jest.mock('@/store/useConfigStore', () => ({
@@ -355,4 +354,25 @@ it('does not treat a first setup as a replay', async () => {
   });
   await useOnboardingStore.getState().hydrate();
   expect(useOnboardingStore.getState().replaying).toBe(false);
+});
+
+it('skips keyboard-only options on Android', async () => {
+  jest.replaceProperty(Platform, 'OS', 'android');
+  try {
+    service.getProgress.mockResolvedValue({
+      step: 'tone',
+      keyboardInstalled: false,
+      permissionsGranted: { microphone: true, notifications: false },
+    });
+    await useOnboardingStore.getState().hydrate();
+    expect(useOnboardingStore.getState().currentStep).toBe('privacy-mode');
+    await useOnboardingStore.getState().goBack('privacy-mode');
+    expect(useOnboardingStore.getState().currentStep).toBe('welcome');
+    await useOnboardingStore.getState().goNext('welcome');
+    await useOnboardingStore.getState().goNext('microphone');
+    expect(useOnboardingStore.getState().currentStep).toBe('privacy-mode');
+    expect(getStepProgress('privacy-mode')).toEqual({ current: 2, total: 4 });
+  } finally {
+    jest.restoreAllMocks();
+  }
 });

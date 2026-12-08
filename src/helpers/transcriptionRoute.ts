@@ -1,3 +1,38 @@
+export const ASSEMBLYAI_DICTATION_LANGUAGES = new Set([
+  "af",
+  "ar",
+  "ca",
+  "da",
+  "de",
+  "en",
+  "es",
+  "et",
+  "fa",
+  "fi",
+  "fr",
+  "gl",
+  "he",
+  "hi",
+  "it",
+  "ja",
+  "ko",
+  "mr",
+  "nl",
+  "nn",
+  "no",
+  "pt",
+  "ro",
+  "ru",
+  "sv",
+  "tr",
+  "ur",
+  "vi",
+  "xh",
+  "yue",
+  "zh",
+  "zu",
+]);
+
 // Single source of truth for batch speech-to-text routing across dictation,
 // retry, and upload. Callers resolve their scope's settings into the flat base
 // names and handle the OpenWhispr-cloud pipeline upstream; streaming provider
@@ -8,6 +43,11 @@
 // Routes never carry secrets — `auth.keyRef` names the key slot the executor
 // resolves itself.
 import { API_ENDPOINTS, buildApiUrl, normalizeBaseUrl } from "../config/constants.ts";
+import {
+  getBaseLanguageCode,
+  getHostedTranscriptionLanguageHint,
+  getProviderLanguageHint,
+} from "../utils/languageSupport.ts";
 import {
   isSecureHttpEndpoint,
   isAzureOpenAIEndpoint,
@@ -20,6 +60,9 @@ import {
   resolveSelfHostedTranscriptionModel,
 } from "./selfHostedTranscription.js";
 import {
+  acceptsUnlistedTranscriptionModel,
+  ASSEMBLYAI_DICTATION_MODEL,
+  isAssemblyAiRewriteAllowedByPolicy,
   isModeAllowedByPolicy,
   isTranscriptionSelectionAllowed,
   type PolicyDecisionSnapshot,
@@ -30,6 +73,10 @@ import {
   type TranscriptionProviderBaseUrl,
 } from "../services/transcriptionBaseUrl.ts";
 import type { ManagedEnterpriseRequestContext } from "../types/enterpriseIdentity.ts";
+import { getRegistryData } from "../models/registryData.js";
+import { isNoteRecordingOnlyTranscriptionModel } from "../models/appTranscriptionProviders.js";
+import { retiredReplacement } from "../models/modelLifecycle.js";
+import { ZOOM_SCRIBE_BODY_LIMIT_BYTES, ZOOM_SCRIBE_DEFAULT_MODEL } from "./zoomScribeProtocol.js";
 
 const BYOK_FILE_SIZE_LIMIT = 25 * 1024 * 1024;
 
@@ -37,8 +84,16 @@ const BYOK_FILE_SIZE_LIMIT = 25 * 1024 * 1024;
 // request cap; base64 inflates 4/3, so cap the raw audio lower.
 const GEMINI_FILE_SIZE_LIMIT = 14 * 1024 * 1024;
 
+// Zoom Scribe has no raw-file ceiling of its own: an over-cap recording is
+// re-encoded to m4a in the main process, and only refused if the result is still
+// over the encoded body cap (ZOOM_SCRIBE_BODY_LIMIT_BYTES). This limit only bounds
+// what the renderer and IPC accept as input.
+const ZOOM_SCRIBE_INPUT_LIMIT_BYTES = 500 * 1024 * 1024;
+
 export function byokFileSizeLimit(provider: string): number {
-  return provider === "gemini" ? GEMINI_FILE_SIZE_LIMIT : BYOK_FILE_SIZE_LIMIT;
+  if (provider === "gemini") return GEMINI_FILE_SIZE_LIMIT;
+  if (provider === "zoom") return ZOOM_SCRIBE_INPUT_LIMIT_BYTES;
+  return BYOK_FILE_SIZE_LIMIT;
 }
 
 // BYOK providers that speak OpenAI's own /audio/transcriptions shape and
@@ -98,10 +153,21 @@ export function batchTranscriptionHttpError(
 // has to fail closed: the fall-through at the end of resolveTranscriptionRoute
 // would otherwise POST the user's audio to api.openai.com with their OpenAI key.
 // Hand-maintained rather than derived from the registry: Corti's only model is
-// realtime too, yet it batches through the proxy. Every other "realtime-only"
-// decision (dictationStreamingRouting, audioManager.shouldUseStreaming, the
-// upload picker and selector) derives from this set.
+// realtime too, yet it batches through the proxy. Audio Upload's list and selector
+// read this set; dictation and voice takes ask isStreamingOnlySelection, which
+// knows the one exception.
+// Zoom streams (Live) and batches (Fast), so it is not realtime-only.
 export const STREAMING_ONLY_PROVIDERS = new Set(["deepgram", "assemblyai"]);
+
+// AssemblyAI's Dictation API is the one batch model on a realtime-only provider:
+// it transcribes and cleans up a finished recording in one request, through
+// main. The upload picker still leaves AssemblyAI out.
+export { ASSEMBLYAI_DICTATION_MODEL };
+
+export function isStreamingOnlySelection(provider: string, model?: string | null): boolean {
+  if (provider === "assemblyai" && model === ASSEMBLYAI_DICTATION_MODEL) return false;
+  return STREAMING_ONLY_PROVIDERS.has(provider);
+}
 
 export interface TranscriptionRouteSettings {
   transcriptionMode?: string;
@@ -159,10 +225,20 @@ export type TranscriptionRoute =
   | { transport: "local" }
   | {
       transport: "proxied";
-      provider: "tinfoil" | "mistral" | "xai" | "corti" | "gemini";
+      provider:
+        | "tinfoil"
+        | "mistral"
+        | "sarvam"
+        | "xai"
+        | "corti"
+        | "gemini"
+        | "assemblyai"
+        | "elevenlabs"
+        | "cohere"
+        | "zoom";
       model: string | null;
       language?: string;
-      sizeCapBytes: number;
+      sizeCapBytes: number | null;
       cortiEnvironment?: string;
       cortiTenant?: string;
     }
@@ -185,6 +261,24 @@ export type TranscriptionRoute =
       sizeCapBytes: number;
       language?: string;
     };
+
+// Cohere Transcribe 2 supports 14 languages plus "auto" detection.
+export const COHERE_STT_LANGUAGES = new Set([
+  "ar",
+  "de",
+  "el",
+  "en",
+  "es",
+  "fr",
+  "it",
+  "ja",
+  "ko",
+  "nl",
+  "pl",
+  "pt",
+  "vi",
+  "zh",
+]);
 
 // xAI STT supports 25 languages; language must be in this set to enable ITN via format=true
 export const XAI_STT_LANGUAGES = new Set([
@@ -222,12 +316,16 @@ export function resolveByokModel(provider: string, configuredModel?: string): st
   if (trimmed) return trimmed;
   if (provider === "groq") return "whisper-large-v3-turbo";
   if (provider === "xai") return "grok-stt";
+  if (provider === "sarvam") return "saaras:v4";
   if (provider === "mistral") return "voxtral-mini-latest";
   if (provider === "corti") return "corti-transcribe";
   if (provider === "gemini") return "gemini-3.5-transcribe";
+  if (provider === "elevenlabs") return "scribe_v3";
+  if (provider === "cohere") return "transcribe-2.0";
   if (provider === "deepgram") return "nova-3";
   if (provider === "assemblyai") return "universal-3-6-pro";
   if (provider === "openrouter") return "mistralai/voxtral-mini-transcribe-3-0";
+  if (provider === "zoom") return ZOOM_SCRIBE_DEFAULT_MODEL;
   return "gpt-transcribe";
 }
 
@@ -271,11 +369,10 @@ export function resolveTranscriptionRoute({
 }: TranscriptionRouteInput): TranscriptionRoute {
   const s = settings || {};
   const managed = policy?.status === "managed";
-  const language =
-    request?.effectiveLanguage ??
-    (!s.preferredLanguage || s.preferredLanguage === "auto"
+  const requestedLanguage =
+    request?.effectiveLanguage === "auto"
       ? undefined
-      : s.preferredLanguage.split("-")[0]);
+      : (request?.effectiveLanguage ?? getBaseLanguageCode(s.preferredLanguage));
 
   // Managed enterprise STT outranks every personal setting; the resolution is
   // already policy-checked where it was computed (enterpriseIdentityStore /
@@ -290,7 +387,7 @@ export function resolveTranscriptionRoute({
       deployment: managedResolution.deployment,
       context: managedResolution.context,
       sizeCapBytes: BYOK_FILE_SIZE_LIMIT,
-      language,
+      language: getProviderLanguageHint(managedResolution.provider, requestedLanguage),
     };
   }
 
@@ -347,7 +444,7 @@ export function resolveTranscriptionRoute({
           ? { scheme: "bearer", keyRef: "custom" }
           : { scheme: "none", keyRef: null },
         sizeCapBytes: null,
-        language,
+        language: getProviderLanguageHint("self-hosted", requestedLanguage),
       };
     }
     if (s.cloudTranscriptionProvider !== "custom") {
@@ -362,6 +459,7 @@ export function resolveTranscriptionRoute({
 
   const provider = s.cloudTranscriptionProvider || "openai";
   const model = resolveByokModel(provider, request?.model ?? s.cloudTranscriptionModel);
+  const language = getProviderLanguageHint(provider, requestedLanguage);
 
   if (provider === "tinfoil" || provider === "mistral" || provider === "xai") {
     return {
@@ -374,13 +472,35 @@ export function resolveTranscriptionRoute({
       sizeCapBytes: BYOK_FILE_SIZE_LIMIT,
     };
   }
-  if (provider === "gemini") {
+  // Sarvam audio is converted locally and sent in 30-second pieces, so no file cap applies.
+  if (provider === "sarvam")
+    return { transport: "proxied", provider, model, language, sizeCapBytes: null };
+  if (provider === "gemini" || provider === "elevenlabs" || provider === "cohere") {
+    return {
+      transport: "proxied",
+      provider,
+      // Adapt the known streaming-only protocol for this batch request. The
+      // explicit saved selection remains unchanged.
+      model:
+        provider === "gemini" && model === "gemini-3.5-transcribe-live"
+          ? "gemini-3.5-transcribe"
+          : model,
+      language:
+        provider === "cohere" && language && !COHERE_STT_LANGUAGES.has(language)
+          ? undefined
+          : language,
+      sizeCapBytes: byokFileSizeLimit(provider),
+    };
+  }
+  if (provider === "zoom") {
+    // Live and Fast share one key. The encoded-body cap and the m4a fallback are
+    // applied in the main process, where the request is built.
     return {
       transport: "proxied",
       provider,
       model,
       language,
-      sizeCapBytes: GEMINI_FILE_SIZE_LIMIT,
+      sizeCapBytes: ZOOM_SCRIBE_BODY_LIMIT_BYTES,
     };
   }
   if (provider === "corti") {
@@ -435,6 +555,22 @@ export function resolveTranscriptionRoute({
         PROVIDER_KEY_MISSING_MESSAGE_KEY
       );
     }
+    if (!isStreamingOnlySelection(provider, model)) {
+      if (managed && !isAssemblyAiRewriteAllowedByPolicy(policy)) {
+        return error(
+          "Transcription is restricted by your organization.",
+          "POLICY_RESTRICTED",
+          "common.policyTranscriptionRestricted"
+        );
+      }
+      return {
+        transport: "proxied",
+        provider: "assemblyai",
+        model,
+        language: language && ASSEMBLYAI_DICTATION_LANGUAGES.has(language) ? language : undefined,
+        sizeCapBytes: BYOK_FILE_SIZE_LIMIT,
+      };
+    }
     return error(
       "This provider only supports live transcription. Choose another provider for file uploads and retries.",
       "STREAMING_ONLY_PROVIDER",
@@ -454,6 +590,6 @@ export function resolveTranscriptionRoute({
     model,
     auth: { scheme: "bearer", keyRef: resolvedProvider },
     sizeCapBytes: BYOK_FILE_SIZE_LIMIT,
-    language,
+    language: getHostedTranscriptionLanguageHint(model, language),
   };
 }

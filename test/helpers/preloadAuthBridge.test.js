@@ -1,8 +1,13 @@
 const assert = require("node:assert/strict");
+
 const fs = require("node:fs");
+
 const path = require("node:path");
+
 const test = require("node:test");
+
 const vm = require("node:vm");
+
 const { EventEmitter } = require("node:events");
 
 function loadPreloadApi() {
@@ -132,14 +137,6 @@ test("sync writes forward the sign-in that read them and the account a chat was 
   ]);
 });
 
-test("meeting stop forwards the optional expected recording session ID", async () => {
-  const { api, invocations } = loadPreloadApi();
-
-  await api.meetingTranscriptionStop("meeting-2");
-
-  assert.deepEqual(invocations, [["meeting-transcription-stop", "meeting-2"]]);
-});
-
 test("meeting system-audio availability forwards the scoped session", async () => {
   const { api, invocations } = loadPreloadApi();
 
@@ -148,21 +145,6 @@ test("meeting system-audio availability forwards the scoped session", async () =
   assert.deepEqual(invocations, [
     ["meeting-transcription-set-system-audio-available", "meeting-2", true],
   ]);
-});
-
-test("meeting auto-end listener strips the event and can unsubscribe", () => {
-  const { api, listeners } = loadPreloadApi();
-  const payload = { sessionId: "meeting-2" };
-  let received;
-  const unsubscribe = api.onMeetingAutoEndRequested((request) => {
-    received = request;
-  });
-
-  listeners.get("meeting-auto-end-requested")?.({ sender: "ipc" }, payload);
-
-  assert.equal(received, payload);
-  unsubscribe();
-  assert.equal(listeners.has("meeting-auto-end-requested"), false);
 });
 
 test("note and folder sync receipts forward their originating sign-in", async () => {
@@ -174,8 +156,9 @@ test("note and folder sync receipts forward their originating sign-in", async ()
   });
   await api.markNoteSyncedIfUnchanged(1, snapshot, "cloud-note", null, "owner", 2, null, 9);
   await api.markFolderSyncedIfUnchanged(2, snapshot, "cloud-folder", 9);
-  await api.hardDeleteNote(1, 9);
-  await api.hardDeleteFolder(2, 9);
+  const expected = { client_note_id: "client-note", sync_status: "synced" };
+  await api.hardDeleteNote(1, 9, { expected });
+  await api.hardDeleteFolder(2, 9, { preserveDirtyNotes: true });
   const candidates = { notes: ["client-note"], folders: [] };
   await api.getPrivatePlacementBackupCandidates(9);
   await api.getPrivatePlacementBackupRows(9, candidates);
@@ -193,8 +176,8 @@ test("note and folder sync receipts forward their originating sign-in", async ()
     ],
     ["db-mark-note-synced-if-unchanged", 1, snapshot, "cloud-note", null, "owner", 2, null, 9],
     ["db-mark-folder-synced-if-unchanged", 2, snapshot, "cloud-folder", 9],
-    ["db-hard-delete-note", 1, 9],
-    ["db-hard-delete-folder", 2, 9],
+    ["db-hard-delete-note", 1, 9, { expected }],
+    ["db-hard-delete-folder", 2, 9, { preserveDirtyNotes: true }],
     ["db-get-private-placement-backup-candidates", 9],
     ["db-get-private-placement-backup-rows", 9, candidates],
     ["db-queue-unlinked-private-folders", 9],
@@ -268,7 +251,12 @@ test("enterprise reasoning cancellation is forwarded to the main process", () =>
 
   api.cancelEnterpriseReasoning();
 
-  assert.deepEqual(sends, [["enterprise-reasoning-cancel"]]);
+  api.cancelEnterpriseReasoning("note-b");
+
+  assert.deepEqual(sends, [
+    ["enterprise-reasoning-cancel"],
+    ["enterprise-reasoning-cancel", "note-b"],
+  ]);
 });
 
 test("cloud transcription cancellation is forwarded to the main process", () => {
@@ -360,4 +348,47 @@ test("private-space workspace calls reach their channels", async () => {
     ["copy-note-to-space", 7, 3, undefined],
     ["relocate-private-space", "w2", null, "account-a"],
   ]);
+});
+
+test("meeting stop forwards the optional expected recording session ID and stop reason", async () => {
+  const { api, invocations } = loadPreloadApi();
+
+  await api.meetingTranscriptionStop("meeting-2", "auto-end");
+
+  assert.deepEqual(invocations, [["meeting-transcription-stop", "meeting-2", "auto-end"]]);
+});
+
+test("a meeting start the renderer refuses is forwarded for the audit log", async () => {
+  const { api, invocations } = loadPreloadApi();
+  const details = { noteId: 4, startSource: "record-button", reason: "POLICY_UNRESOLVABLE" };
+
+  await api.meetingRecordingRefused(details);
+
+  assert.deepEqual(invocations, [["meeting-recording-refused", details]]);
+});
+
+for (const [method, channel, payload] of [
+  ["onMeetingAutoEndRequested", "meeting-auto-end-requested", { sessionId: "meeting-2" }],
+  ["onMeetingStopRequested", "meeting-stop-requested", { sessionId: "meeting-2" }],
+  ["onMeetingRecordingSwitched", "meeting-recording-switched", "Standup"],
+]) {
+  test(`${channel} listener strips the event and can unsubscribe`, () => {
+    const { api, listeners } = loadPreloadApi();
+    let received;
+    const unsubscribe = api[method]((request) => {
+      received = request;
+    });
+
+    listeners.get(channel)?.({ sender: "ipc" }, payload);
+
+    assert.equal(received, payload);
+    unsubscribe();
+    assert.equal(listeners.has(channel), false);
+  });
+}
+
+test("fork preload has no personal billing-portal capability or invocation", () => {
+  const { api, invocations } = loadPreloadApi();
+  assert.equal(typeof api.cloudBillingPortal, "undefined");
+  assert.deepEqual(invocations, []);
 });

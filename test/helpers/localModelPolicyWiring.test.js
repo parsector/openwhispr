@@ -1,38 +1,57 @@
+const SIX_MINUTES = 6 * 60 * 1000;
 const createTempDir = require("../lib/tempDir");
+
 const test = require("node:test");
+
 const assert = require("node:assert/strict");
+
 const fs = require("node:fs");
+
 const os = require("node:os");
+
 const path = require("node:path");
+
 const Module = require("node:module");
+
 const { managedPolicy } = require("./harness/policyFixtures");
+
 const { deferred } = require("./harness/deferred");
+
 const { withDevicePolicy } = require("./harness/devicePolicy");
+
 const { productOperationAllowed } = require("../../src/helpers/productPolicy");
 
 const handlersModulePath = require.resolve("../../src/helpers/ipcHandlers");
+
 const originalLoad = Module._load;
+
 const userDataDirectory = createTempDir(path.join(os.tmpdir(), "local-model-wiring-"));
+
 process.env.OPENWHISPR_API_URL = "https://api.openwhispr.test";
 
 // The policy manager keeps its own clock; this moves it past its freshness
 // window and attempt throttle without waiting for them.
 const realNow = Date.now;
+
 let clockOffset = 0;
+
 Date.now = () => realNow() + clockOffset;
+
 const advanceClock = (milliseconds) => {
   clockOffset += milliseconds;
 };
-const SIX_MINUTES = 6 * 60 * 1000;
 
 // The real constructor wiring (_initLocalModelPolicy), token and scope handlers,
 // main policy lookup, policy manager, cache and binding file. Only the network,
 // the token store and the native servers are stand-ins.
 const handlers = new Map();
+
 let tokenState = { token: null, generation: 0 };
+
 let policyFetch = async () => {
   throw new Error("offline");
 };
+
 const fetchedHeaders = [];
 
 const electronStub = {
@@ -45,12 +64,18 @@ const electronStub = {
     requestSingleInstanceLock: () => true,
   },
   ipcMain: {
-    handle: (channel, fn) => handlers.set(channel, fn),
+    handle: (channel, fn) =>
+      handlers.set(
+        channel,
+        sessionOwners.trusting(channel, fn, () => tokenState.token)
+      ),
     on: () => {},
     removeHandler: () => {},
   },
   net: {
     fetch: (url, init) => {
+      const session = sessionOwners.answer(url, init);
+      if (session) return Promise.resolve(session);
       if (String(url).endsWith("/api/workspace-policy")) {
         fetchedHeaders.push(init.headers);
         return policyFetch(init);
@@ -111,7 +136,9 @@ const settle = async () => {
 function json(body, status = 200) {
   return new Response(JSON.stringify(body), { status });
 }
+
 const unmanaged = () => json({ data: { managed: false, policy: null, policyUpdatedAt: null } });
+
 const managed = (allowedLocalModels, updatedAt = "2026-11-02T00:00:00.000Z") =>
   json({
     data: {
@@ -336,7 +363,11 @@ test("switching accounts cancels old-account work before the new verdict, which 
   // Account A's answer, arriving late, can't authorize account B.
   delayedOldAnswer.resolve(unmanaged());
   await settle();
-  assert.equal(app.gate.failure("transcription", "base"), null, "an unknown account is allowed until management is proven");
+  assert.equal(
+    app.gate.failure("transcription", "base"),
+    null,
+    "an unknown account is allowed until management is proven"
+  );
 
   newAnswer.resolve(managed([]));
   await settle();
@@ -414,7 +445,7 @@ test("a blackholed network answers from the held verdict; the refresh's denial s
     return answer.promise;
   };
 
-  advanceClock(SIX_MINUTES);
+  advanceClock(SIXTEEN_MINUTES);
   const startedAt = performance.now();
   app.gate.release(await app.gate.authorize("transcription", "base"));
   app.gate.release(await app.gate.authorize("transcription", "base"));
@@ -688,3 +719,10 @@ test("startup loads the policy after the bearer migration", () => {
   assert.ok(migration >= 0 && load > migration);
   assert.ok(load < main.indexOf("whisperManager.initializeAtStartup"));
 });
+
+const { createSessionOwners } = require("./harness/sessionOwners");
+
+// Past the fifteen minutes an unmanaged verdict stays fresh.
+const SIXTEEN_MINUTES = 16 * 60 * 1000;
+
+const sessionOwners = createSessionOwners();

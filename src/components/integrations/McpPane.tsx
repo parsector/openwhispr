@@ -38,9 +38,9 @@ export function McpPane({ title, isPaid, onCreateKey }: McpPaneProps): ReactElem
     >
       <LocalMcpBlock />
       <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 ps-1 text-xs">
-        <span className="text-muted-foreground/80">{t("integrations.mcp.worksWith")}</span>
+        <span className="text-secondary/80">{t("integrations.mcp.worksWith")}</span>
         {MCP_CLIENTS.map((client) => (
-          <span key={client.name} className="flex items-center gap-1.5 text-foreground/85">
+          <span key={client.name} className="flex items-center gap-1.5 text-primary/85">
             <img
               src={client.icon}
               alt=""
@@ -58,11 +58,11 @@ export function McpPane({ title, isPaid, onCreateKey }: McpPaneProps): ReactElem
 
       <McpServers />
 
-      {!isPaid && <p className="text-xs text-muted-foreground">{t("common.unavailableInBuild")}</p>}
+      {!isPaid && <p className="text-xs text-secondary">{t("common.unavailableInBuild")}</p>}
 
       <SettingsPanel>
         <SettingsPanelRow>
-          <p className="text-xs leading-5 font-medium text-foreground mb-2">
+          <p className="text-xs leading-5 font-medium text-primary mb-2">
             {t("integrations.mcp.step1")}
           </p>
           <CopyableCommand
@@ -74,20 +74,18 @@ export function McpPane({ title, isPaid, onCreateKey }: McpPaneProps): ReactElem
           />
         </SettingsPanelRow>
         <SettingsPanelRow>
-          <h3 className="text-xs font-semibold text-foreground">
-            {t("integrations.mcp.oauthTitle")}
-          </h3>
-          <p className="text-xs text-muted-foreground mt-1 leading-relaxed">
+          <h3 className="text-xs font-semibold text-primary">{t("integrations.mcp.oauthTitle")}</h3>
+          <p className="text-xs text-secondary mt-1 leading-relaxed">
             {t("integrations.mcp.oauthDescription")}
           </p>
         </SettingsPanelRow>
         <SettingsPanelRow>
           <div className="flex flex-wrap items-start gap-3">
             <div className="flex-1 basis-60 min-w-0">
-              <h3 className="text-xs font-semibold text-foreground">
+              <h3 className="text-xs font-semibold text-primary">
                 {t("integrations.mcp.apiKeyTitle")}
               </h3>
-              <p className="text-xs text-muted-foreground mt-1 leading-relaxed">
+              <p className="text-xs text-secondary mt-1 leading-relaxed">
                 {t("integrations.mcp.apiKeyDescription")}
               </p>
             </div>
@@ -101,7 +99,7 @@ export function McpPane({ title, isPaid, onCreateKey }: McpPaneProps): ReactElem
               {t("apiKeysSection.createButton")}
             </Button>
           </div>
-          <code dir="ltr" className="block text-xs text-foreground mt-2 break-all select-all">
+          <code dir="ltr" className="block text-xs text-primary mt-2 break-all select-all">
             Authorization: Bearer YOUR_API_KEY
           </code>
         </SettingsPanelRow>

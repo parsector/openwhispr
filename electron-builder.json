@@ -2,6 +2,7 @@
   "appId": "com.gizmolabs.openwhispr",
   "afterPack": "scripts/afterPack.js",
   "beforePack": "scripts/beforePack.js",
+  "afterSign": "scripts/afterSign.js",
   "extraMetadata": {
     "windowsTrayIdentity": true
   },
@@ -19,6 +20,8 @@
     "main.js",
     "preload.js",
     "package.json",
+    "model-registry/lib/cohereOnnxManifest.cjs",
+    "model-registry/lib/qwen3AsrManifest.cjs",
     "node_modules/**/*",
     "src/dist/**/*",
     "src/helpers/**/*",
@@ -118,8 +121,9 @@
       "filter": [
         "whisper-cpp-*",
         "whisper-server-*",
-        "llama-server-*",
+        "llama/**",
         "sherpa-onnx-*",
+        "parakeet-coreml-*",
         "yt-dlp-*",
         "qdrant-*",
         "macos-audio-tap",
@@ -194,13 +198,7 @@
       "certificateProfileName": "openwhispr-release",
       "codeSigningAccountName": "OpenWhispr",
       "publisherName": "CN=Gizmo Labs Inc., O=Gizmo Labs Inc., L=Wilmington, S=Delaware, C=US"
-    },
-    "extraResources": [
-      {
-        "from": "resources/bin/nircmd.exe",
-        "to": "bin/nircmd.exe"
-      }
-    ]
+    }
   },
   "linux": {
     "target": ["AppImage", "deb", "rpm", "tar.gz"],

@@ -13,10 +13,10 @@ non-loopback inbound ports.
 Contacted by every install using OpenWhispr Cloud (the default after
 onboarding).
 
-| Host                                          | Protocol | Port | Purpose                                                                            |
-| --------------------------------------------- | -------- | ---- | ---------------------------------------------------------------------------------- |
-| `api.openwhispr.com`                          | HTTPS    | 443  | Cloud API: transcription, optional sync, agent reasoning, and settings.                  |
-| `auth.openwhispr.com`                         | HTTPS    | 443  | Account sign-in and session refresh (Better Auth).                                 |
+| Host                  | Protocol | Port | Purpose                                                                 |
+| --------------------- | -------- | ---- | ----------------------------------------------------------------------- |
+| `api.openwhispr.com`  | HTTPS    | 443  | Cloud API: transcription, optional sync, agent reasoning, and settings. |
+| `auth.openwhispr.com` | HTTPS    | 443  | Account sign-in and session refresh (Better Auth).                      |
 
 ## Model catalog (offline)
 
@@ -40,14 +40,16 @@ Allowlist all four unless a specific provider is pinned in configuration.
 
 ## Required for local model downloads
 
-Contacted only when a user opts into a local model (Whisper, Parakeet, or a
-local GGUF reasoning model). Not required for cloud-only installs.
+Contacted only when a user opts into a local speech model (Ribbon 1, Whisper,
+Parakeet, Cohere Transcribe, Orukeet, or Fourier) or a local GGUF language
+model (such as OpenWhispr Text Edit or Qwen). Not required for cloud-only
+installs.
 
-| Host                                                    | Protocol | Port | Purpose                                                                     |
-| ------------------------------------------------------- | -------- | ---- | --------------------------------------------------------------------------- |
-| `huggingface.co`                                        | HTTPS    | 443  | Whisper GGML, Parakeet, GGUF, and embedding model downloads.                |
-| `cdn-lfs.huggingface.co`, `cdn-lfs-us-1.huggingface.co` | HTTPS    | 443  | HuggingFace large-file CDN (LFS-backed model files).                        |
-| `github.com`, `objects.githubusercontent.com`           | HTTPS    | 443  | sherpa-onnx, llama.cpp, whisper.cpp, and Qdrant binaries (GitHub releases). |
+| Host                                                    | Protocol | Port | Purpose                                                                                                                                          |
+| ------------------------------------------------------- | -------- | ---- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `huggingface.co`                                        | HTTPS    | 443  | Ribbon 1 (ONNX and Core ML), OpenWhispr Text Edit (GGUF), Whisper GGML, Parakeet, Cohere Transcribe 2 Nano, Fourier, GGUF, and embedding models. |
+| `cdn-lfs.huggingface.co`, `cdn-lfs-us-1.huggingface.co` | HTTPS    | 443  | HuggingFace large-file CDN (LFS-backed model files).                                                                                             |
+| `github.com`, `objects.githubusercontent.com`           | HTTPS    | 443  | sherpa-onnx, llama.cpp, whisper.cpp, and Qdrant binaries (GitHub releases).                                                                      |
 
 ## Required for Google Calendar (optional feature)
 
@@ -101,8 +103,13 @@ provider. Skip any provider not in use.
 | `atc.tinfoil.sh`, `*.tinfoil.sh`                                                 | WSS, HTTPS | 443  | Tinfoil API key configured. `atc.tinfoil.sh` serves the enclave attestation bundle (verified locally against an embedded sigstore root). Inference and realtime transcription connect to an enclave host assigned dynamically at runtime (e.g. `inference.tinfoil.sh`, `router.infN.tinfoil.sh`), so allowlist `*.tinfoil.sh` rather than pinning hosts. |
 | `api.mistral.ai`                                                                 | HTTPS      | 443  | Mistral API key configured.                                                                                                                                                                                                                                                                                                                              |
 | `api.deepgram.com`                                                               | WSS, HTTPS | 443  | Deepgram API key configured. Realtime-only: dictation and note recording open a WSS session (there is no file-upload or retry path); the key check calls `/v1/auth/token` over HTTPS.                                                                                                                                                                    |
-| `streaming.assemblyai.com`                                                       | WSS, HTTPS | 443  | AssemblyAI API key configured. `/v3/token` mints the short-lived session token over HTTPS; the live session is WSS. Realtime-only, like Deepgram.                                                                                                                                                                                                        |
+| `streaming.assemblyai.com`                                                       | WSS, HTTPS | 443  | AssemblyAI API key configured. `/v3/token` mints the short-lived session token over HTTPS; the live session is WSS. Realtime, except the Dictation model.                                                                                                                                                                                                |
 | `api.assemblyai.com`                                                             | HTTPS      | 443  | AssemblyAI API key configured. Credential check when onboarding or Settings checks the key (`/v2/transcript`).                                                                                                                                                                                                                                           |
+| `api.zoom.us`                                                                    | WSS, HTTPS | 443  | Zoom Scribe API key configured. Live (dictation, meetings) opens WSS on `/v2/aiservices/scribe/live`; key validation also uses the Live WSS handshake; batch transcription uses HTTPS on `/v2/aiservices/scribe/transcribe`.                                                                                                                             |
+| `dictation.assemblyai.com`                                                       | HTTPS      | 443  | AssemblyAI API key configured with the Dictation model. Dictation, retry, assistant voice takes: the finished recording is sent to `/v1/transcribe`, which returns the transcript and its cleanup.                                                                                                                                                       |
+| `api.elevenlabs.io`                                                              | WSS, HTTPS | 443  | ElevenLabs API key configured. Batch transcription, file upload and the key check call `/v1/speech-to-text` over HTTPS; Note Recording opens a WSS session at `/v1/speech-to-text/realtime`.                                                                                                                                                             |
+| `api.cohere.com`                                                                 | HTTPS      | 443  | Cohere API key configured. Batch transcription, file upload and the key check all call `/v2/audio/transcriptions`.                                                                                                                                                                                                                                       |
+| `api.sarvam.ai`                                                                  | WSS, HTTPS | 443  | Sarvam AI API key configured. Uploads, retries, dictation's batch fallback and the key check call `/speech-to-text` over HTTPS; dictation and Note Recording open a WSS session at `/speech-to-text-realtime/ws`.                                                                                                                                        |
 | `openrouter.ai`                                                                  | HTTPS      | 443  | OpenRouter selected as a reasoning or transcription provider (`/api/v1/models` is fetched even without a key; the key check calls `/api/v1/key`).                                                                                                                                                                                                        |
 
 ## User-configured MCP clients (optional)
@@ -112,8 +119,8 @@ URL you supplied. Allowlist those user-configured MCP client hosts as needed.
 Stdio MCP servers launch local commands and need no outbound host unless the
 command itself makes network requests.
 
-| Host | Protocol | Port | Purpose |
-| ---- | -------- | ---- | ------- |
+| Host                               | Protocol      | Port            | Purpose                                       |
+| ---------------------------------- | ------------- | --------------- | --------------------------------------------- |
 | _User-configured MCP server hosts_ | HTTP or HTTPS | Configured port | MCP tools and resources selected by the user. |
 
 ## Manual update check (optional)
@@ -121,9 +128,10 @@ command itself makes network requests.
 The fork does not check for updates automatically. A manual check contacts the
 parsector/openwhispr GitHub release feed; its artifacts cannot update this unsigned fork.
 
-| Host | Protocol | Port | Purpose |
-| ---- | -------- | ---- | ------- |
-| `github.com`, `objects.githubusercontent.com` | HTTPS | 443 | Manual release feed check. |
+| Host                                          | Protocol | Port | Purpose                    |
+| --------------------------------------------- | -------- | ---- | -------------------------- |
+| `github.com`, `objects.githubusercontent.com` | HTTPS    | 443  | Manual release feed check. |
+
 ## Organization-managed audio (only if configured)
 
 Allow the exact customer origins and explicit ports configured for each operation.
@@ -193,6 +201,7 @@ curl -v https://api.openwhispr.com/api/health
 curl -v https://api.deepgram.com/v1/projects
 curl -v https://api.openai.com/v1/models
 curl -v https://streaming.assemblyai.com/v3/token
+curl -v https://api.zoom.us/v2/aiservices/scribe/transcribe
 curl -v https://generativelanguage.googleapis.com/v1beta/models
 
 # Model downloads (only if local mode is in use)

@@ -117,20 +117,20 @@ export function McpServers(): ReactElement {
     <SettingsPanel>
       <SettingsPanelRow>
         <h3 className="text-sm font-semibold">{t("integrations.mcp.servers.title")}</h3>
-        <p className="text-xs text-muted-foreground">{t("integrations.mcp.servers.description")}</p>
+        <p className="text-xs text-secondary">{t("integrations.mcp.servers.description")}</p>
       </SettingsPanelRow>
       {servers.map((server) => (
         <SettingsPanelRow key={server.name}>
           <div className="flex items-center gap-2 text-sm">
             <span
               aria-label={server.status}
-              className={`h-2 w-2 rounded-full ${server.status === "connected" ? "bg-green-500" : server.status === "error" ? "bg-red-500" : "bg-muted-foreground"}`}
+              className={`h-2 w-2 rounded-full ${server.status === "connected" ? "bg-green-solid" : server.status === "error" ? "bg-red-solid" : "bg-text-secondary"}`}
             />
             <strong>{server.name}</strong>
-            <span className="text-xs text-muted-foreground">{server.status}</span>
+            <span className="text-xs text-secondary">{server.status}</span>
           </div>
           {server.lastError && (
-            <p role="alert" className="text-xs text-destructive">
+            <p role="alert" className="text-xs text-red-solid">
               {server.lastError}
             </p>
           )}
@@ -138,7 +138,7 @@ export function McpServers(): ReactElement {
             <label className="flex items-center gap-2">
               <span>{t("integrations.mcp.servers.resultSize")}</span>
               <select
-                className="rounded border bg-background px-2 py-1"
+                className="rounded border bg-surface-primary px-2 py-1"
                 value={server.maxResultChars ?? ""}
                 onChange={(event) =>
                   void run(() =>
@@ -157,7 +157,7 @@ export function McpServers(): ReactElement {
                 ))}
               </select>
               {server.maxResultChars !== undefined && server.maxResultChars > modelBudget && (
-                <span className="text-muted-foreground">
+                <span className="text-secondary">
                   {t("integrations.mcp.servers.modelClamp", { size: `${modelBudget / 1_000}k` })}
                 </span>
               )}
@@ -218,7 +218,7 @@ export function McpServers(): ReactElement {
         {mode === "json" ? (
           <textarea
             aria-label={t("integrations.mcp.servers.json")}
-            className="w-full min-h-28 rounded border bg-background p-2 text-xs"
+            className="w-full min-h-28 rounded border bg-surface-primary p-2 text-xs"
             value={raw}
             onChange={(event) => setRaw(event.target.value)}
           />
@@ -227,49 +227,49 @@ export function McpServers(): ReactElement {
             <input
               aria-label={t("integrations.mcp.servers.name")}
               placeholder={t("integrations.mcp.servers.name")}
-              className="rounded border bg-background p-2"
+              className="rounded border bg-surface-primary p-2"
               value={name}
               onChange={(event) => setName(event.target.value)}
             />
             <input
               aria-label={t("integrations.mcp.servers.command")}
               placeholder={t("integrations.mcp.servers.command")}
-              className="rounded border bg-background p-2"
+              className="rounded border bg-surface-primary p-2"
               value={command}
               onChange={(event) => setCommand(event.target.value)}
             />
             <input
               aria-label={t("integrations.mcp.servers.args")}
               placeholder={t("integrations.mcp.servers.args")}
-              className="rounded border bg-background p-2"
+              className="rounded border bg-surface-primary p-2"
               value={args}
               onChange={(event) => setArgs(event.target.value)}
             />
             <input
               aria-label={t("integrations.mcp.servers.cwd")}
               placeholder={t("integrations.mcp.servers.cwd")}
-              className="rounded border bg-background p-2"
+              className="rounded border bg-surface-primary p-2"
               value={cwd}
               onChange={(event) => setCwd(event.target.value)}
             />
             <input
               aria-label={t("integrations.mcp.servers.env")}
               placeholder={t("integrations.mcp.servers.env")}
-              className="rounded border bg-background p-2"
+              className="rounded border bg-surface-primary p-2"
               value={env}
               onChange={(event) => setEnv(event.target.value)}
             />
             <input
               aria-label={t("integrations.mcp.servers.headers")}
               placeholder={t("integrations.mcp.servers.headers")}
-              className="rounded border bg-background p-2"
+              className="rounded border bg-surface-primary p-2"
               value={headers}
               onChange={(event) => setHeaders(event.target.value)}
             />
             <input
               aria-label={t("integrations.mcp.servers.url")}
               placeholder={t("integrations.mcp.servers.url")}
-              className="rounded border bg-background p-2"
+              className="rounded border bg-surface-primary p-2"
               value={url}
               onChange={(event) => setUrl(event.target.value)}
             />
@@ -278,7 +278,7 @@ export function McpServers(): ReactElement {
         <textarea
           aria-label={t("integrations.mcp.servers.secrets")}
           placeholder={t("integrations.mcp.servers.secrets")}
-          className="mt-2 w-full rounded border bg-background p-2 text-xs"
+          className="mt-2 w-full rounded border bg-surface-primary p-2 text-xs"
           value={secretFields}
           onChange={(event) => setSecretFields(event.target.value)}
         />
@@ -288,7 +288,7 @@ export function McpServers(): ReactElement {
           </Button>
         </div>
         {error && (
-          <p role="alert" className="mt-2 text-xs text-destructive">
+          <p role="alert" className="mt-2 text-xs text-red-solid">
             {error}
           </p>
         )}

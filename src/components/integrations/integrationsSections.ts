@@ -32,6 +32,8 @@ export type SectionMeta = { kind: "count"; value: number };
 
 export interface SectionMetaInput {
   isPaid: boolean;
+  /** The organization restricts personal API access, so no plan would unlock it. */
+  apiAccessRestricted: boolean;
   /** Connectors decide their plan and org policy as the Connectors pane does. */
   connectors: { isPaid: boolean; blockedByOrg: boolean; ready: number };
   connectedCalendars: number;

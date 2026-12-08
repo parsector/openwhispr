@@ -338,7 +338,11 @@ function publicTranscript(raw, speakerMappings = {}) {
 // decide whether an incoming row corresponds to an existing one.
 function reconcileCloudTranscript(cloudRaw, localRaw, { noteId = "unknown" } = {}) {
   if (!isTranscriptDocument(cloudRaw))
-    return { transcript: localRaw || cloudRaw, pendingUpload: false, quarantinedMarkers: [] };
+    return {
+      transcript: isTranscriptDocument(localRaw) ? localRaw : cloudRaw || localRaw,
+      pendingUpload: false,
+      quarantinedMarkers: [],
+    };
   const cloud = readTranscriptDocument(cloudRaw);
   const local = isTranscriptDocument(localRaw)
     ? readTranscriptDocument(localRaw)

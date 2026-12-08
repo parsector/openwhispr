@@ -201,14 +201,14 @@ export const ToastProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         clearTimer(id);
         startExitAnimation(id);
       } else {
-        const lastToast = toasts[toasts.length - 1];
+        const lastToast = toastsRef.current[toastsRef.current.length - 1];
         if (lastToast) {
           clearTimer(lastToast.id);
           startExitAnimation(lastToast.id);
         }
       }
     },
-    [toasts, clearTimer, startExitAnimation]
+    [clearTimer, startExitAnimation]
   );
 
   const pauseTimer = React.useCallback(
@@ -313,12 +313,12 @@ const variantConfig = {
     progressClass: "bg-white/15",
   },
   destructive: {
-    accentClass: "bg-red-400",
-    progressClass: "bg-red-400/30",
+    accentClass: "bg-red-solid",
+    progressClass: "bg-red-solid/30",
   },
   success: {
-    accentClass: "bg-emerald-400",
-    progressClass: "bg-emerald-400/30",
+    accentClass: "bg-green-solid",
+    progressClass: "bg-green-solid/30",
   },
 };
 
@@ -332,7 +332,7 @@ const Toast: React.FC<
   title,
   description,
   descriptionHotkey,
-  dismissible,
+  dismissible = true,
   secondaryDescription,
   copyCommand,
   technicalDetails,
@@ -474,7 +474,7 @@ const Toast: React.FC<
                 className={cn(
                   "text-xs leading-snug mt-1 px-1.5 py-1 rounded-[3px] font-mono",
                   "bg-white/4 border border-white/6",
-                  "text-red-300/80"
+                  "text-red/80"
                 )}
               >
                 <div className="flex items-start justify-between gap-1.5">

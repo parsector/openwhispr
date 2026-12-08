@@ -71,6 +71,11 @@ interface ToolRegistrySettings {
   vocabulary?: DictionaryActions & SnippetActions;
   /** Present only when connectors are available (signed in, paid, policy allows). */
   connectors?: ConnectorToolSettings;
+  /**
+   * The chat shows note cards, so the note tools may write a note other people read once the
+   * user approves it there. Off, they never write one.
+   */
+  noteApprovals?: boolean;
   /** Leaves out update_note, for a turn that must not change any note. */
   keepNotesUnchanged?: boolean;
   /** Present only on surfaces that can show interactions (questions, connect cards). */
@@ -92,6 +97,7 @@ export function createToolRegistry(settings: ToolRegistrySettings): ToolRegistry
     privateWorkspaceId: settings.privateWorkspaceId,
     privateCreationAllowed: settings.privateCreationAllowed,
     openNoteId: settings.openNoteId,
+    askApproval: settings.noteApprovals === true,
   };
   registry.register(
     createSearchNotesTool({
@@ -102,7 +108,8 @@ export function createToolRegistry(settings: ToolRegistrySettings): ToolRegistry
       protectNotes: settings.protectNotes,
     })
   );
-  registry.register(createGetNoteTool(noteScope));
+  const getNoteTool = createGetNoteTool(noteScope);
+  registry.register(getNoteTool);
   registry.register(createCreateNoteTool(noteScope));
   if (!settings.keepNotesUnchanged) registry.register(createUpdateNoteTool(noteScope));
   registry.register(createListFoldersTool(noteScope));
@@ -134,7 +141,8 @@ export function createToolRegistry(settings: ToolRegistrySettings): ToolRegistry
     }
   }
 
-  if (settings.connectors) registerConnectorTools(registry, settings.connectors);
+  if (settings.connectors)
+    registerConnectorTools(registry, { ...settings.connectors, readNote: getNoteTool.execute });
 
   if (settings.agentAllowed && settings.agentProjects?.length) {
     registry.register(createDelegateTaskTool(settings.agentProjects));

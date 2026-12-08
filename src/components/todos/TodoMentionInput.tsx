@@ -143,7 +143,7 @@ export default function TodoMentionInput({
           role="listbox"
           aria-label={label}
           style={{ top: caretPosition.top, left: Math.max(0, caretPosition.left) }}
-          className="absolute z-30 max-h-52 w-72 overflow-y-auto rounded-md border border-border bg-popover p-1 shadow-lg"
+          className="absolute z-30 max-h-52 w-72 overflow-y-auto rounded-md border border-default bg-surface-primary p-1 shadow-lg"
         >
           {contacts.map((person, index) => (
             <button
@@ -153,7 +153,7 @@ export default function TodoMentionInput({
               key={person.email || person.display_name || index}
               onMouseDown={(event) => event.preventDefault()}
               onClick={() => choose(person)}
-              className="flex w-full items-center gap-2 rounded px-2 py-1 text-start text-xs hover:bg-foreground/5"
+              className="flex w-full items-center gap-2 rounded px-2 py-1 text-start text-xs hover:bg-text-primary/5"
             >
               <PersonAvatar
                 email={person.email}

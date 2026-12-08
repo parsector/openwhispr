@@ -1,7 +1,11 @@
 const test = require("node:test");
+
 const assert = require("node:assert/strict");
+
 const React = require("react");
+
 const { createRoot } = require("react-dom/client");
+
 const {
   createRendererServer,
   installBrowserGlobals,
@@ -26,6 +30,10 @@ async function mountDialog(t, props, { realView = false } = {}) {
       "__settingsRequests",
       "__toasts",
       "__sendOutcomes",
+      "__authValidated",
+      "__authGeneration",
+      "__authListener",
+      "__requestSeatPreview",
     ]) {
       delete globalThis[key];
     }
@@ -104,6 +112,15 @@ async function mountDialog(t, props, { realView = false } = {}) {
           },
         };
       `,
+      "/lib/authRequestContext": `
+        export const getValidatedAuthGeneration = () =>
+          globalThis.__authValidated === false ? null : (globalThis.__authGeneration ?? 1);
+        export const hasValidatedAuthContext = () => getValidatedAuthGeneration() !== null;
+        export const subscribeAuthRequestContext = (listener) => {
+          globalThis.__authListener = listener;
+          return () => { delete globalThis.__authListener; };
+        };
+      `,
       "/stores/workspaceStore": `
         export const useWorkspaceStore = (selector) =>
           selector({ workspaces: globalThis.__workspaces ?? [] });
@@ -117,12 +134,18 @@ async function mountDialog(t, props, { realView = false } = {}) {
       "/services/WorkspacesService": `
         export const WorkspacesService = {
           // Prices each added seat at the opening preview's amount.
-          previewSeats: (workspaceId, seats) => {
+          previewSeats: (workspaceId, seats, generation) => {
             globalThis.__previewCalls.push(seats);
+            if (globalThis.__requestSeatPreview) {
+              return globalThis.__requestSeatPreview(workspaceId, seats, generation);
+            }
             return globalThis.__seatPreview
               ? Promise.resolve({
                   ...globalThis.__seatPreview,
                   amount_due: globalThis.__seatPreview.amount_due * seats,
+                  proration_amount: globalThis.__seatPreview.proration_amount === undefined
+                    ? undefined
+                    : globalThis.__seatPreview.proration_amount * seats,
                 })
               : Promise.reject(new Error("no subscription"));
           },
@@ -157,10 +180,16 @@ async function mountDialog(t, props, { realView = false } = {}) {
 test("single-email callers preserve normalized scope and callback delivery", async (t) => {
   const invited = [];
   const { latest } = await mountWithWorkspace(t, WORKSPACE, {
-    initialEmail: "A@X.com", teamIds: ["t1"], spaceIds: ["s1"], cancelLabel: "Skip",
+    initialEmail: "A@X.com",
+    teamIds: ["t1"],
+    spaceIds: ["s1"],
+    cancelLabel: "Skip",
     onInvited: (emails) => invited.push(emails),
   });
-  assert.deepEqual(latest().state.recipients.map(r => r.email), ["a@x.com"]);
+  assert.deepEqual(
+    latest().state.recipients.map((r) => r.email),
+    ["a@x.com"]
+  );
   assert.equal(latest().cancelLabel, "Skip");
   await React.act(async () => latest().onSend());
   assert.equal(globalThis.__sendCalls.length, 1);
@@ -178,7 +207,8 @@ test("an email delivery failure still reports the created invitation", async (t)
   globalThis.__sendOutcome = { ok: true, emailSent: false };
   const invited = [];
   const { latest } = await mountWithWorkspace(t, WORKSPACE, {
-    initialEmail: "a@x.com", onInvited: emails => invited.push(emails),
+    initialEmail: "a@x.com",
+    onInvited: (emails) => invited.push(emails),
   });
   await React.act(async () => latest().onSend());
   assert.deepEqual(invited, [["a@x.com"]]);
@@ -187,10 +217,12 @@ test("an email delivery failure still reports the created invitation", async (t)
 
 test("a server refusal keeps the dialog open without reporting an invitation", async (t) => {
   globalThis.__sendOutcome = { ok: false, kind: "refused", message: "refused" };
-  const invited = [], closed = [];
+  const invited = [],
+    closed = [];
   const { latest } = await mountWithWorkspace(t, WORKSPACE, {
-    initialEmail: "a@x.com", onInvited: emails => invited.push(emails),
-    onOpenChange: open => closed.push(open),
+    initialEmail: "a@x.com",
+    onInvited: (emails) => invited.push(emails),
+    onOpenChange: (open) => closed.push(open),
   });
   await React.act(async () => latest().onSend());
   assert.deepEqual(invited, []);
@@ -218,290 +250,52 @@ async function mountWithWorkspace(t, workspace, props = {}, options) {
   );
 }
 
-test("fork has no paid invitation gate: seats left come from the workspace list", async (t) => {
-  const { latest } = await mountWithWorkspace(t,
-    { ...WORKSPACE, plan: "free", has_subscription: true, seats: 0, seats_used: 50, seat_limit: 0 },
-    { initialEmails: ["a@x.com", "b@x.com"], knownEmails: { members: [], invited: [] } });
-  assert.deepEqual(latest().state.seats, { purchasedLeft: null, ceilingLeft: null });
-  assert.equal(latest().seatLine, undefined);
-  assert.equal(latest().seatCostLine, undefined);
-  assert.equal(latest().onUpgrade, undefined);
-  assert.equal(globalThis.__previewCalls.length, 0);
-  await React.act(async () => latest().onSend());
-  assert.deepEqual(globalThis.__sendCalls[0].emails, ["a@x.com", "b@x.com"]);
-  assert.equal(latest().state.phase, "done");
-  assert.equal(globalThis.__settingsRequests, undefined);
-});
+// Purchase-only contracts are retired; exercise the fork replacement instead.
+for (const [label, workspace] of [
+  ["free owner", { ...WORKSPACE, role: "owner", plan: "free", has_subscription: false }],
+  ["subscribed owner", { ...WORKSPACE, role: "owner", has_subscription: true }],
+  ["admin", { ...WORKSPACE, role: "admin", has_subscription: true }],
+  ["member", { ...WORKSPACE, role: "member", has_subscription: true }],
+  ["legacy API", { id: "w1", name: "Acme", role: "owner", plan: "free" }],
+  ["exhausted seats", { ...WORKSPACE, role: "owner", seats: 0, seats_used: 50, seat_limit: 0 }],
+  ["member billing", { ...WORKSPACE, role: "owner", billing_model: "members", has_subscription: true }],
+  ["zero quote", { ...WORKSPACE, role: "owner", has_subscription: true, seats_used: 5 }],
+]) {
+  test(`fork invitation replacement sends without purchase routes or quotes (${label})`, async (t) => {
+    globalThis.__seatPreview = { current_quantity: 5, next_quantity: 6, seats_used: 5, amount_due: 9100, proration_amount: 0, currency: "usd" };
+    const { latest } = await mountWithWorkspace(t, workspace, {
+      initialEmails: ["a@x.com", "b@x.com"], knownEmails: { members: [], invited: [] },
+    });
+    assert.deepEqual(latest().state.seats, { purchasedLeft: null, ceilingLeft: null });
+    assert.equal(latest().seatLine, undefined);
+    assert.equal(latest().seatCostLine, undefined);
+    assert.equal(latest().onUpgrade, undefined);
+    assert.deepEqual(globalThis.__previewCalls, []);
+    await React.act(async () => latest().onSend());
+    assert.deepEqual(globalThis.__sendCalls[0].emails, ["a@x.com", "b@x.com"]);
+    assert.equal(latest().state.phase, "done");
+    assert.equal(globalThis.__settingsRequests, undefined);
+  });
+}
 
-test("fork has no paid invitation gate: the seat line and the seat warning count the same seats", async (t) => {
-  const { latest } = await mountWithWorkspace(t,
-    { ...WORKSPACE, plan: "free", has_subscription: true, seats: 0, seats_used: 50, seat_limit: 0 },
-    { initialEmails: ["a@x.com", "b@x.com"], knownEmails: { members: [], invited: [] } });
-  assert.deepEqual(latest().state.seats, { purchasedLeft: null, ceilingLeft: null });
-  assert.equal(latest().seatLine, undefined);
-  assert.equal(latest().seatCostLine, undefined);
-  assert.equal(latest().onUpgrade, undefined);
-  assert.equal(globalThis.__previewCalls.length, 0);
-  await React.act(async () => latest().onSend());
-  assert.deepEqual(globalThis.__sendCalls[0].emails, ["a@x.com", "b@x.com"]);
-  assert.equal(latest().state.phase, "done");
-  assert.equal(globalThis.__settingsRequests, undefined);
-});
 
-test("fork has no paid invitation gate: the seat line prefers the workspace list over the preview", async (t) => {
-  const { latest } = await mountWithWorkspace(t,
-    { ...WORKSPACE, plan: "free", has_subscription: true, seats: 0, seats_used: 50, seat_limit: 0 },
-    { initialEmails: ["a@x.com", "b@x.com"], knownEmails: { members: [], invited: [] } });
-  assert.deepEqual(latest().state.seats, { purchasedLeft: null, ceilingLeft: null });
-  assert.equal(latest().seatLine, undefined);
-  assert.equal(latest().seatCostLine, undefined);
-  assert.equal(latest().onUpgrade, undefined);
-  assert.equal(globalThis.__previewCalls.length, 0);
-  await React.act(async () => latest().onSend());
-  assert.deepEqual(globalThis.__sendCalls[0].emails, ["a@x.com", "b@x.com"]);
-  assert.equal(latest().state.phase, "done");
-  assert.equal(globalThis.__settingsRequests, undefined);
-});
 
-test("fork has no paid invitation gate: a free workspace hides the seat line and reads no members for it", async (t) => {
-  const { latest } = await mountWithWorkspace(t,
-    { ...WORKSPACE, plan: "free", has_subscription: true, seats: 0, seats_used: 50, seat_limit: 0 },
-    { initialEmails: ["a@x.com", "b@x.com"], knownEmails: { members: [], invited: [] } });
-  assert.deepEqual(latest().state.seats, { purchasedLeft: null, ceilingLeft: null });
-  assert.equal(latest().seatLine, undefined);
-  assert.equal(latest().seatCostLine, undefined);
-  assert.equal(latest().onUpgrade, undefined);
-  assert.equal(globalThis.__previewCalls.length, 0);
-  await React.act(async () => latest().onSend());
-  assert.deepEqual(globalThis.__sendCalls[0].emails, ["a@x.com", "b@x.com"]);
-  assert.equal(latest().state.phase, "done");
-  assert.equal(globalThis.__settingsRequests, undefined);
-});
 
-test("fork has no paid invitation gate: a free workspace on an older API without seats_used reads no members either", async (t) => {
-  const { latest } = await mountWithWorkspace(t,
-    { ...WORKSPACE, plan: "free", has_subscription: true, seats: 0, seats_used: 50, seat_limit: 0 },
-    { initialEmails: ["a@x.com", "b@x.com"], knownEmails: { members: [], invited: [] } });
-  assert.deepEqual(latest().state.seats, { purchasedLeft: null, ceilingLeft: null });
-  assert.equal(latest().seatLine, undefined);
-  assert.equal(latest().seatCostLine, undefined);
-  assert.equal(latest().onUpgrade, undefined);
-  assert.equal(globalThis.__previewCalls.length, 0);
-  await React.act(async () => latest().onSend());
-  assert.deepEqual(globalThis.__sendCalls[0].emails, ["a@x.com", "b@x.com"]);
-  assert.equal(latest().state.phase, "done");
-  assert.equal(globalThis.__settingsRequests, undefined);
-});
 
-test("fork has no paid invitation gate: a subscribed workspace shows the seat line", async (t) => {
-  const { latest } = await mountWithWorkspace(t,
-    { ...WORKSPACE, plan: "free", has_subscription: true, seats: 0, seats_used: 50, seat_limit: 0 },
-    { initialEmails: ["a@x.com", "b@x.com"], knownEmails: { members: [], invited: [] } });
-  assert.deepEqual(latest().state.seats, { purchasedLeft: null, ceilingLeft: null });
-  assert.equal(latest().seatLine, undefined);
-  assert.equal(latest().seatCostLine, undefined);
-  assert.equal(latest().onUpgrade, undefined);
-  assert.equal(globalThis.__previewCalls.length, 0);
-  await React.act(async () => latest().onSend());
-  assert.deepEqual(globalThis.__sendCalls[0].emails, ["a@x.com", "b@x.com"]);
-  assert.equal(latest().state.phase, "done");
-  assert.equal(globalThis.__settingsRequests, undefined);
-});
 
-test("fork has no paid invitation gate: a subscribed workspace with no count to show hides the line and reads no members", async (t) => {
-  const { latest } = await mountWithWorkspace(t,
-    { ...WORKSPACE, plan: "free", has_subscription: true, seats: 0, seats_used: 50, seat_limit: 0 },
-    { initialEmails: ["a@x.com", "b@x.com"], knownEmails: { members: [], invited: [] } });
-  assert.deepEqual(latest().state.seats, { purchasedLeft: null, ceilingLeft: null });
-  assert.equal(latest().seatLine, undefined);
-  assert.equal(latest().seatCostLine, undefined);
-  assert.equal(latest().onUpgrade, undefined);
-  assert.equal(globalThis.__previewCalls.length, 0);
-  await React.act(async () => latest().onSend());
-  assert.deepEqual(globalThis.__sendCalls[0].emails, ["a@x.com", "b@x.com"]);
-  assert.equal(latest().state.phase, "done");
-  assert.equal(globalThis.__settingsRequests, undefined);
-});
 
-test("fork has no paid invitation gate: a free workspace gets no seat warning", async (t) => {
-  const { latest } = await mountWithWorkspace(t,
-    { ...WORKSPACE, plan: "free", has_subscription: true, seats: 0, seats_used: 50, seat_limit: 0 },
-    { initialEmails: ["a@x.com", "b@x.com"], knownEmails: { members: [], invited: [] } });
-  assert.deepEqual(latest().state.seats, { purchasedLeft: null, ceilingLeft: null });
-  assert.equal(latest().seatLine, undefined);
-  assert.equal(latest().seatCostLine, undefined);
-  assert.equal(latest().onUpgrade, undefined);
-  assert.equal(globalThis.__previewCalls.length, 0);
-  await React.act(async () => latest().onSend());
-  assert.deepEqual(globalThis.__sendCalls[0].emails, ["a@x.com", "b@x.com"]);
-  assert.equal(latest().state.phase, "done");
-  assert.equal(globalThis.__settingsRequests, undefined);
-});
 
-test("fork has no paid invitation gate: an older API without seat_limit has no ceiling check", async (t) => {
-  const { latest } = await mountWithWorkspace(t,
-    { ...WORKSPACE, plan: "free", has_subscription: true, seats: 0, seats_used: 50, seat_limit: 0 },
-    { initialEmails: ["a@x.com", "b@x.com"], knownEmails: { members: [], invited: [] } });
-  assert.deepEqual(latest().state.seats, { purchasedLeft: null, ceilingLeft: null });
-  assert.equal(latest().seatLine, undefined);
-  assert.equal(latest().seatCostLine, undefined);
-  assert.equal(latest().onUpgrade, undefined);
-  assert.equal(globalThis.__previewCalls.length, 0);
-  await React.act(async () => latest().onSend());
-  assert.deepEqual(globalThis.__sendCalls[0].emails, ["a@x.com", "b@x.com"]);
-  assert.equal(latest().state.phase, "done");
-  assert.equal(globalThis.__settingsRequests, undefined);
-});
 
-test("fork has no paid invitation gate: without a roster, an existing address cannot block a valid batch near the ceiling", async (t) => {
-  const { latest } = await mountWithWorkspace(t,
-    { ...WORKSPACE, plan: "free", has_subscription: true, seats: 0, seats_used: 50, seat_limit: 0 },
-    { initialEmails: ["a@x.com", "b@x.com"], knownEmails: { members: [], invited: [] } });
-  assert.deepEqual(latest().state.seats, { purchasedLeft: null, ceilingLeft: null });
-  assert.equal(latest().seatLine, undefined);
-  assert.equal(latest().seatCostLine, undefined);
-  assert.equal(latest().onUpgrade, undefined);
-  assert.equal(globalThis.__previewCalls.length, 0);
-  await React.act(async () => latest().onSend());
-  assert.deepEqual(globalThis.__sendCalls[0].emails, ["a@x.com", "b@x.com"]);
-  assert.equal(latest().state.phase, "done");
-  assert.equal(globalThis.__settingsRequests, undefined);
-});
 
-test("fork has no paid invitation gate: without a roster, a seat refusal still allows a valid mixed retry after trimming", async (t) => {
-  const { latest } = await mountWithWorkspace(t,
-    { ...WORKSPACE, plan: "free", has_subscription: true, seats: 0, seats_used: 50, seat_limit: 0 },
-    { initialEmails: ["a@x.com", "b@x.com"], knownEmails: { members: [], invited: [] } });
-  assert.deepEqual(latest().state.seats, { purchasedLeft: null, ceilingLeft: null });
-  assert.equal(latest().seatLine, undefined);
-  assert.equal(latest().seatCostLine, undefined);
-  assert.equal(latest().onUpgrade, undefined);
-  assert.equal(globalThis.__previewCalls.length, 0);
-  await React.act(async () => latest().onSend());
-  assert.deepEqual(globalThis.__sendCalls[0].emails, ["a@x.com", "b@x.com"]);
-  assert.equal(latest().state.phase, "done");
-  assert.equal(globalThis.__settingsRequests, undefined);
-});
 
-test("fork has no paid invitation gate: a complete roster keeps the server ceiling through refresh and a trimmed retry", async (t) => {
-  const { latest } = await mountWithWorkspace(t,
-    { ...WORKSPACE, plan: "free", has_subscription: true, seats: 0, seats_used: 50, seat_limit: 0 },
-    { initialEmails: ["a@x.com", "b@x.com"], knownEmails: { members: [], invited: [] } });
-  assert.deepEqual(latest().state.seats, { purchasedLeft: null, ceilingLeft: null });
-  assert.equal(latest().seatLine, undefined);
-  assert.equal(latest().seatCostLine, undefined);
-  assert.equal(latest().onUpgrade, undefined);
-  assert.equal(globalThis.__previewCalls.length, 0);
-  await React.act(async () => latest().onSend());
-  assert.deepEqual(globalThis.__sendCalls[0].emails, ["a@x.com", "b@x.com"]);
-  assert.equal(latest().state.phase, "done");
-  assert.equal(globalThis.__settingsRequests, undefined);
-});
 
-test("fork has no paid invitation gate: a roster lost during sending cannot leave a blocking ceiling after refusal", async (t) => {
-  const { latest } = await mountWithWorkspace(t,
-    { ...WORKSPACE, plan: "free", has_subscription: true, seats: 0, seats_used: 50, seat_limit: 0 },
-    { initialEmails: ["a@x.com", "b@x.com"], knownEmails: { members: [], invited: [] } });
-  assert.deepEqual(latest().state.seats, { purchasedLeft: null, ceilingLeft: null });
-  assert.equal(latest().seatLine, undefined);
-  assert.equal(latest().seatCostLine, undefined);
-  assert.equal(latest().onUpgrade, undefined);
-  assert.equal(globalThis.__previewCalls.length, 0);
-  await React.act(async () => latest().onSend());
-  assert.deepEqual(globalThis.__sendCalls[0].emails, ["a@x.com", "b@x.com"]);
-  assert.equal(latest().state.phase, "done");
-  assert.equal(globalThis.__settingsRequests, undefined);
-});
 
-test("fork has no paid invitation gate: Upgrade shows from every entry point", async (t) => {
-  const { latest } = await mountWithWorkspace(t,
-    { ...WORKSPACE, plan: "free", has_subscription: true, seats: 0, seats_used: 50, seat_limit: 0 },
-    { initialEmails: ["a@x.com", "b@x.com"], knownEmails: { members: [], invited: [] } });
-  assert.deepEqual(latest().state.seats, { purchasedLeft: null, ceilingLeft: null });
-  assert.equal(latest().seatLine, undefined);
-  assert.equal(latest().seatCostLine, undefined);
-  assert.equal(latest().onUpgrade, undefined);
-  assert.equal(globalThis.__previewCalls.length, 0);
-  await React.act(async () => latest().onSend());
-  assert.deepEqual(globalThis.__sendCalls[0].emails, ["a@x.com", "b@x.com"]);
-  assert.equal(latest().state.phase, "done");
-  assert.equal(globalThis.__settingsRequests, undefined);
-});
 
-test("fork has no paid invitation gate: Upgrade closes the dialog and asks for Plan & Billing", async (t) => {
-  const { latest } = await mountWithWorkspace(t,
-    { ...WORKSPACE, plan: "free", has_subscription: true, seats: 0, seats_used: 50, seat_limit: 0 },
-    { initialEmails: ["a@x.com", "b@x.com"], knownEmails: { members: [], invited: [] } });
-  assert.deepEqual(latest().state.seats, { purchasedLeft: null, ceilingLeft: null });
-  assert.equal(latest().seatLine, undefined);
-  assert.equal(latest().seatCostLine, undefined);
-  assert.equal(latest().onUpgrade, undefined);
-  assert.equal(globalThis.__previewCalls.length, 0);
-  await React.act(async () => latest().onSend());
-  assert.deepEqual(globalThis.__sendCalls[0].emails, ["a@x.com", "b@x.com"]);
-  assert.equal(latest().state.phase, "done");
-  assert.equal(globalThis.__settingsRequests, undefined);
-});
 
-test("fork has no paid invitation gate: admins never see it", async (t) => {
-  const { latest } = await mountWithWorkspace(t,
-    { ...WORKSPACE, plan: "free", has_subscription: true, seats: 0, seats_used: 50, seat_limit: 0 },
-    { initialEmails: ["a@x.com", "b@x.com"], knownEmails: { members: [], invited: [] } });
-  assert.deepEqual(latest().state.seats, { purchasedLeft: null, ceilingLeft: null });
-  assert.equal(latest().seatLine, undefined);
-  assert.equal(latest().seatCostLine, undefined);
-  assert.equal(latest().onUpgrade, undefined);
-  assert.equal(globalThis.__previewCalls.length, 0);
-  await React.act(async () => latest().onSend());
-  assert.deepEqual(globalThis.__sendCalls[0].emails, ["a@x.com", "b@x.com"]);
-  assert.equal(latest().state.phase, "done");
-  assert.equal(globalThis.__settingsRequests, undefined);
-});
 
-test("fork has no paid invitation gate: Upgrade can't interrupt a send with seats already over", async (t) => {
-  const { latest } = await mountWithWorkspace(t,
-    { ...WORKSPACE, plan: "free", has_subscription: true, seats: 0, seats_used: 50, seat_limit: 0 },
-    { initialEmails: ["a@x.com", "b@x.com"], knownEmails: { members: [], invited: [] } });
-  assert.deepEqual(latest().state.seats, { purchasedLeft: null, ceilingLeft: null });
-  assert.equal(latest().seatLine, undefined);
-  assert.equal(latest().seatCostLine, undefined);
-  assert.equal(latest().onUpgrade, undefined);
-  assert.equal(globalThis.__previewCalls.length, 0);
-  await React.act(async () => latest().onSend());
-  assert.deepEqual(globalThis.__sendCalls[0].emails, ["a@x.com", "b@x.com"]);
-  assert.equal(latest().state.phase, "done");
-  assert.equal(globalThis.__settingsRequests, undefined);
-});
 
-test("fork has no paid invitation gate: Upgrade pressed as a send starts leaves the run alone", async (t) => {
-  const { latest } = await mountWithWorkspace(t,
-    { ...WORKSPACE, plan: "free", has_subscription: true, seats: 0, seats_used: 50, seat_limit: 0 },
-    { initialEmails: ["a@x.com", "b@x.com"], knownEmails: { members: [], invited: [] } });
-  assert.deepEqual(latest().state.seats, { purchasedLeft: null, ceilingLeft: null });
-  assert.equal(latest().seatLine, undefined);
-  assert.equal(latest().seatCostLine, undefined);
-  assert.equal(latest().onUpgrade, undefined);
-  assert.equal(globalThis.__previewCalls.length, 0);
-  await React.act(async () => latest().onSend());
-  assert.deepEqual(globalThis.__sendCalls[0].emails, ["a@x.com", "b@x.com"]);
-  assert.equal(latest().state.phase, "done");
-  assert.equal(globalThis.__settingsRequests, undefined);
-});
 
-test("fork has no paid invitation gate: opening reads the workspace list, since canceled invitations free seats", async (t) => {
-  const { latest } = await mountWithWorkspace(t,
-    { ...WORKSPACE, plan: "free", has_subscription: true, seats: 0, seats_used: 50, seat_limit: 0 },
-    { initialEmails: ["a@x.com", "b@x.com"], knownEmails: { members: [], invited: [] } });
-  assert.deepEqual(latest().state.seats, { purchasedLeft: null, ceilingLeft: null });
-  assert.equal(latest().seatLine, undefined);
-  assert.equal(latest().seatCostLine, undefined);
-  assert.equal(latest().onUpgrade, undefined);
-  assert.equal(globalThis.__previewCalls.length, 0);
-  await React.act(async () => latest().onSend());
-  assert.deepEqual(globalThis.__sendCalls[0].emails, ["a@x.com", "b@x.com"]);
-  assert.equal(latest().state.phase, "done");
-  assert.equal(globalThis.__settingsRequests, undefined);
-});
+
 
 test("a team or teamspace invite tells the view skipped people aren't added", async (t) => {
   const { latest } = await mountWithWorkspace(t, WORKSPACE, { spaceIds: ["s1"] });
@@ -529,7 +323,11 @@ test("a ceiling refusal refreshes the workspace list so the seats catch up", asy
   await React.act(async () => latest().onSend());
 
   assert.deepEqual(globalThis.__refreshCalls, [...OPENING_REFRESH, { fresh: true }]);
-  assert.equal(latest().state.seats.ceilingLeft, null, "server refusal does not create a plan gate");
+  assert.equal(
+    latest().state.seats.ceilingLeft,
+    null,
+    "server refusal does not create a plan gate"
+  );
 });
 
 test("a run that invited someone refreshes the workspace list so the seats count them", async (t) => {
@@ -686,32 +484,17 @@ test("heading replaces the title and description", async (t) => {
   assert.doesNotMatch(container.textContent, /workspaces\.invite\.title/);
 });
 
-test("fork has no paid invitation gate: the view learns who manages billing", async (t) => {
-  const { latest } = await mountWithWorkspace(t,
-    { ...WORKSPACE, plan: "free", has_subscription: true, seats: 0, seats_used: 50, seat_limit: 0 },
-    { initialEmails: ["a@x.com", "b@x.com"], knownEmails: { members: [], invited: [] } });
-  assert.deepEqual(latest().state.seats, { purchasedLeft: null, ceilingLeft: null });
-  assert.equal(latest().seatLine, undefined);
-  assert.equal(latest().seatCostLine, undefined);
-  assert.equal(latest().onUpgrade, undefined);
-  assert.equal(globalThis.__previewCalls.length, 0);
-  await React.act(async () => latest().onSend());
-  assert.deepEqual(globalThis.__sendCalls[0].emails, ["a@x.com", "b@x.com"]);
-  assert.equal(latest().state.phase, "done");
-  assert.equal(globalThis.__settingsRequests, undefined);
-});
 
-test("fork has no paid invitation gate: an owner can upgrade from the invite dialog", async (t) => {
-  const { latest } = await mountWithWorkspace(t,
-    { ...WORKSPACE, plan: "free", has_subscription: true, seats: 0, seats_used: 50, seat_limit: 0 },
-    { initialEmails: ["a@x.com", "b@x.com"], knownEmails: { members: [], invited: [] } });
-  assert.deepEqual(latest().state.seats, { purchasedLeft: null, ceilingLeft: null });
-  assert.equal(latest().seatLine, undefined);
-  assert.equal(latest().seatCostLine, undefined);
-  assert.equal(latest().onUpgrade, undefined);
-  assert.equal(globalThis.__previewCalls.length, 0);
-  await React.act(async () => latest().onSend());
-  assert.deepEqual(globalThis.__sendCalls[0].emails, ["a@x.com", "b@x.com"]);
-  assert.equal(latest().state.phase, "done");
-  assert.equal(globalThis.__settingsRequests, undefined);
+
+test("opening without a validated sign-in leaves the workspace list alone", async (t) => {
+  globalThis.__authValidated = false;
+  await mountDialog(t, {
+    open: true,
+    onOpenChange: () => {},
+    workspaceId: "w1",
+    workspaceName: "Acme",
+  });
+
+  assert.equal(globalThis.__refreshCalls, undefined);
+  assert.deepEqual(globalThis.__previewCalls, []);
 });

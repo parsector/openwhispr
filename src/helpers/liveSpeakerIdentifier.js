@@ -61,6 +61,17 @@ const anchorMinSamples = () =>
 const ANCHOR_MIN_CONSISTENCY = 0.8;
 const RECLUSTER_SIMILARITY = 0.93;
 const RECLUSTER_MARGIN = 0.08;
+const CANDIDATE_MIN_SEGMENTS = 3;
+const CANDIDATE_MIN_SECONDS = 8;
+const CANDIDATE_SOLO_SECONDS = 12;
+const MAX_CANDIDATES = 8;
+const AUTO_MATCH_THRESHOLD = 0.45;
+const DEFAULT_CANDIDATE_RULE = Object.freeze({
+  minSegments: CANDIDATE_MIN_SEGMENTS,
+  minSeconds: CANDIDATE_MIN_SECONDS,
+  soloSeconds: CANDIDATE_SOLO_SECONDS,
+  matchThreshold: AUTO_MATCH_THRESHOLD,
+});
 const LIVE_WINDOW_PADDING_SECONDS = 0.75;
 // The 24 kHz -> 16 kHz resampler restarts on every buffer and only divides
 // evenly on whole groups of 3 input samples (6 bytes). Capture buffers come in
@@ -157,6 +168,14 @@ function cloneFloat32Array(value) {
   return new Float32Array(value);
 }
 
+function addToRunningMean(mean, count, embedding) {
+  const next = new Float32Array(embedding.length);
+  for (let i = 0; i < embedding.length; i += 1) {
+    next[i] = (mean[i] * count + embedding[i]) / (count + 1);
+  }
+  return next;
+}
+
 function normalizeVadShape(shape) {
   if (!Array.isArray(shape) || shape.length === 0) {
     return DEFAULT_VAD_STATE_SHAPE;
@@ -212,6 +231,7 @@ class LiveSpeakerIdentifier {
     this.dismissedReconsiderations = new Set();
     this.onEvidenceChanged = null;
     this.activeRunId = null;
+    this._candidates = [];
     this.nextLiveIndex = 0;
     this.currentSegmentSpeakerId = null;
     this.currentSegmentSpeakerName = null;
@@ -220,7 +240,16 @@ class LiveSpeakerIdentifier {
     this.segmentHasVoiceBoundary = false;
     this._diarizationManager = null;
     this.maxSpeakers = MAX_SPEAKER_COUNT;
+    this.gated = false;
+    this.candidateRule = DEFAULT_CANDIDATE_RULE;
+    this._candidates = [];
     this.enabled = true;
+    this.stopping = false;
+
+    this.enabledFromSample = 0;
+    this.activeCohort = "system";
+    this.streamStates = new Map();
+    this._saveStreamState();
   }
 
   setDiarizationManager(manager) {
@@ -486,6 +515,8 @@ class LiveSpeakerIdentifier {
       maxSpeakers = MAX_SPEAKER_COUNT,
       enabled = true,
       speakerIndexBase = 0,
+      gated = false,
+      candidateRule = null,
     } = resolvedOptions;
 
     this.onSpeakerIdentified =
@@ -494,6 +525,8 @@ class LiveSpeakerIdentifier {
     this.getSpeakerScope = typeof getSpeakerScope === "function" ? getSpeakerScope : null;
     this.onEvidenceChanged = typeof onEvidenceChanged === "function" ? onEvidenceChanged : null;
     this.maxSpeakers = clampMaxSpeakers(maxSpeakers);
+    this.gated = gated === true;
+    this.candidateRule = { ...DEFAULT_CANDIDATE_RULE, ...candidateRule };
     this.enabled = enabled !== false;
     this._resetMeetingState();
     // A resumed note already holds earlier sessions' ids; see speakerIndexBase.js.
@@ -514,26 +547,31 @@ class LiveSpeakerIdentifier {
 
   async stop() {
     this.running = false;
-    await this.queue;
-    this._saveStreamState();
-    for (const cohort of this.streamStates.keys()) {
-      this._selectStream(cohort);
-      if (this.speechActive && this.audioRemainder.length > 0) {
-        this.speechChunks.push(this.audioRemainder);
-        this.audioRemainder = new Float32Array(0);
+    this.stopping = true;
+    try {
+      await this.queue;
+      this._saveStreamState();
+      for (const cohort of this.streamStates.keys()) {
+        this._selectStream(cohort);
+        if (this.speechActive && this.audioRemainder.length > 0) {
+          this.speechChunks.push(this.audioRemainder);
+          this.audioRemainder = new Float32Array(0);
+        }
+        if (this.speechActive) await this._finalizeSpeechSegment();
       }
-      if (this.speechActive) await this._finalizeSpeechSegment();
-    }
 
-    const transientState = this.getTransientState();
-    this._resetMeetingState();
-    this.onSpeakerIdentified = null;
-    this.getSpeakerProfiles = null;
-    this.getSpeakerScope = null;
-    this.transientDecisions = new Map();
-    this.humanClusters = new Set();
-    this.onEvidenceChanged = null;
-    return transientState;
+      const transientState = this.getTransientState();
+      this._resetMeetingState();
+      this.onSpeakerIdentified = null;
+      this.getSpeakerProfiles = null;
+      this.getSpeakerScope = null;
+      this.transientDecisions = new Map();
+      this.humanClusters = new Set();
+      this.onEvidenceChanged = null;
+      return transientState;
+    } finally {
+      this.stopping = false;
+    }
   }
 
   recluster() {
@@ -545,7 +583,7 @@ class LiveSpeakerIdentifier {
   }
 
   _performRecluster() {
-    const speakers = [...this.transientEmbeddings.entries()];
+    const speakers = this._eligibleSpeakers();
     if (speakers.length < 2) return [];
 
     this._revalidateNames();
@@ -727,10 +765,62 @@ class LiveSpeakerIdentifier {
 
   setMaxSpeakers(n) {
     this.maxSpeakers = clampMaxSpeakers(n);
+    if (
+      this.currentSegmentSpeakerId &&
+      !this._eligibleSpeakers().some(([id]) => id === this.currentSegmentSpeakerId)
+    ) {
+      this.currentSegmentSpeakerId = null;
+      this.currentSegmentForced = false;
+    }
+  }
+
+  // Retain older rows' identities for naming, post-call reconciliation and a
+  // later increase. Only the first N surviving voices may own new speech.
+  _eligibleSpeakers() {
+    return Array.from(this.transientEmbeddings.entries());
+  }
+
+  setSpeakerLimit({ maxSpeakers, gated }) {
+    if (this.stopping) return;
+    this.setMaxSpeakers(maxSpeakers);
+    this.gated = gated === true;
+    if (!this.gated) this._candidates = [];
+  }
+
+  getConfirmedSpeakerCount() {
+    return this.transientEmbeddings.size;
   }
 
   setEnabled(enabled) {
-    this.enabled = enabled !== false;
+    // A debounced UI toggle can arrive after stop has begun draining the queue.
+    if (this.stopping) return;
+    const apply = () => {
+      const next = enabled !== false;
+      if (next === this.enabled) return;
+      this.enabled = next;
+      this.sampleCursor += this.audioRemainder.length;
+      this.audioRemainder = new Float32Array(0);
+      this.enabledFromSample = this.sampleCursor;
+      this.segmentStartSample = this.sampleCursor;
+      this.segmentEndSample = this.sampleCursor;
+      this.speechActive = false;
+      this.speechChunks = [];
+      this.currentSegmentSpeakerId = null;
+      this.currentSegmentForced = false;
+      this._resetVadRuntimeState();
+      if (!next) {
+        // Padding on the last enabled turn must not take the first disabled line.
+        for (const candidate of this._candidates) {
+          for (const window of candidate.windows) {
+            window.endTime = Math.min(window.endTime, this.sampleCursor / SAMPLE_RATE);
+          }
+        }
+      }
+    };
+    // Capture and toggles share a queue. An embedding that finishes late still
+    // belongs to the setting in effect when its audio arrived.
+    if (this.running) this.queue = this.queue.then(apply);
+    else apply();
   }
 
   mapSpeaker(liveId, profileId, displayName, noteId, automaticDecision = null) {
@@ -887,6 +977,7 @@ class LiveSpeakerIdentifier {
   }
 
   _resetMeetingState() {
+    this.enabledFromSample = 0;
     this.queue = Promise.resolve();
     this.pcmRemainder = Buffer.alloc(0);
     this.audioRemainder = new Float32Array(0);
@@ -914,6 +1005,7 @@ class LiveSpeakerIdentifier {
     this.acousticAnchors = new Map();
     this.clusterEligibility = new Map();
     this.dismissedReconsiderations = new Set();
+    this._candidates = [];
     this.nextLiveIndex = 0;
     this.currentSegmentSpeakerId = null;
     this.currentSegmentSpeakerName = null;
@@ -1008,6 +1100,7 @@ class LiveSpeakerIdentifier {
   }
 
   async _processWindow(window, windowStartSample, windowEndSample) {
+    if (!this.enabled) return;
     const probability = await this._getVadProbability(window);
 
     if (this.speechActive) {
@@ -1051,20 +1144,32 @@ class LiveSpeakerIdentifier {
 
     const ort = loadOnnxRuntime();
     if (!ort) return 0;
-    return require("./voiceVadRuntime").probability(this.session, ort, this.vadStates, window, false);
+    return require("./voiceVadRuntime").probability(
+      this.session,
+      ort,
+      this.vadStates,
+      window,
+      false
+    );
   }
 
   _splitChangedVoice(resolved) {
-    if (!this.currentSegmentSpeakerId || this.currentSegmentSpeakerId === resolved.speakerId ||
-        this.lastLiveIdentificationSample <= this.segmentStartSample) return;
+    if (
+      !this.currentSegmentSpeakerId ||
+      this.currentSegmentSpeakerId === resolved.speakerId ||
+      this.lastLiveIdentificationSample <= this.segmentStartSample
+    )
+      return;
     // We know the previous voice through its last observation. The next
     // observation starts a new segment; never let its label cover that prefix.
     const samples = concatFloat32Arrays(this.speechChunks);
     const retainedStart = this.segmentEndSample - samples.length;
     const offset = Math.max(0, this.lastLiveIdentificationSample - retainedStart);
     this.speechChunks = [samples.slice(offset)];
-    this.speechVoicedSamples = Math.max(0,
-      this.speechVoicedSamples - (this.lastLiveIdentificationVoicedSamples || 0));
+    this.speechVoicedSamples = Math.max(
+      0,
+      this.speechVoicedSamples - (this.lastLiveIdentificationVoicedSamples || 0)
+    );
     this.segmentStartSample = this.lastLiveIdentificationSample;
     this.segmentHasVoiceBoundary = true;
   }
@@ -1096,7 +1201,7 @@ class LiveSpeakerIdentifier {
         : allSamples;
 
     const embedding = await speakerEmbeddings.extractEmbeddingFromSamples(currentSamples);
-    if (!embedding) {
+    if (!embedding || !this.enabled) {
       return;
     }
 
@@ -1105,6 +1210,7 @@ class LiveSpeakerIdentifier {
       cohort: this.activeCohort,
     });
     if (!resolved?.speakerId) {
+      this.lastLiveIdentificationSample = this.segmentEndSample;
       return;
     }
 
@@ -1114,17 +1220,20 @@ class LiveSpeakerIdentifier {
       if (
         this.speechVoicedSamples <
         SAMPLE_RATE * speakerThresholds.effectivePolicy().minimumVoicedSeconds
-      ) return;
+      )
+        return;
       const retainedSamples = concatFloat32Arrays(this.speechChunks);
       const retainedEmbedding = await speakerEmbeddings.extractEmbeddingFromSamples(
         retainedSamples.length > MAX_EMBEDDING_SAMPLES
           ? retainedSamples.subarray(retainedSamples.length - MAX_EMBEDDING_SAMPLES)
           : retainedSamples
       );
-      resolved = retainedEmbedding && this._resolveSpeakerForEmbedding(retainedEmbedding, {
-        updateCentroid: false,
-        cohort: this.activeCohort,
-      });
+      resolved =
+        retainedEmbedding &&
+        this._resolveSpeakerForEmbedding(retainedEmbedding, {
+          updateCentroid: false,
+          cohort: this.activeCohort,
+        });
       if (!resolved?.speakerId) return;
     }
     this.currentSegmentSpeakerId = resolved.speakerId;
@@ -1137,13 +1246,28 @@ class LiveSpeakerIdentifier {
     this.onSpeakerIdentified?.({
       cohort: this.activeCohort,
       speakerId: resolved.speakerId,
+      ...(this.gated && !resolved.forced && { tentative: true }),
       displayName: resolved.displayName || null,
       uncertainty: resolved.uncertainty,
       speakerDecision: resolved.speakerDecision,
-      startTime: Math.max(0, this.segmentStartSample / SAMPLE_RATE -
-          (this.segmentHasVoiceBoundary ? 0 : LIVE_WINDOW_PADDING_SECONDS)),
+      startTime: Math.max(
+        this.enabledFromSample / SAMPLE_RATE,
+        this.segmentStartSample / SAMPLE_RATE -
+          (this.segmentHasVoiceBoundary ? 0 : LIVE_WINDOW_PADDING_SECONDS)
+      ),
       endTime: this.segmentEndSample / SAMPLE_RATE + LIVE_WINDOW_PADDING_SECONDS,
+      ...this._segmentSpeechRange(),
     });
+  }
+
+  // The window an identification covers is padded on both sides, so it reaches
+  // into the neighbouring speakers' audio. The speech range is the part that is
+  // this segment's own.
+  _segmentSpeechRange() {
+    return {
+      speechStartTime: this.segmentStartSample / SAMPLE_RATE,
+      speechEndTime: this.segmentEndSample / SAMPLE_RATE,
+    };
   }
 
   async _finalizeSpeechSegment() {
@@ -1167,6 +1291,46 @@ class LiveSpeakerIdentifier {
       return;
     }
 
+    if (this.gated) {
+      const window = {
+        startTime: Math.max(
+          this.enabledFromSample / SAMPLE_RATE,
+          this.segmentStartSample / SAMPLE_RATE - LIVE_WINDOW_PADDING_SECONDS
+        ),
+        endTime: this.segmentEndSample / SAMPLE_RATE + LIVE_WINDOW_PADDING_SECONDS,
+        ...this._segmentSpeechRange(),
+      };
+      const resolved = this._resolveSpeakerForEmbedding(embedding, {
+        updateCentroid: true,
+        voicedSamples: this.speechVoicedSamples,
+        cohort: this.activeCohort,
+        segment: {
+          seconds: (this.segmentEndSample - this.segmentStartSample) / SAMPLE_RATE,
+          ...window,
+        },
+      });
+      this.speechChunks = [];
+      this.speechVoicedSamples = 0;
+      this.currentSegmentSpeakerId = null;
+      this.currentSegmentSpeakerName = null;
+      if (resolved?.speakerId && this.enabled) {
+        const identity = {
+          cohort: this.activeCohort,
+          speakerId: resolved.speakerId,
+          displayName: resolved.displayName || null,
+          speakerDecision: resolved.speakerDecision,
+        };
+        for (const previous of resolved.backfill || [])
+          this.onSpeakerIdentified?.({ ...identity, ...previous, retroactive: true });
+        this.onSpeakerIdentified?.({
+          ...identity,
+          ...window,
+          ...(resolved.rejudged && { rejudged: true }),
+        });
+      }
+      return;
+    }
+
     const candidate = this._resolveSpeakerForEmbedding(embedding, {
       updateCentroid: false,
       cohort: this.activeCohort,
@@ -1186,15 +1350,19 @@ class LiveSpeakerIdentifier {
       this.speechVoicedSamples = 0;
       return;
     }
-    const finalEmbedding = this.segmentStartSample !== previousStart
-      ? await speakerEmbeddings.extractEmbeddingFromSamples(
-          selectBestEmbeddingWindow(concatFloat32Arrays(this.speechChunks)))
-      : embedding;
-    const resolved = finalEmbedding && this._resolveSpeakerForEmbedding(finalEmbedding, {
-      updateCentroid: true,
-      voicedSamples: this.speechVoicedSamples,
-      cohort: this.activeCohort,
-    });
+    const finalEmbedding =
+      this.segmentStartSample !== previousStart
+        ? await speakerEmbeddings.extractEmbeddingFromSamples(
+            selectBestEmbeddingWindow(concatFloat32Arrays(this.speechChunks))
+          )
+        : embedding;
+    const resolved =
+      finalEmbedding &&
+      this._resolveSpeakerForEmbedding(finalEmbedding, {
+        updateCentroid: true,
+        voicedSamples: this.speechVoicedSamples,
+        cohort: this.activeCohort,
+      });
     this.speechChunks = [];
     this.speechVoicedSamples = 0;
     if (!resolved?.speakerId) {
@@ -1211,8 +1379,11 @@ class LiveSpeakerIdentifier {
         displayName,
         uncertainty: resolved.uncertainty,
         speakerDecision: resolved.speakerDecision,
-        startTime: Math.max(0, this.segmentStartSample / SAMPLE_RATE -
-          (this.segmentHasVoiceBoundary ? 0 : LIVE_WINDOW_PADDING_SECONDS)),
+        startTime: Math.max(
+          this.enabledFromSample / SAMPLE_RATE,
+          this.segmentStartSample / SAMPLE_RATE -
+            (this.segmentHasVoiceBoundary ? 0 : LIVE_WINDOW_PADDING_SECONDS)
+        ),
         endTime: this.segmentEndSample / SAMPLE_RATE + LIVE_WINDOW_PADDING_SECONDS,
       });
     }
@@ -1241,9 +1412,16 @@ class LiveSpeakerIdentifier {
       }
     }
 
-    return bestSimilarity >= matchFloor() && bestSimilarity - secondBestSimilarity >= matchMargin()
+    const named = bestSpeakerId && this.transientAcousticIdentities.has(bestSpeakerId);
+    return bestSimilarity >=
+      (this.gated && !named ? this._inMeetingMatchThreshold() : matchFloor()) &&
+      bestSimilarity - secondBestSimilarity >= matchMargin()
       ? bestSpeakerId
       : null;
+  }
+
+  _inMeetingMatchThreshold() {
+    return this.gated ? this.candidateRule.matchThreshold : matchFloor();
   }
 
   _findStoredProfileMatch(embedding) {
@@ -1346,6 +1524,14 @@ class LiveSpeakerIdentifier {
     this._revalidateNames();
     this.lastProfileDecision = null;
     const result = this._resolveSpeakerForEmbeddingUnchecked(embedding, options);
+    if (!result?.speakerId) return result;
+    result.forced = false;
+    if (options.segment) {
+      result.backfill = [...(result.backfill || []), ...this._takeCandidateWindows(embedding)];
+      result.rejudged = Boolean(
+        this.currentSegmentSpeakerId && result.speakerId !== this.currentSegmentSpeakerId
+      );
+    }
     if (this.humanClusters.has(result.speakerId)) return result;
     const scope = this._scope();
     let evidence = this.lastProfileDecision || this.transientDecisions.get(result.speakerId);
@@ -1456,10 +1642,24 @@ class LiveSpeakerIdentifier {
       !this.humanClusters.has(speakerId) &&
       this.transientProfileIds.has(speakerId) &&
       this.transientProfileIds.get(speakerId) !== matchedProfile?.id
-    ) speakerId = null;
+    )
+      speakerId = null;
+
+    if (
+      matchedProfile &&
+      speakerId &&
+      !this.humanClusters.has(speakerId) &&
+      this.transientAcousticIdentities.get(speakerId)?.profileId !== matchedProfile.id
+    )
+      speakerId = null;
 
     if (speakerId) {
-      if (updateCentroid) this._updateCentroid(speakerId, embedding, voicedSamples);
+      if (
+        updateCentroid &&
+        speakerEmbeddings.cosineSimilarity(embedding, this.transientEmbeddings.get(speakerId)) >=
+          matchFloor()
+      )
+        this._updateCentroid(speakerId, embedding, voicedSamples);
       return { speakerId, displayName: this.transientDisplayNames.get(speakerId) || null };
     }
 
@@ -1483,6 +1683,11 @@ class LiveSpeakerIdentifier {
       };
     }
 
+    if (this.gated && this.transientEmbeddings.size > 0) {
+      return options.segment
+        ? this._holdAsCandidate(embedding, options.segment)
+        : { speakerId: null, displayName: null, forced: false, backfill: [] };
+    }
     speakerId = this._assignCluster(embedding, voicedSamples, cohort);
 
     return {
@@ -1561,8 +1766,148 @@ class LiveSpeakerIdentifier {
     this.transientCounts.set(speakerId, count + 1);
     this.onEvidenceChanged?.(speakerId);
   }
+  _takeCandidateWindows(embedding) {
+    const candidate = this._findCandidateMatch(embedding);
+    if (!candidate) return [];
+    this._removeCandidate(candidate);
+    this._logGate("folded at the cap", { lines: candidate.windows.length });
+    return candidate.windows;
+  }
+
+  _takeWindowsOfCandidatesMatching(speakerId) {
+    const windows = [];
+    for (const candidate of this._candidates) {
+      if (this._findTransientMatch(candidate.centroid) !== speakerId) continue;
+      this._removeCandidate(candidate);
+      this._logGate("absorbed", { speakerId, lines: candidate.windows.length });
+      windows.push(...candidate.windows);
+    }
+    return windows;
+  }
+
+  _holdAsCandidate(embedding, segment) {
+    let candidate = this._findCandidateMatch(embedding);
+    if (candidate) {
+      candidate.centroid = addToRunningMean(candidate.centroid, candidate.count, embedding);
+      candidate.count += 1;
+    } else {
+      if (this._candidates.length >= MAX_CANDIDATES) this._dropWeakestCandidate();
+      candidate = { centroid: cloneFloat32Array(embedding), count: 1, seconds: 0, windows: [] };
+      this._candidates.push(candidate);
+    }
+    candidate.seconds += segment.seconds;
+
+    const absorbedInto = this._findTransientMatch(candidate.centroid);
+    if (absorbedInto) {
+      this._updateCentroid(absorbedInto, candidate.centroid);
+      this._removeCandidate(candidate);
+      this._logGate("absorbed", { speakerId: absorbedInto, lines: candidate.windows.length });
+      return {
+        speakerId: absorbedInto,
+        displayName: this.transientDisplayNames.get(absorbedInto) || null,
+        forced: false,
+        backfill: candidate.windows,
+      };
+    }
+
+    if (this._candidateHasEnoughEvidence(candidate, segment.seconds)) {
+      // The centroid is the mean of every segment heard, and is weighted as such.
+      const speakerId = this._assignSpeakerId(
+        candidate.centroid,
+        Math.round(candidate.seconds * SAMPLE_RATE),
+        this.activeCohort
+      );
+      this.transientCounts.set(speakerId, candidate.count);
+      this.transientObservations.set(speakerId, candidate.count);
+      this._removeCandidate(candidate);
+      this._logGate("promoted", {
+        speakerId,
+        segments: candidate.count,
+        seconds: candidate.seconds.toFixed(1),
+        lines: candidate.windows.length,
+      });
+      return { speakerId, displayName: null, forced: false, backfill: candidate.windows };
+    }
+
+    const { seconds: _seconds, ...window } = segment;
+    candidate.windows.push(this.currentSegmentSpeakerId ? { ...window, rejudged: true } : window);
+    this._logGate("held", {
+      segments: candidate.count,
+      seconds: candidate.seconds.toFixed(1),
+      nearest: this._nearestTransientSimilarity(embedding),
+    });
+    return { speakerId: null, displayName: null, forced: false, backfill: [] };
+  }
+
+  _findCandidateMatch(embedding) {
+    let bestCandidate = null;
+    let bestSimilarity = -Infinity;
+    for (const candidate of this._candidates) {
+      const similarity = speakerEmbeddings.cosineSimilarity(embedding, candidate.centroid);
+      if (similarity > bestSimilarity) {
+        bestSimilarity = similarity;
+        bestCandidate = candidate;
+      }
+    }
+    return bestSimilarity >= this.candidateRule.matchThreshold ? bestCandidate : null;
+  }
+
+  _candidateHasEnoughEvidence(candidate, segmentSeconds) {
+    const { minSegments, minSeconds, soloSeconds } = this.candidateRule;
+    return (
+      (candidate.count >= minSegments && candidate.seconds >= minSeconds) ||
+      segmentSeconds >= soloSeconds
+    );
+  }
+
+  _dropWeakestCandidate() {
+    let weakest = this._candidates[0];
+    for (const candidate of this._candidates) {
+      if (candidate.seconds < weakest.seconds) weakest = candidate;
+    }
+    this._removeCandidate(weakest);
+    this._logGate("dropped", { segments: weakest.count, lines: weakest.windows.length });
+  }
+
+  _logGate(decision, details) {
+    debugLogger.debug("Live speaker gate", {
+      decision,
+      ...details,
+      candidates: this._candidates.length,
+      speakers: this.transientEmbeddings.size,
+    });
+  }
+
+  _nearestTransientSimilarity(embedding) {
+    const nearest = this._findNearestTransient(embedding);
+    if (!nearest) return null;
+    const centroid = this.transientEmbeddings.get(nearest);
+    return `${nearest} ${speakerEmbeddings.cosineSimilarity(embedding, centroid).toFixed(3)}`;
+  }
+
+  _removeCandidate(candidate) {
+    this._candidates = this._candidates.filter((other) => other !== candidate);
+  }
+
+  _findNearestTransient(embedding) {
+    let bestSpeakerId = null;
+    let bestSimilarity = -Infinity;
+    for (const [speakerId, centroid] of this._eligibleSpeakers()) {
+      const similarity = speakerEmbeddings.cosineSimilarity(embedding, centroid);
+      if (similarity > bestSimilarity) {
+        bestSimilarity = similarity;
+        bestSpeakerId = speakerId;
+      }
+    }
+    return bestSpeakerId;
+  }
 }
 
 const instance = new LiveSpeakerIdentifier();
 module.exports = instance;
 module.exports.LiveSpeakerIdentifier = LiveSpeakerIdentifier;
+module.exports.CANDIDATE_MIN_SEGMENTS = CANDIDATE_MIN_SEGMENTS;
+module.exports.CANDIDATE_MIN_SECONDS = CANDIDATE_MIN_SECONDS;
+module.exports.CANDIDATE_SOLO_SECONDS = CANDIDATE_SOLO_SECONDS;
+module.exports.MAX_CANDIDATES = MAX_CANDIDATES;
+module.exports.AUTO_MATCH_THRESHOLD = AUTO_MATCH_THRESHOLD;

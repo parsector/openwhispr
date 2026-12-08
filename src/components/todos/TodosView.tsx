@@ -164,9 +164,9 @@ export default function TodosView({
         <div className="mb-6 flex items-end justify-between gap-4">
           <div>
             <h1 className="text-2xl font-semibold tracking-tight">{t("todos.title")}</h1>
-            <p className="mt-1 text-sm text-muted-foreground">{t("todos.subtitle")}</p>
+            <p className="mt-1 text-sm text-secondary">{t("todos.subtitle")}</p>
           </div>
-          <label className="flex shrink-0 items-center gap-2 text-xs text-muted-foreground">
+          <label className="flex shrink-0 items-center gap-2 text-xs text-secondary">
             <input
               dir="ltr"
               type="checkbox"
@@ -177,7 +177,7 @@ export default function TodosView({
           </label>
         </div>
         {filter && (
-          <div className="mb-4 flex items-center gap-2 text-xs text-muted-foreground">
+          <div className="mb-4 flex items-center gap-2 text-xs text-secondary">
             <span>
               {filter.kind === "note" ? t("todos.sourceMeeting") : t("todos.person")}:{" "}
               {filter.value}
@@ -191,7 +191,7 @@ export default function TodosView({
             </button>
           </div>
         )}
-        <div className="mb-4 rounded-xl border border-border bg-background shadow-[0_3px_13px_color-mix(in_srgb,var(--color-foreground)_7%,transparent)] focus-within:ring-2 focus-within:ring-primary/25">
+        <div className="mb-4 rounded-xl border border-default bg-surface-primary shadow-[0_3px_13px_color-mix(in_srgb,var(--color-text-primary)_7%,transparent)] focus-within:ring-2 focus-within:ring-brand-solid/25">
           <button
             ref={triggerRef}
             type="button"
@@ -200,11 +200,11 @@ export default function TodosView({
               setComposerOpen(true);
               requestAnimationFrame(() => draftRef.current?.focus());
             }}
-            className="flex min-h-[45px] w-full items-center gap-[11px] px-[13px] text-left text-sm text-muted-foreground hover:text-foreground"
+            className="flex min-h-[45px] w-full items-center gap-[11px] px-[13px] text-left text-sm text-secondary hover:text-primary"
           >
             <span
               aria-hidden="true"
-              className="grid size-[21px] place-items-center rounded-full border border-border-hover text-lg font-light leading-none text-foreground"
+              className="grid size-[21px] place-items-center rounded-full border border-hover text-lg font-light leading-none text-primary"
             >
               <Plus size={14} />
             </span>
@@ -239,31 +239,31 @@ export default function TodosView({
                   triggerRef.current?.focus();
                 }}
                 onEnter={() => draftRef.current?.form?.requestSubmit()}
-                className="min-h-[45px] w-full resize-y rounded-md bg-transparent px-2 py-1 text-sm text-foreground outline-none focus:outline-none"
+                className="min-h-[45px] w-full resize-y rounded-md bg-transparent px-2 py-1 text-sm text-primary outline-none focus:outline-none"
               />
-              <div className="flex flex-wrap items-center gap-2 border-t border-border pt-2">
+              <div className="flex flex-wrap items-center gap-2 border-t border-default pt-2">
                 <input
                   dir="ltr"
                   type="date"
                   aria-label={t("todos.pickDate")}
                   value={dueDate}
                   onChange={(event) => setDueDate(event.target.value)}
-                  className="rounded-md border border-border bg-surface-1 px-2 py-1 text-xs text-foreground"
+                  className="rounded-md border border-default bg-surface-secondary px-2 py-1 text-xs text-primary"
                 />
                 <select
                   value={direction}
                   onChange={(event) => setDirection(event.target.value as "owe" | "waiting")}
                   aria-label={t("todos.direction")}
-                  className="rounded-md border border-border bg-surface-1 px-2 py-1 text-xs text-foreground"
+                  className="rounded-md border border-default bg-surface-secondary px-2 py-1 text-xs text-primary"
                 >
                   <option value="owe">{t("todos.iOwe")}</option>
                   <option value="waiting">{t("todos.waitingOn")}</option>
                 </select>
-                <span className="text-xs text-muted-foreground">Enter to save · Esc to close</span>
+                <span className="text-xs text-secondary">Enter to save · Esc to close</span>
                 <button
                   type="submit"
                   disabled={!draft.trim()}
-                  className="ms-auto rounded-md bg-foreground px-3 py-1.5 text-xs text-background disabled:opacity-50"
+                  className="ms-auto rounded-md bg-text-primary px-3 py-1.5 text-xs text-surface-primary disabled:opacity-50"
                 >
                   {t("todos.add")}
                 </button>
@@ -275,12 +275,12 @@ export default function TodosView({
         {undo && (
           <div
             role="status"
-            className="mb-4 flex items-center gap-4 rounded-xl bg-foreground px-4 py-2 text-xs text-background"
+            className="mb-4 flex items-center gap-4 rounded-xl bg-text-primary px-4 py-2 text-xs text-surface-primary"
           >
             <span>{t("todos.archived", { text: plainTodoText(undo.text) })}</span>
             <button
               type="button"
-              className="rounded px-1 font-bold text-background hover:bg-background/10 focus-visible:outline-2 focus-visible:outline-background"
+              className="rounded px-1 font-bold text-surface-primary hover:bg-surface-primary/10 focus-visible:outline-2 focus-visible:outline-surface-primary"
               onClick={async () => {
                 if (undoTimer.current) clearTimeout(undoTimer.current);
                 await window.electronAPI.commitmentsUpdate(undo.id, {
@@ -296,22 +296,22 @@ export default function TodosView({
           </div>
         )}
         {error && (
-          <p role="alert" className="mb-4 text-sm text-destructive">
+          <p role="alert" className="mb-4 text-sm text-red-solid">
             {t("todos.loadError")}: {error}
           </p>
         )}
         {deleteError && (
-          <p role="alert" className="mb-4 text-sm text-destructive">
+          <p role="alert" className="mb-4 text-sm text-red-solid">
             {deleteError}
           </p>
         )}
         {handoffError && (
-          <p role="alert" className="mb-4 text-sm text-destructive">
+          <p role="alert" className="mb-4 text-sm text-red-solid">
             {handoffError}
           </p>
         )}
         {!loading && !groups.length && (
-          <p className="py-16 text-center text-sm text-muted-foreground">
+          <p className="py-16 text-center text-sm text-secondary">
             {showArchived ? t("todos.emptyArchive") : t("todos.empty")}
           </p>
         )}
@@ -320,11 +320,11 @@ export default function TodosView({
             <section
               key={key}
               aria-labelledby={`${key}-heading`}
-              className={`pt-2.5 ${key === "overdue" ? "-mx-[13px] rounded-lg bg-input px-[13px] pb-[3px]" : ""}`}
+              className={`pt-2.5 ${key === "overdue" ? "-mx-[13px] rounded-lg bg-surface-primary px-[13px] pb-[3px]" : ""}`}
             >
               <h2
                 id={`${key}-heading`}
-                className={`flex items-baseline gap-[7px] text-[11px] font-bold leading-[1.4] tracking-[0.1em] [font-variant-caps:all-small-caps] ${key === "overdue" ? "text-foreground" : "text-muted-foreground"}`}
+                className={`flex items-baseline gap-[7px] text-[11px] font-bold leading-[1.4] tracking-[0.1em] [font-variant-caps:all-small-caps] ${key === "overdue" ? "text-primary" : "text-secondary"}`}
               >
                 {t(`todos.groups.${key}`)}{" "}
                 <span className="font-medium tracking-normal">{groupRows.length}</span>

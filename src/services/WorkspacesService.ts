@@ -2,6 +2,7 @@ import {
   CloudApiError,
   cloudGet,
   cloudPost,
+  cloudPostForAuthGeneration,
   cloudPatch,
   cloudDelete,
   type DataWrap,
@@ -21,9 +22,20 @@ export interface SeatPreview {
   seats_used: number;
   amount_due: number;
   currency: string;
+  member_seats?: number;
+  pending_seats?: number;
+  unit_amount?: number | null;
+  interval?: "monthly" | "annual" | null;
+  proration_amount?: number;
+  next_invoice_amount?: number;
+  next_invoice_date?: string | null;
 }
 
-export interface EnterpriseUpgradePreview {
+/** A paid plan a workspace can buy for all its members. */
+export type MemberPlanTier = "pro" | "business";
+
+/** What moving a subscribed workspace to another plan costs: Enterprise, or Pro and Business. */
+export interface PlanChangePreview {
   // Prorated difference in cents, collected on the next invoice (Stripe
   // create_prorations), not charged at confirmation time.
   prorated_amount: number;
@@ -40,20 +52,25 @@ async function list(): Promise<Workspace[]> {
   return res.data;
 }
 
-async function create(name: string): Promise<Workspace> {
-  const res = await cloudPost<DataWrap<Workspace>>("/api/workspaces", { name });
+async function create(name: string, options?: { discoverable?: boolean }): Promise<Workspace> {
+  const res = await cloudPost<DataWrap<Workspace>>("/api/workspaces", {
+    name,
+    ...(options?.discoverable ? { discoverable: true } : {}),
+  });
   return res.data;
 }
 
 /**
- * The account's default workspace, made with `name` the first time and returned as it is after
- * that. Null for an Enterprise member (`reason: "enterprise_managed"`), who gets none.
+ * The account's default workspace: one it made marked as its own, or one made with `name` when it
+ * is in none, and returned as it is after that. Null for an Enterprise member
+ * (`reason: "enterprise_managed"`) or someone already in another's workspace
+ * (`"workspace_member"`), who get none.
  */
 async function ensureDefault(name: string): Promise<Workspace | null> {
-  const res = await cloudPost<{ data: Workspace | null; reason?: "enterprise_managed" }>(
-    "/api/workspaces/default",
-    { name }
-  );
+  const res = await cloudPost<{
+    data: Workspace | null;
+    reason?: "enterprise_managed" | "workspace_member";
+  }>("/api/workspaces/default", { name });
   return res.data ?? null;
 }
 
@@ -71,8 +88,33 @@ async function isLost(workspaceId: string): Promise<boolean> {
   }
 }
 
-async function update(workspaceId: string, patch: { name?: string }): Promise<Workspace> {
+async function update(
+  workspaceId: string,
+  patch: {
+    name?: string;
+    discoverable_domains?: string[];
+    expected_discoverable_domains?: string[];
+  }
+): Promise<Workspace> {
   const res = await cloudPatch<DataWrap<Workspace>>(`/api/workspaces/${workspaceId}`, patch);
+  return res.data;
+}
+
+async function uploadIcon(
+  workspaceId: string,
+  data: string,
+  authGeneration: number
+): Promise<Workspace> {
+  const res = await cloudPostForAuthGeneration<DataWrap<Workspace>>(
+    `/api/workspaces/${workspaceId}/icon`,
+    { data },
+    authGeneration
+  );
+  return res.data;
+}
+
+async function removeIcon(workspaceId: string): Promise<Workspace> {
+  const res = await cloudDelete<DataWrap<Workspace>>(`/api/workspaces/${workspaceId}/icon`);
   return res.data;
 }
 
@@ -169,6 +211,8 @@ export const WorkspacesService = {
   ensureDefault,
   isLost,
   update,
+  uploadIcon,
+  removeIcon,
   remove,
   listMembers,
   updateMemberRole,

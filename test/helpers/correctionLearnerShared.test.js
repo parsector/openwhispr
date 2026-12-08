@@ -1,12 +1,23 @@
+const { createSessionOwners } = require("./harness/sessionOwners");
+const sessionOwners = createSessionOwners();
 const createTempDir = require("../lib/tempDir");
+
 const { withDevicePolicy } = require("./harness/devicePolicy");
+
 const test = require("node:test");
+
 const assert = require("node:assert/strict");
+
 const Module = require("node:module");
+
 const fs = require("node:fs");
+
 const os = require("node:os");
+
 const path = require("node:path");
+
 const { DatabaseSync } = require("node:sqlite");
+
 const { createRendererServer, installBrowserGlobals } = require("../lib/rendererTestHarness");
 
 // Auto-learn must not add a word the active workspace already applies, but a
@@ -16,9 +27,13 @@ const { createRendererServer, installBrowserGlobals } = require("../lib/renderer
 // eligible shared hints for Orukeet's own hotword budget.
 
 const handlersModulePath = require.resolve("../../src/helpers/ipcHandlers");
+
 const originalLoad = Module._load;
+
 const handlers = new Map();
+
 const userData = createTempDir(path.join(os.tmpdir(), "openwhispr-dictionary-hints-"));
+
 let tokenState = { token: null, generation: 0 };
 
 const electronStub = {
@@ -31,11 +46,18 @@ const electronStub = {
     requestSingleInstanceLock: () => true,
   },
   ipcMain: {
-    handle: (channel, fn) => handlers.set(channel, fn),
+    handle: (channel, fn) =>
+      handlers.set(
+        channel,
+        sessionOwners.trusting(channel, fn, () => tokenState.token)
+      ),
     on: () => {},
     removeHandler: () => {},
   },
-  net: { fetch: async () => ({ ok: true, status: 200, json: async () => ({}) }) },
+  net: {
+    fetch: async (url, init) =>
+      sessionOwners.answer(url, init) ?? { ok: true, status: 200, json: async () => ({}) },
+  },
   BrowserWindow: class BrowserWindow {
     static getAllWindows() {
       return [];
@@ -83,8 +105,11 @@ function anything() {
 }
 
 let Ctor;
+
 let target;
+
 let handlerThis;
+
 test.before(() => {
   delete require.cache[handlersModulePath];
   const IPCHandlers = require(handlersModulePath);
@@ -192,7 +217,12 @@ function setupOrukeet(t, accountId = "first-account") {
 
   // Keep provider binding and IPC registration real without booting policy,
   // retention, routines, or GPU detection.
-  for (const method of ["_initLocalModelPolicy", "_setupRetentionCleanup", "_logDetectedGpus", "setupRoutines"]) {
+  for (const method of [
+    "_initLocalModelPolicy",
+    "_setupRetentionCleanup",
+    "_logDetectedGpus",
+    "setupRoutines",
+  ]) {
     t.mock.method(Ctor.prototype, method, () => {});
   }
   const ipc = new Ctor(

@@ -63,7 +63,7 @@ export function CodeBlockActions({
       <div className="flex flex-wrap items-center gap-2">
         <Button size="sm" variant="outline" onClick={() => void copy()}>
           {copied ? (
-            <Check className="h-3.5 w-3.5 text-success" />
+            <Check className="h-3.5 w-3.5 text-green-solid" />
           ) : (
             <Copy className="h-3.5 w-3.5" />
           )}
@@ -78,9 +78,7 @@ export function CodeBlockActions({
       </div>
       {/* Not a <p>: a host's paragraph styles would resize it. */}
       {canPaste && (
-        <div className="mt-1.5 text-[11px] text-muted-foreground/80">
-          {t("skills.code.pasteNote")}
-        </div>
+        <div className="mt-1.5 text-[11px] text-secondary/80">{t("skills.code.pasteNote")}</div>
       )}
     </div>
   );

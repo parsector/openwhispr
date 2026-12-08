@@ -1,8 +1,15 @@
+const { createSessionOwners } = require("./harness/sessionOwners");
+const sessionOwners = createSessionOwners();
 const test = require("node:test");
+
 const assert = require("node:assert/strict");
+
 const Module = require("node:module");
+
 const { once } = require("node:events");
+
 const { BYOK_API_KEYS } = require("../../src/config/secretKeys");
+
 const { deferred } = require("./harness/deferred");
 
 const bindings = [
@@ -24,34 +31,51 @@ const bindings = [
     get: save.replace(/^save/, "get"),
   })),
 ];
+
 const handlers = new Map();
+
 const eventHandlers = new Map();
+
 const keys = new Map();
+
 const notifications = [];
+
 const editor = { id: 1 };
+
 const windows = [1, 2, 3].map((id) => ({
   id,
   isDestroyed: () => id === 3,
   webContents: { id, send: (...args) => notifications.push([id, ...args]) },
 }));
+
 const mintToken = async (key) => `token-${key}`;
+
 let fetchToken = mintToken;
+
 let authGeneration = 1;
+
 // The org's current verdict, as the policy manager would answer it: each
 // change carries a newer revision, so a lookup answered earlier can't undo it.
 const UNMANAGED_POLICY = { success: true, managed: false, accountId: "personal-account" };
+
 let policyRevision = 0;
+
 let workspacePolicy = { ...UNMANAGED_POLICY, authGeneration, revision: policyRevision };
+
 const {
   normalizeDeviceValues,
   defaultDevicePolicy,
 } = require("../../src/helpers/managedDevicePolicy");
+
 let deviceSnapshot = normalizeDeviceValues({});
+
 const deviceListeners = new Set();
+
 function setDeviceValues(values) {
   deviceSnapshot = normalizeDeviceValues(values);
   for (const listener of deviceListeners) listener(deviceSnapshot);
 }
+
 const environmentManager = Object.fromEntries(
   bindings.flatMap(({ get, save, storeKey }) => [
     [get, () => keys.get(storeKey) || ""],
@@ -117,21 +141,32 @@ class FakeStreaming {
     this.warmToken = null;
     return { text: "" };
   }
+  resetWarmIdleTimer(timeoutMs) {
+    this.idleTimerResets = (this.idleTimerResets || 0) + 1;
+    this.lastIdleTimeoutMs = timeoutMs;
+  }
 }
+
 FakeStreaming.normalizeLanguage =
   require("../../src/helpers/openaiRealtimeStreaming").normalizeLanguage;
+
 class FakeOrukeet extends FakeStreaming {}
 
 const modulePath = require.resolve("../../src/helpers/ipcHandlers");
+
 // Meetings resolve their streaming clients through this table instead.
 const meetingProvidersPath = require.resolve("../../src/helpers/meetingStreamingProviders");
+
 const streamingModules = [
   "./assemblyAiStreaming",
   "./deepgramStreaming",
   "./cortiStreaming",
+  "./elevenLabsStreaming",
   "./openaiRealtimeStreaming",
 ];
+
 const originalLoad = Module._load;
+
 const electron = {
   app: {
     getPath: () => "/tmp",
@@ -141,7 +176,11 @@ const electron = {
     isPackaged: false,
   },
   ipcMain: {
-    handle: (name, fn) => handlers.set(name, fn),
+    handle: (name, fn) =>
+      handlers.set(
+        name,
+        sessionOwners.trusting(name, fn, () => "account")
+      ),
     on: (name, fn) => eventHandlers.set(name, fn),
     removeHandler() {},
   },
@@ -152,14 +191,15 @@ const electron = {
   },
   net: {
     // BYOK mints present the saved key; managed ones present the account session.
-    fetch: async (url, init) => ({
-      ok: true,
-      json: async () => {
-        if (url.endsWith("/api/workspaces")) return { data: [] };
-        const token = await fetchToken(init.headers.Authorization);
-        return { token, clientSecret: token, clientSecrets: [token, token] };
+    fetch: async (url, init) =>
+      sessionOwners.answer(url, init) ?? {
+        ok: true,
+        json: async () => {
+          if (url.endsWith("/api/workspaces")) return { data: [] };
+          const token = await fetchToken(init.headers.Authorization);
+          return { token, clientSecret: token, clientSecrets: [token, token] };
+        },
       },
-    }),
   },
   shell: {},
   dialog: {},
@@ -167,6 +207,7 @@ const electron = {
   systemPreferences: { getMediaAccessStatus: () => "granted" },
   session: { fromPartition: () => ({}), defaultSession: { webRequest: { onBeforeRequest() {} } } },
 };
+
 Module._load = function (request, parent, isMain) {
   if (request === "electron") return electron;
   if (parent?.filename === meetingProvidersPath) {
@@ -210,13 +251,16 @@ Module._load = function (request, parent, isMain) {
   }
   return originalLoad.call(this, request, parent, isMain);
 };
+
 test.after(() => {
   Module._load = originalLoad;
 });
 
 // Loaded after the electron stub above, and shared with ipcHandlers so tests can mock it.
 const liveSpeakerIdentifier = require("../../src/helpers/liveSpeakerIdentifier");
+
 const { i18nMain } = require("../../src/helpers/i18nMain");
+
 const MeetingEchoLeakDetector = require("../../src/helpers/meetingEchoLeakDetector");
 
 function anything() {
@@ -229,6 +273,7 @@ function anything() {
     apply: () => anything(),
   });
 }
+
 const target = {
   _remoteProductRetirement: new AbortController(),
   _remoteCalendarsReady: false,
@@ -262,9 +307,11 @@ const target = {
     tenant: "base",
   }),
 };
+
 const handlersThis = new Proxy(target, {
   get: (value, property) => (property in value ? value[property] : anything()),
 });
+
 test.beforeEach(() => {
   setDeviceValues({});
   setWorkspacePolicy(UNMANAGED_POLICY);
@@ -280,6 +327,7 @@ test.before(async () => {
   IPCHandlers.prototype.setupHandlers.call(handlersThis);
   await target.refreshEffectivePolicy();
 });
+
 const invoke = (channel, ...args) => handlers.get(channel)({ sender: editor }, ...args);
 
 function revokeTranscription(restriction) {
@@ -494,6 +542,8 @@ test("local-only device policy refuses direct remote IPC despite saved keys and 
     "proxy-gemini-transcription",
     "proxy-xai-transcription",
     "proxy-mistral-transcription",
+    "proxy-assemblyai-transcription",
+    "proxy-elevenlabs-transcription",
   ]) {
     assert.equal((await invoke(channel, {})).code, "DEVICE_POLICY_BLOCKED", channel);
   }
@@ -771,24 +821,6 @@ function withManagedApi(t) {
 // Gemini keeps one connection, warm or live, so its start reports the reuse.
 const rodeWarm = (provider, property, result) =>
   provider === "gemini" ? result.usedWarmConnection : target[property].rodeWarm;
-
-test("every secret saver notifies peers by name only, including removal", async () => {
-  for (const { channel, storeKey, get } of bindings) {
-    for (const value of ["secret-sentinel", ""]) {
-      notifications.length = 0;
-      assert.deepEqual(await invoke(channel, value), { success: true });
-      assert.equal(environmentManager[get](), value);
-      assert.deepEqual(notifications, [[2, "api-key-updated", storeKey]]);
-      notifications.length = 0;
-      assert.deepEqual(await invoke(channel, value), { success: true });
-      assert.deepEqual(notifications, [], `${storeKey} re-saved unchanged`);
-    }
-  }
-  await assert.rejects(
-    () => invoke("save-custom-transcription-key", { key: "secret-sentinel" }),
-    TypeError
-  );
-});
 
 // provider, the instance it keeps, the saver of the key it reads, and the session
 // token that key mints.
@@ -1176,22 +1208,27 @@ test("an unknown realtime provider still fails closed", async () => {
 });
 
 // provider, the saver of the key both meeting streams authenticate with, the mode,
-// and the session token that key mints. Corti and Tinfoil read their saved
-// credentials whatever the mode says.
+// and the session token that key mints. Corti, Tinfoil and ElevenLabs read their
+// saved credentials whatever the mode says.
 const MEETING = [
   ["openai-realtime", "save-openai-key", "byok", (key) => key],
   ["assemblyai-realtime", "save-assemblyai-key", "byok", (key) => `token-${key}`],
   ["deepgram-realtime", "save-deepgram-key", "byok", (key) => key],
   ["corti-realtime", "save-corti-client-secret", "byok", (key) => `token-${key}`],
   ["tinfoil-realtime", "save-tinfoil-key", "byok", (key) => key],
+  ["elevenlabs-realtime", "save-elevenlabs-key", "byok", (key) => key],
   ["corti-realtime", "save-corti-client-secret", "openwhispr", (key) => `token-${key}`],
   ["tinfoil-realtime", "save-tinfoil-key", "openwhispr", (key) => key],
+  ["elevenlabs-realtime", "save-elevenlabs-key", "openwhispr", (key) => key],
 ];
+
 const meetingStreams = () => [target._meetingMicStreaming, target._meetingSystemStreaming];
+
 const assertMeetingStreams = ([mic, system]) => {
   assert.equal(target._meetingMicStreaming, mic);
   assert.equal(target._meetingSystemStreaming, system);
 };
+
 const setWorkspacePolicy = (snapshot) => {
   workspacePolicy = {
     ...snapshot,
@@ -1259,6 +1296,7 @@ test("a pending workspace decision applies new device denials selectively to mai
   assert.equal(allowedStream.isConnected, true);
   assert.equal(target.deepgramStreaming, allowedStream);
 });
+
 const REVOKED_MEETINGS = {
   success: true,
   managed: true,
@@ -1330,9 +1368,9 @@ for (const [provider, saveChannel, mode] of MEETING.filter(([name]) =>
   });
 }
 
-// Corti and Tinfoil never open a managed connection.
+// Corti, Tinfoil and ElevenLabs never open a managed connection.
 for (const [provider, saveChannel] of MEETING.filter(
-  ([name]) => !["corti-realtime", "tinfoil-realtime"].includes(name)
+  ([name]) => !["corti-realtime", "tinfoil-realtime", "elevenlabs-realtime"].includes(name)
 )) {
   test(`${provider}: a key save leaves a managed prepared meeting in place`, async (t) => {
     withManagedApi(t);
@@ -1619,18 +1657,20 @@ test("valid inference restrictions retire active provider streams without disabl
   assert.equal(current.policy.features.webSearchEnabled, true);
   assert.equal(current.policy.features.connectorsEnabled, true);
   assert.equal(current.policy.dataRetention.cloudBackupAllowed, true);
-  for (const channel of [
-    "proxy-xai-transcription",
-    "proxy-mistral-transcription",
-    "proxy-corti-transcription",
-    "proxy-tinfoil-transcription",
-    "proxy-gemini-transcription",
-  ])
-    assert.equal((await invoke(channel, {})).code, "DEVICE_POLICY_BLOCKED");
+  // Read from the registered handlers, so a provider added without its policy rule fails here.
+  const proxyChannels = [...handlers.keys()].filter((channel) =>
+    /^proxy-.+-transcription$/.test(channel)
+  );
+  assert.ok(proxyChannels.includes("proxy-elevenlabs-transcription"));
+  assert.ok(proxyChannels.includes("proxy-assemblyai-transcription"));
+  assert.ok(proxyChannels.includes("proxy-zoom-scribe-transcription"));
+  for (const channel of proxyChannels)
+    assert.equal((await invoke(channel, {})).code, "DEVICE_POLICY_BLOCKED", channel);
   for (const path of [
     "/api/reason",
     "/api/transcribe",
     "/api/agent/stream",
+    "/api/agent/screen-context",
     "/api/stt/orukeet/session",
   ])
     assert.equal(
@@ -1897,4 +1937,896 @@ test("provider connection revocation aborts its probe and prevents fallback tran
   assert.equal(result.code, "DEVICE_POLICY_BLOCKED");
   assert.equal(requests.length, 1);
   assert.equal(requests[0].signal.aborted, true);
+});
+
+// Renderers hear about a change from the environment manager's secret-key-changed event.
+test("every secret saver saves its key, including removal, without notifying windows itself", async () => {
+  for (const { channel, storeKey, get } of bindings) {
+    for (const value of ["secret-sentinel", ""]) {
+      notifications.length = 0;
+      assert.deepEqual(await invoke(channel, value), { success: true });
+      assert.equal(environmentManager[get](), value);
+      assert.deepEqual(await invoke(channel, value), { success: true });
+      assert.deepEqual(
+        notifications.filter(([, channel]) => channel === "api-key-updated"),
+        [],
+        storeKey
+      );
+    }
+  }
+  await assert.rejects(
+    () => invoke("save-custom-transcription-key", { key: "secret-sentinel" }),
+    TypeError
+  );
+});
+
+test("assemblyai: a warmup while already warm resets the warm idle timer", async () => {
+  target.assemblyAiStreaming = null;
+  invoke("save-assemblyai-key", "A");
+  await invoke("assemblyai-streaming-warmup", { mode: "byok" });
+  assert.equal(target.assemblyAiStreaming.hasWarmConnection(), true);
+  const result = await invoke("assemblyai-streaming-warmup", {
+    mode: "byok",
+    idleTimeoutMs: 60000,
+  });
+  assert.equal(result.alreadyWarm, true);
+  assert.equal(target.assemblyAiStreaming.idleTimerResets, 1);
+  assert.equal(target.assemblyAiStreaming.lastIdleTimeoutMs, 60000);
+});
+
+test("deepgram: a warmup while already warm resets the warm idle timer", async () => {
+  target.deepgramStreaming = null;
+  invoke("save-deepgram-key", "A");
+  await invoke("deepgram-streaming-warmup", { mode: "byok" });
+  assert.equal(target.deepgramStreaming.hasWarmConnection(), true);
+  const result = await invoke("deepgram-streaming-warmup", {
+    mode: "byok",
+    idleTimeoutMs: 45000,
+  });
+  assert.equal(result.alreadyWarm, true);
+  assert.equal(target.deepgramStreaming.idleTimerResets, 1);
+  assert.equal(target.deepgramStreaming.lastIdleTimeoutMs, 45000);
+});
+
+test("corti: a warmup while already warm resets the warm idle timer", async () => {
+  target.cortiStreaming = null;
+  invoke("save-corti-client-secret", "A");
+  await invoke("corti-streaming-warmup", { mode: "byok" });
+  assert.equal(target.cortiStreaming.hasWarmConnection(), true);
+  const result = await invoke("corti-streaming-warmup", {
+    mode: "byok",
+    idleTimeoutMs: 30000,
+  });
+  assert.equal(result.alreadyWarm, true);
+  assert.equal(target.cortiStreaming.idleTimerResets, 1);
+  assert.equal(target.cortiStreaming.lastIdleTimeoutMs, 30000);
+});
+
+test("gemini: idle warm connection closes on timeout and active start cancels the timer", async () => {
+  target.geminiStreaming = null;
+  invoke("save-gemini-key", "A");
+
+  const warmRes = await invoke("gemini-streaming-warmup", { mode: "byok", idleTimeoutMs: 40 });
+  assert.equal(warmRes.success, true);
+  assert.equal(target.geminiStreaming.isConnected, true);
+
+  await new Promise((resolve) => setTimeout(resolve, 80));
+  assert.equal(target.geminiStreaming.isConnected, false);
+
+  await invoke("gemini-streaming-warmup", { mode: "byok", idleTimeoutMs: 40 });
+  const startRes = await invoke("gemini-streaming-start", { mode: "byok" });
+  assert.equal(startRes.success, true);
+  assert.equal(startRes.usedWarmConnection, true);
+
+  await new Promise((resolve) => setTimeout(resolve, 80));
+  assert.equal(target.geminiStreaming.isConnected, true);
+
+  await invoke("gemini-streaming-stop");
+  assert.equal(target.geminiStreaming.isConnected, false);
+});
+
+test("Sarvam mic-only warmup preserves the existing socket's policy owner", async (t) => {
+  t.after(() => invoke("dictation-realtime-stop"));
+  invoke("save-openai-key", "A");
+  await invoke("dictation-realtime-warmup", { mode: "byok", provider: "openai-realtime" });
+  const owner = target._remoteStreamPolicies.get("_dictationStreaming");
+  assert.equal(owner.streaming, target._dictationStreaming);
+  await invoke("dictation-realtime-warmup", { mode: "byok", provider: "sarvam" });
+  assert.equal(target._remoteStreamPolicies.get("_dictationStreaming"), owner);
+});
+
+const waitFor = async (predicate) => {
+  for (let i = 0; i < 400 && !predicate(); i++) await new Promise((r) => setTimeout(r, 5));
+  assert.ok(predicate(), "condition never held");
+};
+
+const recordMeetingAudit = (t) => {
+  const audit = [];
+  const previous = target.meetingAuditLog;
+  target.meetingAuditLog = {
+    recordingStarted: (entry) => audit.push(["started", entry]),
+    recordingStopped: (entry) => audit.push(["stopped", entry]),
+    recordingRefused: (entry) => audit.push(["refused", entry]),
+  };
+  t.after(() => {
+    target.meetingAuditLog = previous;
+  });
+  return audit;
+};
+
+// Each track's connect waits on its own gate, so a test decides when (and whether) it lands.
+const gateMeetingConnects = (t) => {
+  const gates = [];
+  const tracks = [];
+  t.mock.method(FakeStreaming.prototype, "connect", function (credentials) {
+    const gate = deferred();
+    gates.push(gate);
+    tracks.push(this);
+    return gate.promise.then(() => {
+      this.token = credentials.apiKey;
+      this.isConnected = true;
+    });
+  });
+  return { gates, tracks };
+};
+
+const progressSender = (onProgress = () => {}) => {
+  const progress = [];
+  const sender = {
+    ...editor,
+    send(channel, id, phase) {
+      if (channel !== "meeting-transcription-start-progress") return;
+      progress.push([id, phase]);
+      onProgress(id, phase, sender);
+    },
+  };
+  return { sender, progress };
+};
+
+for (const outcome of ["recover", "exhaust", "stop", "refused"]) {
+  test(`cold meeting connection after a failed handshake: ${outcome}`, async (t) => {
+    resetMeeting(t);
+    invoke("save-openai-key", "test");
+    const tracks = [];
+    const options = { provider: "openai-realtime", mode: "byok", sessionId: "cold-start" };
+    let stopped;
+    const { sender, progress } = progressSender((id, phase, owner) => {
+      if (outcome === "stop" && phase === "retrying")
+        stopped = handlers.get("meeting-transcription-stop")({ sender: owner }, id, "user");
+    });
+    const connect = FakeStreaming.prototype.connect;
+    t.mock.method(FakeStreaming.prototype, "connect", async function (credentials) {
+      tracks.push(this);
+      // The microphone connects; the second track fails before it becomes ready.
+      if (tracks.length % 2 === 0 && (outcome !== "recover" || tracks.length === 2)) {
+        throw Object.assign(new Error("handshake failed"), {
+          code: outcome === "refused" ? "AUTH_REQUIRED" : "ETIMEDOUT",
+        });
+      }
+      return connect.call(this, credentials);
+    });
+    const result = await handlers.get("meeting-transcription-start")({ sender }, options);
+    await stopped;
+    assert.equal(result.success, outcome === "recover");
+    if (outcome === "exhaust") assert.equal(result.code, "MEETING_CONNECTION_RETRIES_EXHAUSTED");
+    if (outcome === "refused") assert.equal(result.code, "AUTH_REQUIRED");
+    const expectedRetries = { recover: 1, exhaust: 2, stop: 1, refused: 0 }[outcome];
+    assert.deepEqual(progress, [
+      [options.sessionId, "accepted"],
+      ...Array(expectedRetries).fill([options.sessionId, "retrying"]),
+    ]);
+    assert.equal(tracks.length, { recover: 4, exhaust: 6, stop: 2, refused: 2 }[outcome]);
+    const retired = outcome === "recover" ? tracks.slice(0, -2) : tracks;
+    assert.ok(retired.every((stream) => stream.disconnects === 1 && !stream.isConnected));
+    if (outcome === "recover") assertMeetingStreams(tracks.slice(-2));
+  });
+}
+
+test("a stop during the first connect attempt cancels it at once", async (t) => {
+  resetMeeting(t);
+  invoke("save-openai-key", "test");
+  const { gates, tracks } = gateMeetingConnects(t);
+  let stopped;
+  const { sender, progress } = progressSender((id, phase, owner) => {
+    if (phase === "accepted")
+      stopped = waitFor(() => gates.length === 2).then(() =>
+        handlers.get("meeting-transcription-stop")({ sender: owner }, id, "user")
+      );
+  });
+  const result = await handlers.get("meeting-transcription-start")(
+    { sender },
+    { provider: "openai-realtime", mode: "byok", sessionId: "stop-first" }
+  );
+  assert.equal(result.success, false);
+  assert.deepEqual(await stopped, { success: true });
+  assert.deepEqual(progress, [["stop-first", "accepted"]], "a stop is never retried");
+  assert.ok(tracks.every((stream) => stream.disconnects === 1));
+  for (const gate of gates) gate.resolve();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(target._meetingMicStreaming, null, "a connect landing after the stop is not used");
+});
+
+test("a fatal provider error on a ready track ends the start without retrying", async (t) => {
+  resetMeeting(t);
+  invoke("save-openai-key", "test");
+  const tracks = [];
+  const systemReady = deferred();
+  t.mock.method(FakeStreaming.prototype, "connect", async function () {
+    tracks.push(this);
+    if (tracks.length === 2) return systemReady.promise.then(() => (this.isConnected = true));
+    this.isConnected = true;
+    // Ready, then refused (ElevenLabs reports a used-up quota this way) while system connects.
+    setImmediate(() =>
+      this.onConnectionLost(
+        Object.assign(new Error("Quota exceeded"), {
+          code: "PROVIDER_QUOTA_EXHAUSTED",
+          fatal: true,
+        })
+      )
+    );
+  });
+  const { sender, progress } = progressSender();
+  const result = await handlers.get("meeting-transcription-start")(
+    { sender },
+    { provider: "openai-realtime", mode: "byok", sessionId: "fatal-ready" }
+  );
+  assert.equal(result.code, "PROVIDER_QUOTA_EXHAUSTED");
+  assert.equal(result.error, "Quota exceeded");
+  assert.deepEqual(progress, [["fatal-ready", "accepted"]]);
+  assert.ok(tracks.every((stream) => stream.disconnects === 1));
+  systemReady.resolve();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(target._meetingMicStreaming, null, "the refused track was never published");
+});
+
+for (const [label, emit, expectedError] of [
+  [
+    "onError before close",
+    (track) => {
+      track.onError(new Error("Invalid API key"));
+      track.onConnectionLost(new Error("Connection lost (code: 1008)"));
+    },
+    "Invalid API key",
+  ],
+  [
+    "intentional 1008 close",
+    (track) => {
+      track.onConnectionLost(new Error("Connection lost (code: 1008)"));
+    },
+    "Connection lost (code: 1008)",
+  ],
+]) {
+  test(`a ready track ${label} ends the start without retrying`, async (t) => {
+    resetMeeting(t);
+    invoke("save-openai-key", "test");
+    const tracks = [];
+    const systemReady = deferred();
+    t.mock.method(FakeStreaming.prototype, "connect", async function () {
+      tracks.push(this);
+      if (tracks.length === 2) return systemReady.promise.then(() => (this.isConnected = true));
+      this.isConnected = true;
+      setImmediate(() => emit(this));
+    });
+    const { sender, progress } = progressSender();
+    const result = await handlers.get("meeting-transcription-start")(
+      { sender },
+      { provider: "openai-realtime", mode: "byok", sessionId: `refusal-${label}` }
+    );
+    assert.equal(result.success, false, label);
+    assert.equal(result.error, expectedError, label);
+    assert.deepEqual(progress, [[`refusal-${label}`, "accepted"]], label);
+    systemReady.resolve();
+    await new Promise((resolve) => setImmediate(resolve));
+  });
+}
+
+test("a ready track that drops before its sibling connects is retried", async (t) => {
+  resetMeeting(t);
+  invoke("save-openai-key", "test");
+  const tracks = [];
+  const connect = FakeStreaming.prototype.connect;
+  t.mock.method(FakeStreaming.prototype, "connect", async function (credentials) {
+    const track = tracks.push(this);
+    await connect.call(this, credentials);
+    if (track === 1) {
+      this.isConnected = false;
+      this.onConnectionLost(new Error("Connection lost (code: 1006)"));
+    }
+  });
+  const { sender, progress } = progressSender();
+  const result = await handlers.get("meeting-transcription-start")(
+    { sender },
+    { provider: "openai-realtime", mode: "byok", sessionId: "dropped-ready" }
+  );
+  assert.equal(result.success, true);
+  assert.deepEqual(
+    progress.map(([, phase]) => phase),
+    ["accepted", "retrying"]
+  );
+  assertMeetingStreams(tracks.slice(-2));
+});
+
+test("the device turning local-only during a cold handshake refuses the start", async (t) => {
+  resetMeeting(t);
+  t.after(() => setDeviceValues({}));
+  invoke("save-openai-key", "test");
+  const audit = recordMeetingAudit(t);
+  const { gates, tracks } = gateMeetingConnects(t);
+  const started = handlers.get("meeting-transcription-start")(
+    { sender: progressSender().sender },
+    { provider: "openai-realtime", mode: "byok", sessionId: "local-only", startSource: "manual" }
+  );
+  await waitFor(() => gates.length === 2);
+  assert.equal(target._isRemoteMeetingStartInProgress(), true);
+  setDeviceValues({ RequireSignIn: false });
+  assert.equal(target.effectivePolicyManager.getCurrent().localOnly, true);
+  for (const gate of gates) gate.resolve();
+  const result = await started;
+  assert.equal(result.success, false);
+  assert.equal(result.code, "DEVICE_POLICY_BLOCKED");
+  assert.equal(target._meetingMicStreaming, null);
+  assert.equal(target._meetingSystemStreaming, null);
+  // A failed remote start leaves nothing that would later stop a local-model start.
+  assert.equal(target._isRemoteMeetingStartInProgress(), false);
+  assert.ok(tracks.every((stream) => !stream.isConnected));
+  assert.deepEqual(
+    audit.map(([kind, entry]) => [kind, entry.reason]),
+    [["refused", "DEVICE_POLICY_BLOCKED"]]
+  );
+});
+
+test("a policy refusal during a start's token mint keeps its own reason", async (t) => {
+  resetMeeting(t);
+  withManagedApi(t);
+  t.after(() => {
+    setDeviceValues({});
+    fetchToken = mintToken;
+  });
+  const audit = recordMeetingAudit(t);
+  const mint = deferred();
+  let minted = 0;
+  fetchToken = async (key) => {
+    minted++;
+    await mint.promise;
+    return mintToken(key);
+  };
+  const started = handlers.get("meeting-transcription-start")(
+    { sender: progressSender().sender },
+    { provider: "openai-realtime", mode: "openwhispr", sessionId: "mint-refused" }
+  );
+  await waitFor(() => minted > 0);
+  const policy = defaultDevicePolicy();
+  policy.transcription.allowedModes = ["local"];
+  setDeviceValues({ Policy: JSON.stringify(policy) });
+  mint.resolve();
+  const result = await started;
+  assert.equal(result.code, "DEVICE_POLICY_BLOCKED");
+  assert.deepEqual(
+    audit.map(([kind, entry]) => [kind, entry.reason]),
+    [["refused", "DEVICE_POLICY_BLOCKED"]]
+  );
+});
+
+test("the device turning local-only during a start's token request refuses the start", async (t) => {
+  resetMeeting(t);
+  withManagedApi(t);
+  t.after(() => {
+    setDeviceValues({});
+    fetchToken = mintToken;
+  });
+  const audit = recordMeetingAudit(t);
+  const mint = deferred();
+  let minted = 0;
+  // Retiring remote work aborts the request in flight, which net.fetch rejects.
+  fetchToken = async () => {
+    minted++;
+    await mint.promise;
+    throw new DOMException("This operation was aborted", "AbortError");
+  };
+  const started = handlers.get("meeting-transcription-start")(
+    { sender: progressSender().sender },
+    { provider: "openai-realtime", mode: "openwhispr", sessionId: "mint-local-only" }
+  );
+  await waitFor(() => minted > 0);
+  setDeviceValues({ RequireSignIn: false });
+  mint.resolve();
+  const result = await started;
+  assert.equal(result.code, "DEVICE_POLICY_BLOCKED");
+  assert.deepEqual(
+    audit.map(([kind, entry]) => [kind, entry.reason]),
+    [["refused", "DEVICE_POLICY_BLOCKED"]]
+  );
+});
+
+test("losing the owning window during a retry ends the start without another attempt", async (t) => {
+  resetMeeting(t);
+  invoke("save-openai-key", "test");
+  const { EventEmitter } = require("node:events");
+  const owner = Object.assign(new EventEmitter(), { id: 1, isDestroyed: () => false });
+  const phases = [];
+  owner.send = (channel, _id, phase) => {
+    if (channel !== "meeting-transcription-start-progress") return;
+    phases.push(phase);
+    if (phase === "retrying") setImmediate(() => owner.emit("destroyed"));
+  };
+  const tracks = [];
+  t.mock.method(FakeStreaming.prototype, "connect", async function () {
+    tracks.push(this);
+    throw Object.assign(new Error("handshake timed out"), { networkCode: "ETIMEDOUT" });
+  });
+  const startedAt = Date.now();
+  const result = await handlers.get("meeting-transcription-start")(
+    { sender: owner },
+    { provider: "openai-realtime", mode: "byok", sessionId: "owner-lost" }
+  );
+  assert.equal(result.success, false);
+  assert.deepEqual(phases, ["accepted", "retrying"]);
+  assert.equal(tracks.length, 2, "no attempt after the window went away");
+  assert.ok(Date.now() - startedAt < 900, "the 1 s wait was cut short");
+});
+
+test("quitting ends a meeting start that is still connecting", async (t) => {
+  resetMeeting(t);
+  invoke("save-openai-key", "test");
+  const audit = recordMeetingAudit(t);
+  const { gates, tracks } = gateMeetingConnects(t);
+  const started = handlers.get("meeting-transcription-start")(
+    { sender: progressSender().sender },
+    { provider: "openai-realtime", mode: "byok", sessionId: "quitting" }
+  );
+  await waitFor(() => gates.length === 2);
+  await target.stopMeetingStartsForQuit();
+  const result = await started;
+  assert.equal(result.success, false);
+  assert.ok(tracks.every((stream) => stream.disconnects === 1));
+  for (const gate of gates) gate.resolve();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(target._meetingMicStreaming, null);
+  assert.deepEqual(audit, [], "nothing went live, so nothing is logged");
+});
+
+test("a fatal provider error ends the meeting once without reconnecting", async (t) => {
+  resetMeeting(t);
+  invoke("save-deepgram-key", "A");
+  const options = { provider: "deepgram-realtime", mode: "byok" };
+  await invoke("meeting-transcription-start", options);
+  const live = meetingStreams();
+  const notified = notifications.length;
+  // A used-up quota sits behind both sockets.
+  const error = Object.assign(new Error("Quota used up"), { fatal: true });
+  for (const streaming of live) streaming.onConnectionLost(error);
+  await new Promise(setImmediate);
+  assertMeetingStreams(live);
+  assert.deepEqual(
+    notifications
+      .slice(notified)
+      .filter(([, channel]) => channel === "meeting-transcription-fatal-error"),
+    [[2, "meeting-transcription-fatal-error", "Quota used up"]]
+  );
+});
+
+// Session start is what turns automatic mode on: a note with no speaker count
+// uses the full remote-speaker limit. A known count limits the available slots.
+// A promoted voice replays its earlier windows as retroactive identifications.
+const useNoteSpeakerConfig = (t, note) => {
+  const IPCHandlers = require(modulePath);
+  const methods = [
+    "_resolveInitialMeetingSpeakerConfig",
+    "_noteExpectedSpeakerCountOrNull",
+    "_parseNonSelfParticipants",
+    "_resolveOneOnOneOtherParticipant",
+  ];
+  for (const method of methods) target[method] = IPCHandlers.prototype[method];
+  target.activeMeetingSpeakerConfig = null;
+  target.speakerDiarizationEnabled = true;
+  note = { id: 41, ...note };
+  target.databaseManager = {
+    getNote: () => note,
+    getGoogleAccounts: () => [],
+    getSpeakerProfiles: () => [],
+    getSpeakerMappings: () => [],
+  };
+  t.after(() => {
+    for (const method of methods) delete target[method];
+    delete target.activeMeetingSpeakerConfig;
+    delete target.speakerDiarizationEnabled;
+    delete target.databaseManager;
+  });
+};
+
+for (const [label, note, limit] of [
+  ["no speaker count", {}, { maxSpeakers: 8, gated: undefined }],
+  ["a speaker count", { expected_speaker_count: 3 }, { maxSpeakers: 8, gated: undefined }],
+]) {
+  test(`a meeting on a note with ${label} starts live identification with its limit`, async (t) => {
+    resetMeeting(t);
+    invoke("save-deepgram-key", "A");
+    useNoteSpeakerConfig(t, note);
+    t.mock.method(liveSpeakerIdentifier, "isAvailable", () => true);
+    const liveStart = t.mock.method(liveSpeakerIdentifier, "start", async () => false);
+
+    const options = { provider: "deepgram-realtime", mode: "byok", noteId: 41 };
+    assert.equal((await invoke("meeting-transcription-start", options)).success, true);
+    const startOptions = liveStart.mock.calls[0].arguments[1];
+    assert.deepEqual({ maxSpeakers: startOptions.maxSpeakers, gated: startOptions.gated }, limit);
+  });
+}
+
+test("a retroactive identification reaches the renderer marked retroactive", async (t) => {
+  resetMeeting(t);
+  invoke("save-deepgram-key", "A");
+  useNoteSpeakerConfig(t, {});
+  t.mock.method(liveSpeakerIdentifier, "isAvailable", () => true);
+  t.mock.method(liveSpeakerIdentifier, "feedAudio", async () => {});
+  t.mock.method(liveSpeakerIdentifier, "stop", async () => null);
+  let onIdentified = null;
+  t.mock.method(liveSpeakerIdentifier, "start", async (callback) => {
+    onIdentified = callback;
+    return true;
+  });
+
+  const options = { provider: "deepgram-realtime", mode: "byok", noteId: 41 };
+  assert.equal((await invoke("meeting-transcription-start", options)).success, true);
+  // The first system chunk anchors identification times; nothing is sent before it.
+  for (const streaming of meetingStreams()) streaming.sendAudio = () => true;
+  eventHandlers.get("meeting-transcription-send")(
+    { sender: editor },
+    new Uint8Array(4800).buffer,
+    "system"
+  );
+  notifications.length = 0;
+  onIdentified({
+    cohort: "system",
+    speakerId: "speaker_1",
+    startTime: 1,
+    endTime: 4,
+    retroactive: true,
+  });
+  const identified = notifications.filter(
+    ([, channel]) => channel === "meeting-speaker-identified"
+  );
+  assert.equal(identified.length, 1);
+  assert.equal(identified[0][2].speakerId, "speaker_1");
+  assert.equal(identified[0][2].retroactive, true);
+  // Converted to wall-clock times like any other identification.
+  assert.equal(identified[0][2].endTime - identified[0][2].startTime, 3000);
+});
+
+// Binding the attendee would rename the voice from its next window on.
+test("a one-on-one voice a stored profile names keeps that name", async (t) => {
+  resetMeeting(t);
+  invoke("save-deepgram-key", "A");
+  useNoteSpeakerConfig(t, {
+    participants: JSON.stringify([{ displayName: "Bob", email: "bob@example.com" }]),
+  });
+  target.databaseManager.upsertSpeakerProfile = () => ({ id: 7 });
+  target._resolveMeetingSpeakerIndexBase = () => 0;
+  t.after(() => delete target._resolveMeetingSpeakerIndexBase);
+  t.mock.method(liveSpeakerIdentifier, "isAvailable", () => true);
+  t.mock.method(liveSpeakerIdentifier, "feedAudio", async () => {});
+  t.mock.method(liveSpeakerIdentifier, "stop", async () => null);
+  t.mock.method(liveSpeakerIdentifier, "getSpeakerEmbedding", () => new Float32Array(4));
+  const mapSpeaker = t.mock.method(liveSpeakerIdentifier, "mapSpeaker", () => true);
+  let onIdentified = null;
+  t.mock.method(liveSpeakerIdentifier, "start", async (callback) => {
+    onIdentified = callback;
+    return true;
+  });
+
+  const options = { provider: "deepgram-realtime", mode: "byok", noteId: 41 };
+  assert.equal((await invoke("meeting-transcription-start", options)).success, true);
+  for (const streaming of meetingStreams()) streaming.sendAudio = () => true;
+  eventHandlers.get("meeting-transcription-send")(
+    { sender: editor },
+    new Uint8Array(4800).buffer,
+    "system"
+  );
+  notifications.length = 0;
+  onIdentified({
+    cohort: "system",
+    speakerId: "speaker_0",
+    displayName: "Robert",
+    speakerDecision: {
+      noteId: 41,
+      source: "note",
+      rawRoster: JSON.stringify([{ displayName: "Bob", email: "bob@example.com" }]),
+      rosterRevision: 0,
+      acceptedProfileId: 7,
+      eligibleProfileIds: [7],
+    },
+    startTime: 1,
+    endTime: 4,
+  });
+  const identified = notifications.filter(
+    ([, channel]) => channel === "meeting-speaker-identified"
+  );
+  assert.equal(identified[0][2].displayName, "Robert");
+  assert.equal(mapSpeaker.mock.callCount(), 0);
+});
+
+// #3029: main writes each meeting start, stop and refusal to the local audit log.
+test("meeting starts, stops and refusals reach the audit log with their source and reason", async (t) => {
+  resetMeeting(t);
+  const audit = [];
+  target.meetingAuditLog = {
+    recordingStarted: (entry) => audit.push(["started", entry]),
+    recordingStopped: (entry) => audit.push(["stopped", entry]),
+    recordingRefused: (entry) => audit.push(["refused", entry]),
+  };
+  t.after(() => {
+    delete target.meetingAuditLog;
+  });
+  invoke("save-deepgram-key", "A");
+  const options = {
+    provider: "deepgram-realtime",
+    mode: "byok",
+    noteId: 12,
+    startSource: "record-button",
+  };
+
+  const start = (sessionId) => invoke("meeting-transcription-start", { ...options, sessionId });
+  assert.equal((await start("audit-1")).success, true);
+  await invoke("meeting-transcription-stop", "audit-1", "auto-end");
+  assert.equal((await start("audit-1b")).success, true);
+  await invoke("meeting-transcription-stop", "audit-1b", "app-quit");
+  assert.equal((await start("audit-1c")).success, true);
+  await invoke("meeting-transcription-stop", "audit-1c", "window-lost");
+  assert.equal((await start("audit-1d")).success, true);
+  target._stopMeetingForPolicy("accountChanged");
+  await invoke("meeting-transcription-stop", "audit-1d");
+  assert.equal((await start("audit-1e")).success, true);
+  target._stopMeetingForPolicy("workspaceChanged");
+  await invoke("meeting-transcription-stop", "audit-1e");
+  assert.equal((await start("audit-2")).success, true);
+  setWorkspacePolicy(REVOKED_MEETINGS);
+  await invoke("meeting-transcription-stop", "audit-2");
+  assert.equal((await start("audit-3")).code, "POLICY_MEETING_RECORDING_DISABLED");
+  await invoke("start-manual-meeting");
+  await invoke("meeting-recording-refused", {
+    noteId: 3,
+    startSource: "new-note",
+    reason: "policyRestricted",
+  });
+
+  const disabled = "POLICY_MEETING_RECORDING_DISABLED";
+  assert.deepEqual(audit, [
+    ["started", { sessionId: "audit-1", noteId: 12, trigger: "record-button" }],
+    ["stopped", { sessionId: "audit-1", reason: "auto-end" }],
+    ["started", { sessionId: "audit-1b", noteId: 12, trigger: "record-button" }],
+    ["stopped", { sessionId: "audit-1b", reason: null }],
+    ["started", { sessionId: "audit-1c", noteId: 12, trigger: "record-button" }],
+    ["stopped", { sessionId: "audit-1c", reason: null }],
+    ["started", { sessionId: "audit-1d", noteId: 12, trigger: "record-button" }],
+    ["stopped", { sessionId: "audit-1d", reason: "account-change" }],
+    ["started", { sessionId: "audit-1e", noteId: 12, trigger: "record-button" }],
+    ["stopped", { sessionId: "audit-1e", reason: "account-change" }],
+    ["started", { sessionId: "audit-2", noteId: 12, trigger: "record-button" }],
+    ["stopped", { sessionId: "audit-2", reason: "policy" }],
+    ["refused", { noteId: 12, trigger: "record-button", reason: disabled }],
+    ["refused", { noteId: undefined, trigger: "pill", reason: disabled }],
+    ["refused", { noteId: 3, trigger: "new-note", reason: "policyRestricted" }],
+  ]);
+});
+
+// #3029: a start main refuses for a provider the policy doesn't allow is a
+// policy block too, so it reaches the audit log with its code.
+test("a meeting start the policy blocks for its provider reaches the audit log", async (t) => {
+  resetMeeting(t);
+  const audit = [];
+  target.meetingAuditLog = {
+    recordingStarted: (entry) => audit.push(["started", entry]),
+    recordingStopped: (entry) => audit.push(["stopped", entry]),
+    recordingRefused: (entry) => audit.push(["refused", entry]),
+  };
+  t.after(() => {
+    delete target.meetingAuditLog;
+  });
+  invoke("save-deepgram-key", "A");
+  const policy = defaultDevicePolicy();
+  policy.transcription.allowedByokProviders = ["openai"];
+  setWorkspacePolicy({ success: true, managed: true, policy });
+
+  const result = await invoke("meeting-transcription-start", {
+    provider: "deepgram-realtime",
+    mode: "byok",
+    noteId: 5,
+    startSource: "hotkey",
+    sessionId: "audit-blocked",
+  });
+
+  assert.equal(result.code, "DEVICE_POLICY_BLOCKED");
+  assert.deepEqual(audit, [
+    ["refused", { noteId: 5, trigger: "hotkey", reason: "DEVICE_POLICY_BLOCKED" }],
+  ]);
+});
+
+test("a calendar guest revokes the admitted recording and the backend refuses a direct restart", async (t) => {
+  resetMeeting(t);
+  const invite = { attendees: '[{"email":"member@internal.test"}]', attendees_count: 1 };
+  const policy = defaultDevicePolicy();
+  policy.meetings = { externalAttendees: "blocked", internalDomains: ["internal.test"] };
+  setWorkspacePolicy({ success: true, managed: true, policy });
+  // Only note/event lookups are real inputs to this policy. Other meeting
+  // setup calls use the same stand-ins as the provider lifecycle tests.
+  target.databaseManager = new Proxy(
+    {
+      getNote: () => ({ calendar_event_id: "invite" }),
+      getCalendarEventById: () => invite,
+    },
+    { get: (value, property) => (property in value ? value[property] : anything()) }
+  );
+  const notices = [];
+  editor.send = (channel, payload) => notices.push([channel, payload]);
+  t.after(() => {
+    delete target.databaseManager;
+    delete editor.send;
+  });
+  invoke("save-deepgram-key", "A");
+  const options = {
+    provider: "deepgram-realtime",
+    mode: "byok",
+    sessionId: "guest-check",
+    noteId: 37,
+  };
+  assert.deepEqual(await invoke("check-meeting-recording-start", options), { success: true });
+  assert.equal((await invoke("meeting-transcription-start", options)).success, true);
+  const streams = meetingStreams();
+  invite.attendees = '[{"email":"guest@other.test"}]';
+  target._meetingAdmission.recheck();
+  target._meetingAdmission.recheck();
+  assert.ok(streams.every((stream) => !stream.isConnected));
+  assert.deepEqual(
+    notices.filter(([channel]) => channel === "meeting-recording-admission-revoked"),
+    [
+      [
+        "meeting-recording-admission-revoked",
+        { sessionId: "guest-check", code: "POLICY_EXTERNAL_ATTENDEES" },
+      ],
+    ]
+  );
+  await invoke("meeting-transcription-stop", options.sessionId, "policy");
+  assert.equal(
+    (await invoke("check-meeting-recording-start", options)).code,
+    "POLICY_EXTERNAL_ATTENDEES"
+  );
+  assert.equal((await invoke("meeting-transcription-start", options)).success, false);
+});
+
+test("an in-person confirmation surfaces the control panel before asking", async (t) => {
+  const policy = defaultDevicePolicy();
+  policy.meetings = { externalAttendees: "blocked", internalDomains: ["internal.test"] };
+  setWorkspacePolicy({ success: true, managed: true, policy });
+  const calls = [];
+  target.databaseManager = { getNote: () => ({ calendar_event_id: null }) };
+  // The meeting hotkey leaves the panel behind the call it was pressed in.
+  target.windowManager = {
+    controlPanelWindow: windows[1],
+    showControlPanel: (options) => calls.push(["panel", options]),
+  };
+  electron.dialog.showMessageBox = async (parent) => {
+    calls.push(["sheet", parent.id]);
+    return { response: 1 };
+  };
+  t.after(() => {
+    delete target.databaseManager;
+    delete target.windowManager;
+    delete electron.dialog.showMessageBox;
+  });
+  assert.equal(
+    (await invoke("check-meeting-recording-start", { sessionId: "in-person", noteId: 41 })).code,
+    "AUDIO_OPERATION_CANCELLED"
+  );
+  assert.deepEqual(calls, [
+    ["panel", undefined],
+    ["sheet", 2],
+  ]);
+});
+
+test("a local decode retains its speaker through a later identification and meeting stop", async (t) => {
+  resetMeeting(t);
+  useNoteSpeakerConfig(t, {});
+  target.databaseManager.getSpeakerProfiles = () => [
+    {
+      id: 7,
+      display_name: "Ana",
+      email: "ana@example.com",
+      voice_usable: 1,
+      embedding: new Float32Array([1, 0, 0, 0]),
+    },
+  ];
+  t.mock.timers.enable({ apis: ["setInterval"] });
+  t.mock.method(liveSpeakerIdentifier, "isAvailable", () => true);
+  t.mock.method(liveSpeakerIdentifier, "feedAudio", async () => {});
+  t.mock.method(liveSpeakerIdentifier, "stop", async () => null);
+  let identify;
+  t.mock.method(liveSpeakerIdentifier, "start", async (callback) => {
+    identify = callback;
+    return true;
+  });
+
+  target._localModelPolicy = null;
+  target._activeLocalMeetingLease = null;
+  const decode = deferred();
+  let decoding = false;
+  target.parakeetManager = {
+    isModelDownloaded: () => true,
+    transcribeLocalParakeet: () => {
+      decoding = true;
+      return decode.promise;
+    },
+  };
+  let saved;
+  target._startOrSkipDiarization = (_id, _pcm, _start, segments) => {
+    saved = segments;
+  };
+  t.after(() => {
+    delete target.parakeetManager;
+    delete target._localModelPolicy;
+    delete target._activeLocalMeetingLease;
+    delete target._startOrSkipDiarization;
+  });
+
+  const started = await invoke("meeting-transcription-start", {
+    provider: "local",
+    localProvider: "nvidia",
+    noteId: 41,
+  });
+  assert.equal(started.success, true);
+  const capturedAt = Date.now();
+  const audio = new Int16Array(24_000).fill(2000);
+  eventHandlers.get("meeting-transcription-send")(
+    { sender: editor },
+    audio.buffer,
+    "system",
+    capturedAt
+  );
+  identify({
+    cohort: "system",
+    speakerId: "speaker_0",
+    displayName: "Ana",
+    speakerDecision: {
+      ...require("../../src/helpers/noteSpeakerScope").readScope(target.databaseManager, 41),
+      acceptedProfileId: 7,
+      eligibleProfileIds: [7],
+    },
+    startTime: 0,
+    endTime: 1,
+  });
+  t.mock.timers.tick(5000);
+  try {
+    await new Promise(setImmediate);
+    assert.equal(decoding, true);
+    identify({ cohort: "system", speakerId: "speaker_1", startTime: 125, endTime: 130 });
+    const sent = notifications.findLast(([, channel]) => channel === "meeting-speaker-identified");
+    assert.equal(sent[2].retainFromTime, capturedAt);
+  } finally {
+    decode.resolve({ success: true, text: "Delayed audio" });
+  }
+  assert.equal((await invoke("meeting-transcription-stop")).success, true);
+  assert.equal(saved[0].text, "Delayed audio");
+  assert.equal(saved[0].speaker, "speaker_0");
+  assert.equal(saved[0].speakerName, "Ana");
+});
+
+test("fork capture refuses early upload and active-window metadata at the real IPC", async (t) => {
+  target.textEditMonitor = null;
+  t.after(() => delete target.textEditMonitor);
+  const capture = require("../../src/helpers/screenContextCapture");
+  const bounds = [];
+  const requests = [];
+  t.mock.method(capture, "captureActiveDisplay", async (value) => {
+    bounds.push(value);
+    return { mediaType: "image/jpeg", data: "local-image" };
+  });
+  t.mock.method(electron.net, "fetch", async (...args) => {
+    requests.push(args);
+    throw new Error("capture must not send");
+  });
+  const result = await invoke("capture-screen-context", { preuploadCloud: true });
+  assert.deepEqual(bounds, [null]);
+  assert.equal(result.data, "local-image");
+  assert.equal(result.activeWindow, undefined);
+  assert.equal(result.screenContextId, undefined);
+  await new Promise(setImmediate);
+  assert.deepEqual(requests, []);
 });

@@ -1,7 +1,19 @@
+function summaryCallout(tree) {
+  let callout = null;
+  walk(tree, (node) => {
+    if (!callout && "onAskSubmit" in node.props) callout = node.props.callout;
+  });
+  return callout;
+}
+
 const assert = require("node:assert/strict");
+
 const test = require("node:test");
+
 const React = require("react");
+
 const { createRoot } = require("react-dom/client");
+
 const {
   createRendererServer,
   installBrowserGlobals,
@@ -42,11 +54,11 @@ function collectEditorValues(tree) {
 
 function activeSegment(segments) {
   // The active tab is the one rendered with the full-strength label colour;
-  // the inactive ones get text-foreground/60.
+  // the inactive ones get text-primary/60.
   const active = [];
   for (const [value, node] of segments) {
     const className = String(node.props.className ?? "");
-    if (/(^|\s)text-foreground($|\s)/.test(className)) active.push(value);
+    if (/(^|\s)text-primary($|\s)/.test(className)) active.push(value);
   }
   return active;
 }
@@ -290,6 +302,7 @@ const TEMPLATE = {
   output: null,
   translation_key: "notes.actions.builtin.detailedNotes",
 };
+
 const DEFAULT_TEMPLATE = {
   ...TEMPLATE,
   id: 2,
@@ -1284,7 +1297,7 @@ for (const failing of ["flush", "base"]) {
     await React.act(async () => keepButton().props.onClick());
     assert.deepEqual(calls, failing === "flush" ? ["flush"] : ["flush", "base"]);
     assert.ok(keepButton(), "the banner stays");
-    assert.equal(errors.mock.callCount(), 1);
+    assert.equal(errors.mock.callCount(), 1, JSON.stringify(errors.mock.calls.map(call => call.arguments.map(String))));
     await unmount();
   });
 }
@@ -2268,12 +2281,14 @@ test("a 2000-row editor projection resolves the declared roster once per render"
   }
 });
 
-
 test("editor commit goes through its parent callback and A→B→A writes each receipt once", async (t) => {
   const { createDb } = require("../helpers/harness/db");
   const db = createDb(t);
   if (!db) return;
-  const notes = ["A", "B"].map(title => db.saveNote(title, "Body", "personal", null, null, null, null, null, { unread: true }).note);
+  const notes = ["A", "B"].map(
+    (title) =>
+      db.saveNote(title, "Body", "personal", null, null, null, null, null, { unread: true }).note
+  );
   const suspension = { pending: true, ...Promise.withResolvers() };
   const { render, unmount } = await loadNoteEditor(t, undefined, { suspension });
   window.requestAnimationFrame = () => 1;
@@ -2284,22 +2299,203 @@ test("editor commit goes through its parent callback and A→B→A writes each r
     commits.push(id);
     if (db.markRoutineNoteSeen(id)) writes++;
   };
-  window.electronAPI.markRoutineSeen = () => { throw new Error("editor bypassed parent callback"); };
-  const show = note => render(undefined, { note, onNoteContentCommitted });
+  window.electronAPI.markRoutineSeen = () => {
+    throw new Error("editor bypassed parent callback");
+  };
+  const show = (note) => render(undefined, { note, onNoteContentCommitted });
   await show(notes[0]);
   assert.deepEqual(commits, []);
   suspension.pending = false;
   suspension.resolve();
   await show(notes[0]);
   assert.deepEqual(commits, [notes[0].id]);
-  const firstReceipt = db.db.prepare("SELECT read_at FROM note_reads WHERE note_id=?").get(notes[0].id);
+  const firstReceipt = db.db
+    .prepare("SELECT read_at FROM note_reads WHERE note_id=?")
+    .get(notes[0].id);
   await show(notes[0]);
   assert.equal(commits.length, 1, "same content commit acknowledges once");
   await show(notes[1]);
   await show(notes[0]);
   assert.deepEqual(commits, [notes[0].id, notes[1].id, notes[0].id]);
   assert.equal(writes, 2, "returning to A cannot write another receipt");
-  assert.deepEqual(db.db.prepare("SELECT read_at FROM note_reads WHERE note_id=?").get(notes[0].id), firstReceipt);
+  assert.deepEqual(
+    db.db.prepare("SELECT read_at FROM note_reads WHERE note_id=?").get(notes[0].id),
+    firstReceipt
+  );
   assert.equal(db.getNoteUnreadState().notes, 0);
   await unmount();
+});
+
+test("transcript exports name the recorder only when the creator, or else the owner, is someone else", async (t) => {
+  const bob = {
+    isSignedIn: true,
+    user: { id: "bob", name: "Bob Viewer", email: "bob@example.com" },
+  };
+  const signedOut = { isSignedIn: false, user: null };
+  globalThis.__noteEditorAuth = bob;
+  t.after(() => {
+    delete globalThis.__noteEditorAuth;
+    delete globalThis.__noteEditorRosterId;
+    delete globalThis.__embeddedChatOptions;
+  });
+  let cleanup = () => {};
+  t.after(() => cleanup());
+  const { render, click, latest, unmount, vite } = await loadNoteEditor(t, "editor");
+  cleanup = unmount;
+  const { default: ShareNoteDialog } = await vite.ssrLoadModule(
+    "/components/notes/ShareNoteDialog.tsx"
+  );
+  const formats = ["txt", "srt", "md", "json"];
+  for (const [viewer, ownerId, creatorId, expectedLabel] of [
+    [bob, "bob", "alice", "Alice Recorder"],
+    [bob, "alice", "bob", undefined],
+    [bob, "bob", null, undefined],
+    [bob, "alice", null, "notes.speaker.noteTaker"],
+    [bob, null, null, undefined],
+    [signedOut, "alice", "alice", undefined],
+  ]) {
+    globalThis.__noteEditorAuth = viewer;
+    const exported = [];
+    await render(undefined, {
+      note: {
+        ...NOTE,
+        cloud_id: "shared-note",
+        owner_user_id: ownerId,
+        created_by_user_id: creatorId,
+        participants: creatorId
+          ? JSON.stringify([
+              { email: "alice@example.com", displayName: "Alice Recorder", self: true },
+            ])
+          : null,
+        transcript: JSON.stringify([{ source: "mic", speaker: "you", text: "Original words" }]),
+      },
+      onExportTranscript: (...args) => exported.push(args),
+    });
+    await click("transcript");
+    const { exportOptions } = findElementOfType(latest(), ShareNoteDialog).props;
+    exportOptions.forEach((option) => option.onSelect());
+    assert.deepEqual(
+      exported,
+      formats.map((format) => [format, expectedLabel])
+    );
+  }
+});
+
+test("while a stop is draining (isProcessing), NoteEditor streams live rows, forwards speaker locks, and waits to offer summary generation", async (t) => {
+  const { render, click, latest, unmount, vite } = await loadNoteEditor(t);
+  const { useMeetingRecordingStore } = await vite.ssrLoadModule("/stores/meetingRecordingStore.ts");
+  const locked = [];
+  const noteUpdates = [];
+  globalThis.window.electronAPI.setSpeakerMapping = async () => ({ success: true });
+  globalThis.window.electronAPI.updateNote = async (id, patch) => {
+    noteUpdates.push([id, patch]);
+    return { success: true };
+  };
+  useMeetingRecordingStore.setState({
+    segments: [{ id: "live-1", source: "system", speaker: "speaker_0", text: "Tail sentence" }],
+  });
+
+  try {
+    await render(undefined, {
+      note: { ...NOTE, content: "", transcript: "" },
+      isRecording: false,
+      isProcessing: true,
+      onRunNoteAction() {},
+      onLiveSpeakerLock: (...args) => locked.push(args),
+    });
+    await click("transcript");
+
+    assert.equal(
+      Boolean(summaryCallout(latest())),
+      false,
+      "summary callout waits for stop to settle"
+    );
+
+    let liveChat;
+    walk(latest(), (node) => {
+      if (node.props.onMapSpeaker) liveChat = node;
+    });
+    assert.ok(liveChat, "LiveMeetingTranscriptChat remains mounted while stop drains");
+    assert.equal(liveChat.props.isRecording, false, "live controls hide once Stop is clicked");
+
+    await React.act(async () => {
+      await liveChat.props.onMapSpeaker("speaker_0", "Dana");
+    });
+    assert.deepEqual(locked, [["speaker_0", "Dana", undefined]]);
+    assert.deepEqual(noteUpdates, [], "does not write a pre-tail snapshot over SQLite mid-stop");
+
+    // Once Write 2 lands and isProcessing clears, NoteEditor renders settled segments and offers summary.
+    const settledTranscript = JSON.stringify([
+      {
+        id: "live-1",
+        source: "system",
+        speaker: "speaker_0",
+        speakerName: "Dana",
+        text: "Tail sentence",
+      },
+    ]);
+    await render(undefined, {
+      note: { ...NOTE, content: "", transcript: settledTranscript },
+      isRecording: false,
+      isProcessing: false,
+      onRunNoteAction() {},
+    });
+    assert.equal(Boolean(summaryCallout(latest())), true);
+  } finally {
+    useMeetingRecordingStore.setState({ segments: [] });
+    await unmount();
+  }
+});
+
+test("resuming or draining a recording clears an earlier diarizedSegments overlay so new settled lines show", async (t) => {
+  const { render, click, latest, unmount } = await loadNoteEditor(t);
+  globalThis.window.electronAPI.setSpeakerMapping = async () => ({ success: true });
+  globalThis.window.electronAPI.updateNote = async () => ({ success: true });
+
+  const session1 = JSON.stringify([
+    { id: "s1", source: "system", speaker: "speaker_0", text: "Session one" },
+  ]);
+  const session1And2 = JSON.stringify([
+    { id: "s1", source: "system", speaker: "speaker_0", speakerName: "Dana", text: "Session one" },
+    { id: "s2", source: "system", speaker: "speaker_1", text: "Session two tail" },
+  ]);
+
+  try {
+    await render(undefined, {
+      note: { ...NOTE, content: "", transcript: session1 },
+    });
+    await click("transcript");
+
+    let chat;
+    walk(latest(), (node) => {
+      if (node.props.onMapSpeaker) chat = node;
+    });
+    // Renaming post-stop populates NoteEditor's local diarizedSegments overlay.
+    await React.act(async () => {
+      await chat.props.onMapSpeaker("speaker_0", "Dana");
+    });
+
+    // Session 2 records/drains on the same open note, then settles with new tail lines.
+    await render(undefined, {
+      note: { ...NOTE, content: "", transcript: session1 },
+      isRecording: false,
+      isProcessing: true,
+    });
+    await render(undefined, {
+      note: { ...NOTE, content: "", transcript: session1And2 },
+      isRecording: false,
+      isProcessing: false,
+    });
+
+    let settledChat;
+    walk(latest(), (node) => {
+      if (Array.isArray(node.props.segments)) settledChat = node;
+    });
+    assert.deepEqual(
+      settledChat.props.segments.map((s) => s.text),
+      ["Session one", "Session two tail"]
+    );
+  } finally {
+    await unmount();
+  }
 });

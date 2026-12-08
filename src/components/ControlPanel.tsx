@@ -7,11 +7,13 @@ import { getNoteFromStore } from "../stores/noteStore";
 import React, { Suspense, useState, useEffect, useRef, useCallback } from "react";
 import { useTranslation } from "react-i18next";
 import { useShallow } from "zustand/react/shallow";
+import { useStore } from "zustand";
+import type { SettingsNavigationStore } from "../stores/settingsNavigationStore";
 import { Button } from "./ui/button";
 import { PAGE_CONTENT_WIDTH_CLASS } from "./ui/pageWidth";
 import { cn } from "./lib/utils";
 import { BIDI_VALUE_TOKEN, BidiInterpolatedText } from "./ui/BidiInterpolatedText";
-import { Download, RefreshCw, Loader2, AlertTriangle, Zap } from "./icons";
+import { Download, RefreshCw, Loader2, AlertTriangle } from "./icons";
 import PostMigrationOnboarding from "./PostMigrationOnboarding";
 import { RequiredModelsBanner } from "./RequiredModelsBanner";
 import { ConfirmDialog, AlertDialog } from "./ui/dialog";
@@ -21,10 +23,10 @@ import { useHotkey } from "../hooks/useHotkey";
 import { useToast } from "./ui/useToast";
 import { useUpdater } from "../hooks/useUpdater";
 import { updatePolicyMessageKey } from "../utils/updatePolicyMessage";
-import { useSettings } from "../hooks/useSettings";
 import { recordingRecorderName } from "../utils/noteRecorder";
 import { useAuth } from "../hooks/useAuth";
 import { useJoinableWorkspaces } from "../hooks/useJoinableWorkspaces";
+import { workEmailDomain } from "../utils/personalEmailDomains";
 import { useUsage } from "../hooks/useUsage";
 import { useCollapsibleSidebar } from "../hooks/useCollapsibleSidebar";
 import {
@@ -55,6 +57,16 @@ import { useEnsureDefaultWorkspace } from "../hooks/useWorkspace";
 import type { EnterpriseAudioTestLink } from "../types/enterpriseAudio";
 import { usePolicySnapshot } from "../hooks/usePolicy";
 import { routineModelChoice } from "../helpers/routines/routineModelChoice";
+
+import {
+  getEffectiveDictionaryWords,
+  getKeytermDictionaryWords,
+  limitBatchKeyterms,
+} from "../utils/snippets";
+import { sarvamTranscriptLanguage } from "../utils/sarvam";
+import { refreshFourierOffer, savedAudioFourierAccount } from "../helpers/fourierPilotSelection";
+import { providerCleanupStandsIn } from "../helpers/dictationRouting";
+
 import {
   isAgentAllowed,
   isAudioFeatureAllowed,
@@ -64,12 +76,22 @@ import {
   isUpdateRequiredByOrg,
   transcriptionChoiceRefusal,
 } from "../stores/policyRules";
-import { getManagedTranscriptionResolution } from "../services/managedTranscription";
 import {
+  allowsPersonalDictationCleanup,
+  canUseAssemblyAiRewrite,
+  getManagedTranscriptionResolution,
+} from "../services/managedTranscription";
+import {
+  getActiveRecordingSessionId,
   useIsMeetingMode,
   useIsNarrowWindow,
   useMeetingRecordingStore,
 } from "../stores/meetingRecordingStore";
+import {
+  captureInferenceOwner,
+  DICTATION_INFERENCE_SCOPES,
+  getManagedScopeResolution,
+} from "../stores/enterpriseIdentityStore";
 import ControlPanelSidebar from "./ControlPanelSidebar";
 import ControlPanelTopBar from "./ControlPanelTopBar";
 import { useControlPanelNavItems, type ControlPanelView } from "./controlPanelNav";
@@ -86,7 +108,6 @@ import ProfileMenu from "./ProfileMenu";
 
 import { getCachedPlatform } from "../utils/platform";
 import { isAccessibilitySkipped } from "../utils/permissions";
-import { useGpuBannerAvailability } from "../hooks/useGpuBannerAvailability";
 import { startRecordingForNote, useCreateNote } from "../hooks/useCreateNote";
 import { useSignInCloudNudge } from "../hooks/useSignInCloudNudge";
 import {
@@ -95,6 +116,7 @@ import {
   navigateToContainer,
   useActiveNoteId,
   initializeNotes,
+  ensureNoteLoaded,
   subscribeMeetingNotificationFolders,
 } from "../stores/noteStore";
 import { fetchProviders as fetchStreamingProviders } from "../stores/streamingProvidersStore";
@@ -103,12 +125,18 @@ import {
   hasTextContent,
   shouldRunTranslateStep,
 } from "../helpers/translationChain";
-import { applyChineseScript, resolveChineseScriptTarget } from "../utils/chineseScript";
+import {
+  applyChineseScript,
+  applyChineseScriptAfterCleanup,
+  getCleanupLanguageContext,
+  resolveChineseScriptTarget,
+} from "../utils/chineseScript";
 import { getAgentName } from "../utils/agentName";
 import HistoryView from "./HistoryView";
 import BackgroundActionToastListener from "./notes/BackgroundActionToastListener";
 import { AgentJobToastListener } from "./AgentJobToastListener";
 import AssistantNoteUndoListener from "./notes/AssistantNoteUndoListener";
+import { assertValidCleanupOutput } from "../utils/cleanupOutput";
 import { providerErrorActions, providerErrorToastProps } from "../utils/describeProviderError";
 import SpaceSyncToastListener from "./notes/SpaceSyncToastListener";
 import SharedDictionaryArrivalToastListener from "./SharedDictionaryArrivalToastListener";
@@ -116,6 +144,7 @@ import { syncService } from "../services/SyncService.js";
 import logger from "../utils/logger";
 import AcceptInvitationModal from "./AcceptInvitationModal";
 import JoinYourTeamModal from "./JoinYourTeamModal";
+import { GpuAccelerationBanner } from "./GpuAccelerationBanner";
 import { useModalGate } from "../stores/modalGateStore";
 import { useInvitationNotesEntry } from "../hooks/useInvitationNotesEntry";
 import {
@@ -123,14 +152,13 @@ import {
   clearPendingInvitationToken,
 } from "../utils/pendingInvitationToken";
 import type { SkillChatRequest, SkillChatStart, SkillOpenRequest } from "../types/skills";
+import type { SourceNote } from "./chat/useSourceNote";
+import type { MeetingStartSource } from "../types/electron";
 
 const platform = getCachedPlatform();
 
 const SIDEBAR_WIDTH_PX = 192;
-// open-settings-section names an Integrations section as "integrations.<section>".
-const INTEGRATIONS_TARGET_PREFIX = "integrations.";
 
-const SettingsModal = React.lazy(() => import("./SettingsModal"));
 const ReferralModal = React.lazy(() => import("./ReferralModal"));
 const PersonalNotesView = React.lazy(() => import("./notes/PersonalNotesView"));
 const RoutinesView = React.lazy(() => import("./routines/RoutinesView"));
@@ -142,17 +170,29 @@ const IntegrationsView = React.lazy(() => import("./IntegrationsView"));
 const ChatView = React.lazy(() => import("./chat/ChatView"));
 const CommandSearch = React.lazy(() => import("./CommandSearch"));
 
-interface ControlPanelProps {
-  /** Open the settings modal at this section on mount (e.g. after onboarding). */
-  initialSettingsSection?: string;
+function WhenSettingsClosed({
+  navigation,
+  children,
+}: {
+  navigation: SettingsNavigationStore;
+  children: React.ReactNode;
+}) {
+  const settingsOpen = useStore(navigation, (state) => state.section !== null);
+  return settingsOpen ? null : children;
 }
 
-export default function ControlPanel({ initialSettingsSection }: ControlPanelProps = {}) {
+export default function ControlPanel({
+  settingsNavigation,
+}: {
+  settingsNavigation: SettingsNavigationStore;
+}) {
   const { t } = useTranslation();
   useEffect(subscribeMeetingNotificationFolders, []);
   const history = useTranscriptions();
   const [isLoading, setIsLoading] = useState(true);
-  const [showSettings, setShowSettings] = useState(!!initialSettingsSection);
+  const openSettings = useStore(settingsNavigation, (state) => state.openSettings);
+  const setShowSettings = useStore(settingsNavigation, (state) => state.setSettingsOpen);
+  const setSettingsSection = openSettings;
   const [peopleTranscriptReturn, setPeopleTranscriptReturn] = useState<{
     rowId: string;
     review: boolean;
@@ -161,12 +201,6 @@ export default function ControlPanel({ initialSettingsSection }: ControlPanelPro
   const [showPostMigration, setShowPostMigration] = useState(false);
   const [postMigrationChecked, setPostMigrationChecked] = useState(platform !== "darwin");
   useModalGate("postMigrationPending", !postMigrationChecked);
-  const [settingsSection, setSettingsSection] = useState<string | undefined>(
-    initialSettingsSection
-  );
-  // Counts named show-settings requests, so asking again for the section the
-  // modal was opened at still lands there after the user moved elsewhere in it.
-  const [settingsRequest, setSettingsRequest] = useState(0);
   const [aiCTADismissed, setAiCTADismissed] = useState(
     () => localStorage.getItem("aiCTADismissed") === "true"
   );
@@ -199,6 +233,10 @@ export default function ControlPanel({ initialSettingsSection }: ControlPanelPro
   const [integrationsSection, setIntegrationsSection] = useState<IntegrationsSection>(
     DEFAULT_INTEGRATIONS_SECTION
   );
+  const openCalendarIntegrations = useCallback(() => {
+    setIntegrationsSection("calendars");
+    setActiveView("integrations");
+  }, []);
   const navItems = useControlPanelNavItems();
   const {
     collapsed: sidebarCollapsed,
@@ -223,30 +261,70 @@ export default function ControlPanel({ initialSettingsSection }: ControlPanelPro
     noteId: number;
     folderId: number | null;
     event: any;
+    startSource?: MeetingStartSource;
     trigger?: string;
     noteSessionId?: string;
   } | null>(null);
   // Try now and Create with assistant open a chat; Open skill on a chat's card opens the skill.
   const [skillChatRequest, setSkillChatRequest] = useState<SkillChatRequest | null>(null);
   const [openSkillRequest, setOpenSkillRequest] = useState<SkillOpenRequest | null>(null);
-  const [gpuBannerDismissed, setGpuBannerDismissed] = useState(
-    () => localStorage.getItem("gpuBannerDismissedUnified") === "true"
-  );
   const updateReadyToastShown = useRef(false);
   const { hotkey } = useHotkey();
   const { toast } = useToast();
-  const { useCleanupModel } = useSettings();
-  const { isSignedIn, isLoaded: authLoaded, user } = useAuth();
+  const useCleanupModel = useSettingsStore((settings) => settings.useCleanupModel);
+  const { isSignedIn, isOfflineAccount, isLoaded: authLoaded, user } = useAuth();
   const canAutoStartMeeting = useMeetingAutoTranscriptionCheck({
     isLoaded: authLoaded,
     isSignedIn,
   });
-  // Suppressed while a deep-linked invitation is open so the two never stack.
+  // Derived values only, so a workspace list refresh doesn't re-render the whole panel.
+  const { workspacesLoaded, workspacesReady, activeWorkspaceId, suppressDomainAutoPrompt } =
+    useWorkspaceStore(
+      useShallow((state) => ({
+        workspacesLoaded: state.loaded,
+        // Wait for a post-validation refresh if we only have an offline-cached error snapshot.
+        workspacesReady: state.loaded && !(state.error && state.loading),
+        activeWorkspaceId: state.activeWorkspaceId,
+        // Already in a team (or membership unknown): domain matches wait for the switcher entry.
+        suppressDomainAutoPrompt:
+          state.error || state.workspaces.some((workspace) => !workspace.is_account_default),
+      }))
+    );
+  const memberWorkspaceIds = useWorkspaceStore(
+    useShallow((state) => state.workspaces.map((workspace) => workspace.id))
+  );
+  const [manualJoinOpen, setManualJoinOpen] = useState(false);
+  // Suppressed until auth is validated, email is verified, and no deep-linked invitation is open.
   const {
     joinable,
+    allJoinable,
+    actionableCount: actionableJoinableCount,
+    pending: joinablePending,
     dismiss: dismissJoinable,
+    closePrompt: closeJoinPrompt,
     markRequested,
-  } = useJoinableWorkspaces(user?.id ?? null, isSignedIn && !invitationToken);
+    removeEntry: removeJoinableEntry,
+    reload: reloadJoinable,
+  } = useJoinableWorkspaces(
+    user?.id ?? null,
+    isSignedIn && !isOfflineAccount && !invitationToken && user?.emailVerified !== false,
+    {
+      suppressDomainAutoPrompt,
+      workspacesReady,
+      memberWorkspaceIds,
+    }
+  );
+  // The dialog closes without a dismissal when its list empties (an invitation link opened,
+  // the account changed, the last entry was joined), so the manual flag must follow, or the
+  // dialog would reopen on its own once the list comes back.
+  const hasJoinable = allJoinable.length > 0;
+  useEffect(() => {
+    if (!hasJoinable) setManualJoinOpen(false);
+  }, [hasJoinable]);
+  useEffect(() => {
+    setManualJoinOpen(false);
+  }, [isSignedIn, user?.id]);
+  useModalGate("joinYourTeamPending", joinablePending);
   const usage = useUsage();
   const {
     status: updateStatus,
@@ -257,13 +335,11 @@ export default function ControlPanel({ initialSettingsSection }: ControlPanelPro
     installUpdate,
   } = useUpdater();
 
-  const openTranscriptionSettings = useCallback(() => {
-    setSettingsSection("transcription");
-    setShowSettings(true);
-  }, []);
+  const openTranscriptionSettings = useCallback(
+    () => openSettings("transcription"),
+    [openSettings]
+  );
   useSignInCloudNudge(isSignedIn, openTranscriptionSettings);
-  const workspacesLoaded = useWorkspaceStore((state) => state.loaded);
-  const activeWorkspaceId = useWorkspaceStore((state) => state.activeWorkspaceId);
   const [audioTestLink, setAudioTestLink] = useState<EnterpriseAudioTestLink | null>(null);
   useEffect(() => {
     const claim = (): void => {
@@ -308,10 +384,9 @@ export default function ControlPanel({ initialSettingsSection }: ControlPanelPro
     setActiveView("personal-notes");
   }, [createNote]);
   const showDictionary = useCallback(() => {
-    setShowSettings(false);
-    setSettingsSection(undefined);
+    settingsNavigation.getState().setSettingsOpen(false);
     setActiveView("dictionary");
-  }, []);
+  }, [settingsNavigation]);
   const policyActionsAllowed = usePolicyStore((state) => isPolicyActionAllowed(state));
   useEffect(() => {
     if (!isControlPanelViewAllowed(activeView, agentAllowedByPolicy, policyActionsAllowed)) {
@@ -352,26 +427,6 @@ export default function ControlPanel({ initialSettingsSection }: ControlPanelPro
       chatChoice: chatModel,
     });
   }, [routineModel, chatModel, routineOverride]);
-  const gpuBannerSettings = useSettingsStore(
-    useShallow((settings) => {
-      const effective = selectPolicyEffectiveSettings(settings, policySnapshot);
-      return {
-        useLocalWhisper: effective.useLocalWhisper,
-        localTranscriptionProvider: effective.localTranscriptionProvider,
-        useCleanupModel: effective.useCleanupModel,
-        cleanupMode: effective.cleanupMode,
-        useDictationAgent: effective.useDictationAgent,
-        dictationAgentMode: effective.dictationAgentMode,
-      };
-    })
-  );
-  const gpuAccelAvailable = useGpuBannerAvailability({
-    settings: gpuBannerSettings,
-    agentAllowedByPolicy,
-    dismissed: gpuBannerDismissed,
-    settingsOpen: showSettings,
-    platform,
-  });
 
   const {
     confirmDialog,
@@ -405,14 +460,6 @@ export default function ControlPanel({ initialSettingsSection }: ControlPanelPro
   }, [loadTranscriptions]);
 
   useEffect(() => {
-    const { noteFilesEnabled, noteFilesPath } = useSettingsStore.getState();
-    if (!noteFilesEnabled) return;
-    window.electronAPI?.noteFilesSetEnabled?.(true, noteFilesPath || undefined, {
-      skipRebuild: true,
-    });
-  }, []);
-
-  useEffect(() => {
     if (platform !== "darwin") return;
     const check = window.electronAPI?.getPostMigrationState?.();
     if (!check) {
@@ -437,9 +484,6 @@ export default function ControlPanel({ initialSettingsSection }: ControlPanelPro
       if (mod && e.key === "k") {
         e.preventDefault();
         setShowSearch(true);
-      } else if (mod && e.key === ",") {
-        e.preventDefault();
-        setShowSettings(true);
       }
     };
     window.addEventListener("keydown", handleKeyDown);
@@ -487,6 +531,11 @@ export default function ControlPanel({ initialSettingsSection }: ControlPanelPro
 
   // A ref, not a per-run flag: StrictMode's remount must not cancel the first drain.
   const meetingNavigationMounted = useRef(false);
+  const closeOverlays = useCallback(() => {
+    settingsNavigation.getState().setSettingsOpen(false);
+    setShowSearch(false);
+    setShowReferrals(false);
+  }, [settingsNavigation]);
   const meetingNoteSession = useMeetingNoteSession(activeView, activeNoteId);
   const recordingIdentityRef = useRef({ user, t });
   recordingIdentityRef.current = { user, t };
@@ -501,6 +550,7 @@ export default function ControlPanel({ initialSettingsSection }: ControlPanelPro
           await window.electronAPI.confirmMeetingNoteNavigation(data.navigationId, "cancel");
           return;
         }
+        closeOverlays();
         setActiveView("personal-notes");
         await navigateMeetingNotification(
           { ...data, navigationId: data.navigationId, spaceId: data.spaceId },
@@ -522,7 +572,9 @@ export default function ControlPanel({ initialSettingsSection }: ControlPanelPro
                 startRecordingForNote(
                   note,
                   recordingRecorderName(note, recordingUser, translate),
-                  args.canAutoStart
+                  "prompt",
+                  args.canAutoStart,
+                  data.noteSessionId
                 ),
               restoreFromMeetingMode: () => window.electronAPI?.restoreFromMeetingMode?.(),
               onSuppressed: () =>
@@ -548,6 +600,7 @@ export default function ControlPanel({ initialSettingsSection }: ControlPanelPro
       }
       if (data.noteSessionId)
         meetingNoteSession.current = { id: data.noteSessionId, noteId: data.noteId };
+      closeOverlays();
       setActiveView("personal-notes");
       await navigateAndLoadMeetingNote(data.noteId, data.spaceId, data.folderId);
       if (
@@ -563,12 +616,15 @@ export default function ControlPanel({ initialSettingsSection }: ControlPanelPro
         noteId: data.noteId,
         folderId: data.folderId,
         event: data.event,
+        startSource: data.startSource,
         trigger: data.trigger,
         noteSessionId: data.noteSessionId,
       });
+      const recordingState = useMeetingRecordingStore.getState();
       if (
         data.trigger === "hotkey" &&
-        useSettingsStore.getState().meetingHotkeyLayoutMode === "side-panel"
+        useSettingsStore.getState().meetingHotkeyLayoutMode === "side-panel" &&
+        !(recordingState.isRecording && recordingState.recordingNoteId !== data.noteId)
       ) {
         window.electronAPI?.snapToMeetingMode?.();
       }
@@ -584,7 +640,7 @@ export default function ControlPanel({ initialSettingsSection }: ControlPanelPro
       meetingNavigationMounted.current = false;
       cleanup?.();
     };
-  }, [canAutoStartMeeting, meetingNoteSession]);
+  }, [canAutoStartMeeting, closeOverlays, meetingNoteSession]);
 
   useEffect(() => {
     const drain = async () => {
@@ -594,38 +650,20 @@ export default function ControlPanel({ initialSettingsSection }: ControlPanelPro
         setActiveFolderId(data.folderId);
         initializeNotes(null, 50, data.folderId);
       }
-      setActiveNoteId(data.noteId);
+      // A recording can move to a recovery copy if its original note disappears.
+      const noteId =
+        data.recordingSessionId && data.recordingSessionId === getActiveRecordingSessionId()
+          ? (useMeetingRecordingStore.getState().recordingNoteId ?? data.noteId)
+          : data.noteId;
+      setActiveNoteId(noteId);
+      void ensureNoteLoaded(noteId);
+      closeOverlays();
       setActiveView("personal-notes");
     };
     drain();
     const cleanup = window.electronAPI?.onNoteNavigationPending?.(drain);
     return () => cleanup?.();
-  }, []);
-
-  useEffect(() => {
-    // A named section waits in main (it can outrace this listener on a cold
-    // start); a bare request (app-menu Cmd+,) keeps an open modal where it is.
-    const drain = async (showAnyway: boolean) => {
-      const section = await window.electronAPI?.getPendingSettingsSection?.();
-      // Integrations is a view, not a Settings section.
-      if (section?.startsWith(INTEGRATIONS_TARGET_PREFIX)) {
-        setIntegrationsSection(
-          section.slice(INTEGRATIONS_TARGET_PREFIX.length) as IntegrationsSection
-        );
-        setActiveView("integrations");
-        setShowSettings(false);
-        return;
-      }
-      if (section) {
-        setSettingsSection(section);
-        setSettingsRequest((count) => count + 1);
-      }
-      if (section || showAnyway) setShowSettings(true);
-    };
-    drain(false);
-    const cleanup = window.electronAPI?.onShowSettings?.(() => drain(true));
-    return () => cleanup?.();
-  }, []);
+  }, [closeOverlays]);
 
   // When accessibility is missing on macOS, open the permissions settings page
   useEffect(() => {
@@ -633,8 +671,7 @@ export default function ControlPanel({ initialSettingsSection }: ControlPanelPro
       if (isAccessibilitySkipped()) return;
       const migration = await window.electronAPI?.getPostMigrationState?.();
       if (migration?.justMigrated) return;
-      setSettingsSection("privacyData");
-      setShowSettings(true);
+      openSettings("privacyData");
       toast({
         title: t("controlPanel.accessibilityMissing.title"),
         description: t("controlPanel.accessibilityMissing.description"),
@@ -642,7 +679,7 @@ export default function ControlPanel({ initialSettingsSection }: ControlPanelPro
       });
     });
     return () => cleanup?.();
-  }, [toast, t]);
+  }, [openSettings, toast, t]);
 
   // The config is refused while the org has meetings off, so it's fetched again
   // whenever they become allowed.
@@ -667,6 +704,68 @@ export default function ControlPanel({ initialSettingsSection }: ControlPanelPro
     setActiveView("integrations");
   }, []);
   const handleOpenSkillRequestHandled = useCallback(() => setOpenSkillRequest(null), []);
+  // Settings sits over the notes view, so a teamspace opens by closing it and landing the tree there.
+  const openTeamspace = useCallback(
+    (spaceId: number) => {
+      settingsNavigation.getState().setSettingsOpen(false);
+      navigateToContainer(spaceId, null);
+      setActiveView("personal-notes");
+    },
+    [settingsNavigation]
+  );
+  // Integrations is a view, not a Settings section; SettingsHost hands its links over.
+  const openIntegrations = useCallback((section: string) => {
+    setIntegrationsSection(section as IntegrationsSection);
+    setActiveView("integrations");
+  }, []);
+  const openPeopleNote = useCallback((id, rowId) => {
+    const review = !!window.sessionStorage.getItem("peopleReviewReturn");
+    if (review || window.sessionStorage.getItem("peopleEnrollmentReturn")) {
+      setPeopleTranscriptReturn({
+        rowId,
+        review,
+        noteTitle: window.sessionStorage.getItem("peopleReturnNoteTitle"),
+      });
+      window.sessionStorage.removeItem("peopleReturnNoteTitle");
+    }
+    window.sessionStorage.setItem("peopleReviewTarget", JSON.stringify({ noteId: id, rowId }));
+    window.dispatchEvent(
+      new CustomEvent("people-review-navigate", { detail: { noteId: id, rowId } })
+    );
+    void window.electronAPI.getNote(id).then((note) => {
+      if (!note) return;
+      if (note.folder_id) {
+        setActiveFolderId(note.folder_id);
+        void initializeNotes(null, 50, note.folder_id);
+      }
+      setActiveNoteId(id);
+      setActiveView("personal-notes");
+    });
+  }, []);
+  useEffect(() => {
+    settingsNavigation.setState({ openTeamspace, openIntegrations, openPeopleNote });
+    return () =>
+      settingsNavigation.setState({
+        openTeamspace: null,
+        openIntegrations: null,
+        openPeopleNote: null,
+      });
+  }, [settingsNavigation, openTeamspace, openIntegrations, openPeopleNote]);
+  const openNoteInNotes = useCallback(
+    (noteId: number, folderId: number | null, spaceId?: number | null) => {
+      if (folderId != null) setActiveFolderId(folderId);
+      else if (spaceId != null) navigateToContainer(spaceId, null);
+      setActiveNoteId(noteId);
+      void ensureNoteLoaded(noteId);
+      closeOverlays();
+      setActiveView("personal-notes");
+    },
+    [closeOverlays]
+  );
+  const openChatSourceNote = useCallback(
+    (note: SourceNote) => openNoteInNotes(note.id, note.folderId, note.spaceId),
+    [openNoteInNotes]
+  );
 
   // The side-panel layout is shared by meeting mode and by a note opened in a
   // narrow window, so leaving it means different things in each case.
@@ -796,7 +895,15 @@ export default function ControlPanel({ initialSettingsSection }: ControlPanelPro
           });
           return;
         }
-        if (!managed && !isTranscriptionContextAllowed(usePolicyStore.getState(), s, "dictation")) {
+        if (
+          !managed &&
+          !isTranscriptionContextAllowed(
+            usePolicyStore.getState(),
+            s,
+            "dictation",
+            allowsPersonalDictationCleanup
+          )
+        ) {
           const refusal = transcriptionChoiceRefusal(usePolicyStore.getState(), s, "dictation");
           toast({
             title: t(refusal?.messageKey ?? "common.managedByOrg"),
@@ -805,20 +912,29 @@ export default function ControlPanel({ initialSettingsSection }: ControlPanelPro
           });
           return;
         }
+        const sameOwner = captureInferenceOwner(DICTATION_INFERENCE_SCOPES);
+        await refreshFourierOffer(s, user?.id);
         const result = await window.electronAPI.retryTranscription(id, {
           managed,
+          fourierAccount: savedAudioFourierAccount(s, user?.id),
           useLocalWhisper: s.useLocalWhisper,
           localTranscriptionProvider: s.localTranscriptionProvider,
           cloudTranscriptionMode: s.cloudTranscriptionMode,
           cloudTranscriptionProvider: s.cloudTranscriptionProvider,
           cloudTranscriptionModel: s.cloudTranscriptionModel,
           cloudTranscriptionBaseUrl: s.cloudTranscriptionBaseUrl,
+          sarvamMode: s.sarvamMode,
           cortiEnvironment: s.cortiEnvironment,
           cortiTenant: s.cortiTenant,
           parakeetModel: s.parakeetModel,
           cohereModel: s.cohereModel,
           whisperModel: s.whisperModel,
           preferredLanguage: s.preferredLanguage,
+          translationSourceLanguage: s.translationSourceLanguage,
+          keyterms:
+            s.cloudTranscriptionProvider === "sarvam"
+              ? getEffectiveDictionaryWords(s)
+              : limitBatchKeyterms(getKeytermDictionaryWords(s)),
           transcriptionMode: s.transcriptionMode,
           remoteTranscriptionType: s.remoteTranscriptionType,
           remoteTranscriptionUrl: s.remoteTranscriptionUrl,
@@ -826,12 +942,27 @@ export default function ControlPanel({ initialSettingsSection }: ControlPanelPro
         });
         if (result.success && result.transcription) {
           const rawText = result.transcription.text;
+          const translationRequested = result.transcription.route_kind === "translation";
+          if (!sameOwner() && (translationRequested || useCleanupModel)) return;
+          const requestedLanguage =
+            (translationRequested ? s.translationSourceLanguage : s.preferredLanguage) || "auto";
+          const transcriptLanguage =
+            sarvamTranscriptLanguage(
+              result.transcription.provider,
+              s.sarvamMode,
+              requestedLanguage
+            ) ?? requestedLanguage;
           let finalTranscription = result.transcription;
 
           // A translation dictation must re-run cleanup-then-translate on retry, not plain cleanup.
           let handledTranslation = false;
-          let translationApplied = false;
-          if (result.transcription.route_kind === "translation") {
+          let outputLanguage = transcriptLanguage;
+          let scriptHandledText: string | undefined;
+          let cleanupHandledScript = false;
+          const markScriptHandled = (): void => {
+            cleanupHandledScript = true;
+          };
+          if (translationRequested && sameOwner()) {
             handledTranslation = true;
             try {
               const [
@@ -843,27 +974,57 @@ export default function ControlPanel({ initialSettingsSection }: ControlPanelPro
                 import("../helpers/audioManager"),
                 import("../stores/settingsStore"),
               ]);
+              if (!sameOwner()) return;
               const settings = getEffectiveSettings();
               const agentName = getAgentName();
               const route = resolveReasoningRoute(rawText, settings, agentName, false, true);
               if (route.kind === "translation") {
-                const { text, translated } = await executeTranslationChain({
+                if (settings.useCleanupModel && !route.cleanupReachable) {
+                  const managedCleanup = getManagedScopeResolution(
+                    "dictationCleanup",
+                    settings.enterpriseSetupMode
+                  );
+                  if (managedCleanup.kind === "error") {
+                    toast({
+                      title: t("app.toasts.cleanupFailed.title"),
+                      ...providerErrorToastProps(managedCleanup, t),
+                      variant: "destructive",
+                    });
+                  }
+                }
+                const { text, translated, cleanupRetained } = await executeTranslationChain({
                   text: rawText,
                   cleanupReachable: route.cleanupReachable,
-                  runCleanup: (currentText: string) =>
-                    ReasoningService.processText(
+                  runCleanup: (currentText: string) => {
+                    if (!sameOwner())
+                      throw new DOMException("Transcription cancelled", "AbortError");
+                    return ReasoningService.processText(
                       currentText,
                       getEffectiveCleanupModel(),
                       agentName,
-                      route.cleanupConfig
-                    ),
-                  runTranslate: (currentText: string) =>
-                    ReasoningService.processText(currentText, route.model, agentName, route.config),
+                      {
+                        ...route.cleanupConfig,
+                        ...getCleanupLanguageContext(transcriptLanguage, s.chineseScriptPreference),
+                      },
+                      markScriptHandled
+                    );
+                  },
+                  runTranslate: (currentText: string) => {
+                    if (!sameOwner())
+                      throw new DOMException("Transcription cancelled", "AbortError");
+                    return ReasoningService.processText(
+                      currentText,
+                      route.model,
+                      agentName,
+                      route.config
+                    );
+                  },
                   shouldTranslate: shouldRunTranslateStep(
-                    settings.translationSourceLanguage,
+                    transcriptLanguage,
                     settings.translationTargetLanguage
                   ),
                   onCleanupError: (cleanupError: unknown) => {
+                    if (!sameOwner()) return;
                     logger.warn(
                       "Cleanup step failed in translation chain, translating raw transcript",
                       { error: (cleanupError as Error).message },
@@ -890,7 +1051,8 @@ export default function ControlPanel({ initialSettingsSection }: ControlPanelPro
                       "transcription"
                     ),
                 });
-                translationApplied = translated;
+                if (!sameOwner()) return;
+                if (cleanupRetained && cleanupHandledScript) scriptHandledText = text;
                 if (text !== rawText) {
                   const updated = await window.electronAPI.updateTranscriptionText(
                     id,
@@ -901,17 +1063,28 @@ export default function ControlPanel({ initialSettingsSection }: ControlPanelPro
                     finalTranscription = updated.transcription;
                   }
                 }
+                if (translated && finalTranscription.text === text) {
+                  outputLanguage = settings.translationTargetLanguage || "auto";
+                }
               } else {
                 // Translation disabled/unreachable since recording — fall through to cleanup.
                 handledTranslation = false;
               }
-            } catch {
-              // Reasoning failed — keep the raw STT result
+            } catch (translationError) {
+              if (!sameOwner()) return;
+              // Surface managed/policy refusals rather than swallowing them silently.
+              if ((translationError as { messageKey?: string })?.messageKey) {
+                toast({
+                  title: t("hooks.audioRecording.translationFallback.failedTitle"),
+                  ...providerErrorToastProps(translationError, t),
+                  variant: "destructive",
+                });
+              }
             }
           }
 
           // Apply AI reasoning if enabled
-          if (!handledTranslation && useCleanupModel) {
+          if (!handledTranslation && useCleanupModel && sameOwner()) {
             try {
               const [
                 { default: ReasoningService },
@@ -920,27 +1093,62 @@ export default function ControlPanel({ initialSettingsSection }: ControlPanelPro
                 import("../services/ReasoningService"),
                 import("../stores/settingsStore"),
               ]);
-              const model = getEffectiveCleanupModel();
-              const isCloud = isCloudCleanupMode();
-              if (model || isCloud) {
-                const agentName = getAgentName();
-                const reasonedText = await ReasoningService.processText(rawText, model, agentName, {
-                  disableThinking: getSettings().cleanupDisableThinking,
-                  reasoningEffort: getSettings().cleanupReasoningEffort,
-                  requireCompleteOutput: true,
+              if (!sameOwner()) return;
+              const currentSettings = getSettings();
+              const managedCleanup = getManagedScopeResolution(
+                "dictationCleanup",
+                currentSettings.enterpriseSetupMode
+              );
+              if (managedCleanup.kind === "error") {
+                toast({
+                  title: t("app.toasts.cleanupFailed.title"),
+                  ...providerErrorToastProps(managedCleanup, t),
+                  variant: "destructive",
                 });
-                if (hasTextContent(reasonedText) && reasonedText !== rawText) {
-                  const updated = await window.electronAPI.updateTranscriptionText(
-                    id,
-                    reasonedText,
-                    rawText
-                  );
-                  if (updated.success && updated.transcription) {
-                    finalTranscription = updated.transcription;
+              } else {
+                const model = getEffectiveCleanupModel();
+                const isCloud = isCloudCleanupMode();
+                // A provider's own rewrite stands in for cleanup, as on a fresh dictation.
+                const providerCleanedText =
+                  result.cleanedText?.trim() &&
+                  providerCleanupStandsIn(currentSettings, {
+                    cleanupReachable: !!model || isCloud,
+                    providerLlmAllowed: canUseAssemblyAiRewrite(),
+                  })
+                    ? result.cleanedText.trim()
+                    : "";
+                if (providerCleanedText) assertValidCleanupOutput(rawText, providerCleanedText);
+                if (providerCleanedText || model || isCloud) {
+                  const reasonedText =
+                    providerCleanedText ||
+                    (await ReasoningService.processText(
+                      rawText,
+                      model,
+                      getAgentName(),
+                      {
+                        ...getCleanupLanguageContext(transcriptLanguage, s.chineseScriptPreference),
+                        disableThinking: currentSettings.cleanupDisableThinking,
+                        reasoningEffort: currentSettings.cleanupReasoningEffort,
+                        requireCompleteOutput: true,
+                      },
+                      markScriptHandled
+                    ));
+                  if (!sameOwner()) return;
+                  if (cleanupHandledScript) scriptHandledText = reasonedText;
+                  if (hasTextContent(reasonedText) && reasonedText !== rawText) {
+                    const updated = await window.electronAPI.updateTranscriptionText(
+                      id,
+                      reasonedText,
+                      rawText
+                    );
+                    if (updated.success && updated.transcription) {
+                      finalTranscription = updated.transcription;
+                    }
                   }
                 }
               }
             } catch (cleanupError) {
+              if (!sameOwner()) return;
               // The row keeps its raw transcript, so the retry must not look like it
               // cleaned anything — report why, the way dictation does (#2091).
               toast({
@@ -951,26 +1159,22 @@ export default function ControlPanel({ initialSettingsSection }: ControlPanelPro
             }
           }
 
-          // Deterministic Chinese script pass, mirroring dictation (#975). Runs last so
-          // it covers the cleaned/translated text, or the raw transcript when neither ran.
+          // An accepted cleanup reply keeps its script unless characters of the other
+          // script remain. Other text uses the same source or target fallback as live
+          // dictation, including a raw row retained after a failed write.
           // Same rule as audioManager.getEffectiveOutputLanguage: only a completed
           // translate step moves the text into the target language, so anything else
           // still has to be scripted as the language that was dictated.
           try {
-            const outputLanguage =
-              result.transcription.route_kind === "translation"
-                ? (translationApplied
-                    ? s.translationTargetLanguage
-                    : s.translationSourceLanguage) || "auto"
-                : s.preferredLanguage;
-            const scripted = await applyChineseScript(
-              finalTranscription.text,
-              resolveChineseScriptTarget(
-                outputLanguage,
-                s.chineseScriptPreference,
-                finalTranscription.text
-              )
+            const target = resolveChineseScriptTarget(
+              outputLanguage,
+              s.chineseScriptPreference,
+              finalTranscription.text
             );
+            const scripted =
+              finalTranscription.text === scriptHandledText
+                ? await applyChineseScriptAfterCleanup(finalTranscription.text, target)
+                : await applyChineseScript(finalTranscription.text, target);
             if (scripted !== finalTranscription.text) {
               const updated = await window.electronAPI.updateTranscriptionText(
                 id,
@@ -1011,7 +1215,7 @@ export default function ControlPanel({ initialSettingsSection }: ControlPanelPro
         });
       }
     },
-    [toast, t, useCleanupModel]
+    [toast, t, useCleanupModel, user?.id]
   );
 
   const toggleShowDiscarded = useCallback(() => {
@@ -1095,7 +1299,7 @@ export default function ControlPanel({ initialSettingsSection }: ControlPanelPro
   };
 
   return (
-    <div className="h-screen bg-surface-window flex flex-col">
+    <div className="h-screen bg-surface-secondary flex flex-col">
       <MeetingRecordingMount />
       <MeetingRecordingPill
         activeView={activeView}
@@ -1131,70 +1335,30 @@ export default function ControlPanel({ initialSettingsSection }: ControlPanelPro
         onDone={dismissPostMigrationPermanently}
       />
 
-      {peopleTranscriptReturn && !showSettings && (
-        <div
-          role="status"
-          className="fixed bottom-4 end-4 z-40 flex max-w-[calc(100vw-2rem)] flex-wrap items-center gap-3 rounded-xl border border-border bg-background p-3 text-sm shadow-lg"
-        >
-          <span>
-            {peopleTranscriptReturn.noteTitle && <>{peopleTranscriptReturn.noteTitle} · </>}
-            {t("people.transcriptDestination", { rowId: peopleTranscriptReturn.rowId })}
-          </span>
-          <Button
-            type="button"
-            variant="outline"
-            onClick={() => {
-              setSettingsSection("people");
-              setSettingsRequest((value) => value + 1);
-              setShowSettings(true);
-              setPeopleTranscriptReturn(null);
-            }}
+      {peopleTranscriptReturn && (
+        <WhenSettingsClosed navigation={settingsNavigation}>
+          <div
+            role="status"
+            className="fixed bottom-4 end-4 z-40 flex max-w-[calc(100vw-2rem)] flex-wrap items-center gap-3 rounded-xl border border-default bg-surface-primary p-3 text-sm shadow-lg"
           >
-            {t(peopleTranscriptReturn.review ? "people.returnToReview" : "people.returnToPeople")}
-          </Button>
-        </div>
-      )}
+            <span>
+              {peopleTranscriptReturn.noteTitle && <>{peopleTranscriptReturn.noteTitle} · </>}
+              {t("people.transcriptDestination", { rowId: peopleTranscriptReturn.rowId })}
+            </span>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => {
+                setSettingsSection("people");
 
-      {showSettings && (
-        <Suspense fallback={null}>
-          <SettingsModal
-            // SettingsModal reads initialSection only on open, so a named request remounts it.
-            key={`${settingsSection ?? "default"}-${settingsRequest}`}
-            open={showSettings}
-            onOpenChange={(open) => {
-              setShowSettings(open);
-              if (!open) setSettingsSection(undefined);
-            }}
-            initialSection={settingsSection}
-            onOpenNote={(id, rowId) => {
-              const review = !!window.sessionStorage.getItem("peopleReviewReturn");
-              if (review || window.sessionStorage.getItem("peopleEnrollmentReturn")) {
-                setPeopleTranscriptReturn({
-                  rowId,
-                  review,
-                  noteTitle: window.sessionStorage.getItem("peopleReturnNoteTitle"),
-                });
-                window.sessionStorage.removeItem("peopleReturnNoteTitle");
-              }
-              window.sessionStorage.setItem(
-                "peopleReviewTarget",
-                JSON.stringify({ noteId: id, rowId })
-              );
-              window.dispatchEvent(
-                new CustomEvent("people-review-navigate", { detail: { noteId: id, rowId } })
-              );
-              void window.electronAPI.getNote(id).then((note) => {
-                if (!note) return;
-                if (note.folder_id) {
-                  setActiveFolderId(note.folder_id);
-                  void initializeNotes(null, 50, note.folder_id);
-                }
-                setActiveNoteId(id);
-                setActiveView("personal-notes");
-              });
-            }}
-          />
-        </Suspense>
+                setShowSettings(true);
+                setPeopleTranscriptReturn(null);
+              }}
+            >
+              {t(peopleTranscriptReturn.review ? "people.returnToReview" : "people.returnToPeople")}
+            </Button>
+          </div>
+        </WhenSettingsClosed>
       )}
 
       {showReferrals && (
@@ -1214,11 +1378,23 @@ export default function ControlPanel({ initialSettingsSection }: ControlPanelPro
       />
 
       <JoinYourTeamModal
-        joinable={joinable}
-        domain={user?.email?.split("@")[1] ?? null}
-        onDismiss={dismissJoinable}
+        joinable={manualJoinOpen ? allJoinable : joinable}
+        domain={workEmailDomain(user?.email)}
+        manual={manualJoinOpen}
+        onDismiss={() => {
+          if (manualJoinOpen) {
+            setManualJoinOpen(false);
+            if (joinable.length > 0) dismissJoinable();
+          } else {
+            dismissJoinable();
+          }
+        }}
         onRequested={markRequested}
-        onJoined={() => {
+        onReload={reloadJoinable}
+        onJoined={({ workspaceId }) => {
+          removeJoinableEntry(workspaceId);
+          closeJoinPrompt();
+          setManualJoinOpen(false);
           setNotesHandOff(true);
           setActiveView("personal-notes");
         }}
@@ -1267,15 +1443,21 @@ export default function ControlPanel({ initialSettingsSection }: ControlPanelPro
           <ControlPanelSidebar
             activeView={activeView}
             chatNeedsAttention={chatNeedsAttention}
-            workspaceIntroAllowed={!showSettings && !isSidePanelLayout}
+            workspaceIntroAllowed={!isSidePanelLayout}
             onViewChange={setActiveView}
-            onOpenSettings={() => {
-              setSettingsSection(undefined);
-              setShowSettings(true);
-            }}
+            onOpenSettings={() => openSettings()}
+            onOpenHelp={() => openSettings("help")}
             onOpenReferrals={() => setShowReferrals(true)}
             isOverLimit={usage?.isOverLimit ?? false}
             isSignedIn={isSignedIn}
+            settingsNavigation={settingsNavigation}
+            // The side-panel layout (a meeting, or a narrow window with a note open) has no room for it.
+            joinableCount={allJoinable.length}
+            actionableJoinableCount={actionableJoinableCount}
+            onOpenJoinWorkspaces={() => {
+              reloadJoinable();
+              setManualJoinOpen(true);
+            }}
             updateAction={
               updateStatus.updateMode !== "it_managed" &&
               !updateStatus.isDevelopment &&
@@ -1297,7 +1479,7 @@ export default function ControlPanel({ initialSettingsSection }: ControlPanelPro
           />
         </div>
         <main className="flex-1 flex flex-col overflow-hidden p-2">
-          <div className="flex min-h-0 flex-1 flex-col overflow-clip rounded-(--radius-shell) border border-border bg-background dark:border-white/10">
+          <div className="flex min-h-0 flex-1 flex-col overflow-clip rounded-(--radius-shell) border border-default bg-surface-primary">
             <ControlPanelTopBar
               title={navItems.find((item) => item.id === activeView)?.label ?? ""}
               sidebarCollapsed={sidebarCollapsed}
@@ -1325,10 +1507,7 @@ export default function ControlPanel({ initialSettingsSection }: ControlPanelPro
                     }
                   />
                   <ProfileMenu
-                    onOpenSettings={(section) => {
-                      setSettingsSection(section);
-                      setShowSettings(true);
-                    }}
+                    onOpenSettings={openSettings}
                     onOpenReferrals={() => setShowReferrals(true)}
                     onSignOut={requestSignOut}
                   />
@@ -1338,16 +1517,16 @@ export default function ControlPanel({ initialSettingsSection }: ControlPanelPro
             <div className="scrollbar-hidden flex-1 overflow-y-auto">
               {updateRequiredByOrg && (
                 <div className={cn(PAGE_CONTENT_WIDTH_CLASS, "px-6 mb-3")}>
-                  <div className="rounded-lg border border-amber-200 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/50 p-3">
+                  <div className="rounded-lg border border-amber bg-amber-surface p-3">
                     <div className="flex items-start gap-3">
-                      <div className="shrink-0 w-8 h-8 rounded-md bg-amber-100 dark:bg-amber-900/50 flex items-center justify-center">
-                        <AlertTriangle size={16} className="text-amber-600 dark:text-amber-400" />
+                      <div className="shrink-0 w-8 h-8 rounded-md bg-amber-solid/15 flex items-center justify-center">
+                        <AlertTriangle size={16} className="text-amber-solid" />
                       </div>
                       <div className="flex-1 min-w-0">
-                        <p className="text-xs font-medium text-amber-900 dark:text-amber-200 mb-0.5">
+                        <p className="text-xs font-medium text-amber mb-0.5">
                           {t("controlPanel.updateRequiredByOrg.title")}
                         </p>
-                        <p className="text-xs text-amber-700 dark:text-amber-300/80">
+                        <p className="text-xs text-amber">
                           <BidiInterpolatedText
                             text={t(
                               updateStatus.updateMode === "it_managed"
@@ -1367,55 +1546,10 @@ export default function ControlPanel({ initialSettingsSection }: ControlPanelPro
               )}
               <RequiredModelsBanner />
 
-              {(gpuAccelAvailable.transcription || gpuAccelAvailable.intelligence) &&
-                activeView === "home" &&
-                !gpuBannerDismissed && (
-                  <div className={cn(PAGE_CONTENT_WIDTH_CLASS, "px-6 mb-3")}>
-                    <div className="rounded-lg border border-primary/20 dark:border-primary/15 bg-primary/5 p-3">
-                      <div className="flex items-start gap-3">
-                        <div className="shrink-0 w-8 h-8 rounded-md bg-primary/10 dark:bg-primary/15 flex items-center justify-center">
-                          <Zap size={16} className="text-primary" />
-                        </div>
-                        <div className="flex-1 min-w-0">
-                          <p className="text-xs font-medium text-foreground mb-0.5">
-                            {t("controlPanel.gpu.bannerTitle")}
-                          </p>
-                          <p className="text-xs text-muted-foreground mb-2">
-                            {t("controlPanel.gpu.bannerDescription")}
-                          </p>
-                          <div className="flex items-center gap-3">
-                            <Button
-                              variant="default"
-                              size="sm"
-                              className="h-7 text-xs"
-                              onClick={() => {
-                                setSettingsSection(
-                                  gpuAccelAvailable.transcription
-                                    ? "transcription"
-                                    : gpuAccelAvailable.intelligence === "dictationAgent"
-                                      ? "dictationAgent"
-                                      : "intelligence"
-                                );
-                                setShowSettings(true);
-                              }}
-                            >
-                              {t("controlPanel.gpu.enableButton")}
-                            </Button>
-                            <button
-                              onClick={() => {
-                                setGpuBannerDismissed(true);
-                                localStorage.setItem("gpuBannerDismissedUnified", "true");
-                              }}
-                              className="text-xs text-muted-foreground hover:text-foreground transition-colors"
-                            >
-                              {t("controlPanel.gpu.dismissButton")}
-                            </button>
-                          </div>
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                )}
+              <GpuAccelerationBanner
+                navigation={settingsNavigation}
+                visible={activeView === "home"}
+              />
               {activeView === "home" && (
                 <HistoryView
                   history={history}
@@ -1432,24 +1566,13 @@ export default function ControlPanel({ initialSettingsSection }: ControlPanelPro
                   showDiscarded={showDiscarded}
                   onToggleDiscarded={toggleShowDiscarded}
                   userName={user?.name}
-                  onOpenSettings={(section) => {
-                    setSettingsSection(section);
-                    setShowSettings(true);
-                  }}
-                  onOpenIntegrations={() => {
-                    setIntegrationsSection("calendars");
-                    setActiveView("integrations");
-                  }}
+                  onOpenSettings={openSettings}
+                  onOpenIntegrations={openCalendarIntegrations}
                 />
               )}
               {activeView === "insights" && (
                 <Suspense fallback={null}>
-                  <InsightsView
-                    onSignIn={() => {
-                      setSettingsSection("account");
-                      setShowSettings(true);
-                    }}
-                  />
+                  <InsightsView onSignIn={() => openSettings("account")} />
                 </Suspense>
               )}
               {activeView === "chat" && agentAllowedByPolicy && (
@@ -1464,10 +1587,7 @@ export default function ControlPanel({ initialSettingsSection }: ControlPanelPro
               {activeView === "personal-notes" && (
                 <Suspense fallback={null}>
                   <PersonalNotesView
-                    onOpenSettings={(section) => {
-                      setSettingsSection(section);
-                      setShowSettings(true);
-                    }}
+                    onOpenSettings={openSettings}
                     meetingRecordingRequest={meetingRecordingRequest}
                     canAutoStartMeeting={canAutoStartMeeting}
                     onMeetingRecordingRequestHandled={handleMeetingRecordingRequestHandled}
@@ -1530,10 +1650,7 @@ export default function ControlPanel({ initialSettingsSection }: ControlPanelPro
                       if (folderId) setActiveFolderId(folderId);
                       setActiveView("personal-notes");
                     }}
-                    onOpenSettings={(section) => {
-                      setSettingsSection(section);
-                      setShowSettings(true);
-                    }}
+                    onOpenSettings={openSettings}
                   />
                 </Suspense>
               )}

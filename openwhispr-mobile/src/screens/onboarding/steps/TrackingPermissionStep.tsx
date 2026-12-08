@@ -22,7 +22,9 @@ export function TrackingPermissionStep({ onComplete }: { onComplete?: () => Prom
     void advance();
   }, [advance]);
   if (!error) return null;
-  return <OnboardingShell title="" ctaLabel="Continue" onCta={advance}>
-    <Text accessibilityRole="alert">Could not save progress. Try again.</Text>
-  </OnboardingShell>;
+  return (
+    <OnboardingShell title="" ctaLabel="Continue" onCta={advance}>
+      <Text accessibilityRole="alert">Could not save progress. Try again.</Text>
+    </OnboardingShell>
+  );
 }
