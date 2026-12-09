@@ -49,7 +49,7 @@ test("list filters, local date boundaries, UI ordering, archive and account-spac
   assert.equal(listTodos(db, { direction: "waiting" }, now).data[0].overdue, false);
   assert.deepEqual(Object.keys(listTodos(db, {}, now).data[0]), ["id", "text", "person", "direction", "due_date", "status", "overdue", "source_meeting_title", "source", "source_agent", "mention_count"]);
   const midnight = new Date(2026, 9, 28, 0, 0);
-  assert.deepEqual(listTodos(db, { due: "overdue" }, midnight).data, []);
+  assert.deepEqual(listTodos(db, { due: "overdue" }, midnight).data.map((item) => item.id), ["overdue"]);
   assert.deepEqual(listTodos(db, { due: "overdue" }, new Date(2026, 9, 28, 0, 1)).data.map((item) => item.id), ["overdue"]);
 });
 
