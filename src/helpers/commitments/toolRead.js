@@ -57,7 +57,7 @@ function personMatches(value, query) {
 
 function order(row, now) {
   if (row.direction === "waiting") return 4;
-  if (isOverdue(row, now)) return 0;
+  if (isOverdue({ ...row, snoozed_until: null }, now)) return 0;
   if (!row.due_date) return 3;
   if (row.due_date <= localToday(now)) return 1;
   return 2;
@@ -124,6 +124,7 @@ function listTodos(database, args = {}, now = new Date()) {
       person: row.person,
       direction: row.direction,
       due_date: row.due_date,
+      snoozed_until: row.snoozed_until ?? null,
       status: row.status,
       overdue: !!isOverdue(row, now),
       completed_at: row.completed_at,

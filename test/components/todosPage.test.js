@@ -348,7 +348,7 @@ test("todo group headings have the same section top offset with and without over
 });
 
 test("Todo components contain no literal hex colors", () => {
-  for (const filename of ["todos/TodosView.tsx", "todos/TodoRow.tsx", "todos/TodoGroups.ts", "todos/ProposalsBanner.tsx", "MeetingNotificationOverlay.tsx", "ControlPanelSidebar.tsx"]) {
+  for (const filename of ["todos/TodosView.tsx", "todos/TodoRow.tsx", "todos/TodoSnooze.tsx", "todos/TodoGroups.ts", "todos/ProposalsBanner.tsx", "MeetingNotificationOverlay.tsx", "ControlPanelSidebar.tsx"]) {
     const source = fs.readFileSync(path.join(__dirname, "../../src/components", filename), "utf8");
     assert.doesNotMatch(source, /#[\da-fA-F]{3,8}\b/, filename);
   }

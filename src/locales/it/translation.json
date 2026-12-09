@@ -7494,7 +7494,21 @@
       "waiting": "Waiting on"
     },
     "editText": "Modifica attività",
-    "archiveLabel": "Archiviato"
+    "archiveLabel": "Archiviato",
+    "snooze": "Silenzia",
+    "snoozeLabel": "Silenzia, {{lateness}}",
+    "snoozedUntil": "silenziato fino a {{time}}",
+    "overdueCount": "{{count}} in ritardo",
+    "snoozedCount": "{{count}} silenziati",
+    "snoozeError": "Impossibile silenziare. Riprova.",
+    "snoozePresets": {
+      "laterToday": "Più tardi oggi",
+      "tomorrow": "Domani",
+      "weekend": "Fine settimana",
+      "nextWeek": "La prossima settimana"
+    },
+    "daysLate_one": "{{count}} giorno di ritardo",
+    "daysLate_other": "{{count}} giorni di ritardo"
   },
   "people": {
     "historyPage": "Cronologia",
