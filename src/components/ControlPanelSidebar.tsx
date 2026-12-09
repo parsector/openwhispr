@@ -11,6 +11,7 @@ import WorkspaceSwitcher from "./WorkspaceSwitcher";
 import { useControlPanelNavItems, type ControlPanelView } from "./controlPanelNav";
 import { useTodosStore } from "../stores/todosStore";
 import { subscribeNoteReads, useNoteReadStore } from "../stores/noteReadStore";
+import { scheduleLocalMidnight } from "../utils/localMidnight";
 
 export type { ControlPanelView };
 
@@ -69,6 +70,7 @@ export default function ControlPanelSidebar({
     void refreshTodos();
     return window.electronAPI?.onCommitmentsUpdated?.(refreshTodos);
   }, [refreshTodos]);
+  useEffect(() => scheduleLocalMidnight(refreshTodos), [refreshTodos]);
   useEffect(subscribeNoteReads, []);
 
   return (

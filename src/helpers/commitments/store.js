@@ -1,20 +1,9 @@
 const { randomUUID } = require("node:crypto");
+const { isOverdue, localToday } = require("./overdue");
 
 const EDITABLE = new Set(["text", "person", "due_date", "due_raw", "status", "rejected_reason"]);
 const STATUSES = new Set(["open", "proposed", "completed", "rejected"]);
 
-function localToday(now = new Date()) {
-  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
-}
-function isOverdue(row, now = new Date()) {
-  return (
-    row.status === "open" &&
-    row.direction !== "waiting" &&
-    row.due_date &&
-    row.due_date < localToday(now) &&
-    (now.getHours() > 0 || now.getMinutes() >= 1)
-  );
-}
 function pinned(row) {
   try {
     return new Set(JSON.parse(row.pinned_fields || "[]"));

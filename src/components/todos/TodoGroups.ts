@@ -1,17 +1,16 @@
 import type { Commitment } from "../../types/electron";
+import { isOverdue, localToday as localDate } from "../../helpers/commitments/overdue";
 
 export type TodoGroup = "overdue" | "today" | "upcoming" | "noDate" | "waiting";
 export const GROUP_ORDER: TodoGroup[] = ["overdue", "today", "upcoming", "noDate", "waiting"];
 
-export function localDate(now: Date): string {
-  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
-}
+export { localDate };
 
 export function groupFor(row: Commitment, now = new Date()): TodoGroup {
   if (row.direction === "waiting") return "waiting";
   if (!row.due_date) return "noDate";
   const today = localDate(now);
-  if (row.due_date < today && row.status === "open") return "overdue";
+  if (isOverdue(row, now)) return "overdue";
   if (row.due_date <= today) return "today";
   return "upcoming";
 }
