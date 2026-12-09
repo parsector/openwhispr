@@ -1526,7 +1526,7 @@ class DatabaseManager {
           status TEXT NOT NULL DEFAULT 'open', rejected_reason TEXT,
           speaker_confidence TEXT DEFAULT 'unknown', mention_count INTEGER NOT NULL DEFAULT 1,
           pinned_fields TEXT, extraction_version TEXT, source_removed INTEGER NOT NULL DEFAULT 0,
-          created_at TEXT, updated_at TEXT, completed_at TEXT, rejected_at TEXT, archived_at TEXT,
+          created_at TEXT, seen_at TEXT, updated_at TEXT, completed_at TEXT, rejected_at TEXT, archived_at TEXT,
           agent_job_id TEXT
         );
         CREATE INDEX IF NOT EXISTS idx_commitments_status_due ON commitments(status, due_date);
@@ -1557,6 +1557,16 @@ class DatabaseManager {
           if (!err.message.includes("duplicate column")) throw err;
         }
       }
+
+      // Backfill only when adding the column. Later launches must preserve
+      // unseen todos created since the migration.
+      this.db.transaction(() => {
+        const columns = this.db.prepare("PRAGMA table_info(commitments)").all();
+        if (!columns.some((column) => column.name === "seen_at")) {
+          this.db.exec("ALTER TABLE commitments ADD COLUMN seen_at TEXT");
+          this.db.exec("UPDATE commitments SET seen_at=created_at");
+        }
+      })();
 
       try {
         this.db.exec("ALTER TABLE notes ADD COLUMN enhanced_content TEXT");

@@ -9,6 +9,7 @@ const EDITABLE = new Set([
   "status",
   "rejected_reason",
   "snoozed_until",
+  "seen_at",
 ]);
 const STATUSES = new Set(["open", "proposed", "completed", "rejected"]);
 
@@ -131,6 +132,11 @@ class CommitmentStore {
     const values = {};
     for (const [key, value] of Object.entries(patch)) {
       if (!EDITABLE.has(key) || (!user && existingPins.has(key))) continue;
+      if (key === "seen_at") {
+        if (current.seen_at != null || current.status !== "open" || value == null) continue;
+        values.seen_at = new Date().toISOString();
+        continue;
+      }
       values[key] = key === "person" && Array.isArray(value) ? JSON.stringify(value) : value;
       if (user) existingPins.add(key);
     }
@@ -154,7 +160,7 @@ class CommitmentStore {
     this.db
       .prepare(
         `UPDATE commitments SET ${Object.keys(values)
-          .map((key) => `${key}=?`)
+          .map((key) => (key === "seen_at" ? "seen_at=COALESCE(seen_at,?)" : `${key}=?`))
           .join(",")} WHERE id=?`
       )
       .run(...Object.values(values), id);
