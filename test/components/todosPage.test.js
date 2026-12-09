@@ -8,6 +8,7 @@ const { renderToStaticMarkup } = require("react-dom/server");
 const i18next = require("i18next");
 const { I18nextProvider } = require("react-i18next");
 const { groupFor, groupTodos } = require("../../src/components/todos/TodoGroups.ts");
+const { isOverdue } = require("../../src/helpers/commitments/store");
 const TodoRow = require("../../src/components/todos/TodoRow.tsx").default;
 const { boundedDateLabel } = require("../../src/components/todos/todoDateLabel.ts");
 const TodosView = require("../../src/components/todos/TodosView.tsx").default;
@@ -48,6 +49,13 @@ test("grouping drops empty groups and treats yesterday's open todo as overdue at
   assert.deepEqual(groupTodos([noDate], midnight), [{ key: "noDate", rows: [noDate] }]);
   assert.equal(groupFor(row("late", "2026-10-27"), midnight), "overdue");
   assert.equal(groupFor(row("today", "2026-10-28"), midnight), "today");
+});
+
+test("the list and the badge must agree that yesterday's todo is overdue at 00:00:00", () => {
+  const now = new Date(2026, 9, 28, 0, 0, 0);
+  const todo = row("late", "2026-10-27");
+  assert.equal(groupFor(todo, now), "overdue");
+  assert.equal(isOverdue(todo, now), true);
 });
 
 test("todo row renders status, date and hidden quote disclosure", () => {

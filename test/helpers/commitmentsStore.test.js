@@ -56,9 +56,10 @@ test("store handles edits, archive, history and proposals on a temp DB", (t) => 
   assert.equal(store.update(todo.id, { status: "open" }).status, "completed");
 });
 
-test("overdue starts at 00:01 the next local day and excludes waiting", () => {
+test("overdue starts at midnight the next local day and excludes waiting", () => {
   const row = { status: "open", direction: "owe", due_date: "2026-10-28" };
-  assert.equal(Boolean(isOverdue(row, new Date(2026, 9, 29, 0, 0))), false);
+  assert.equal(Boolean(isOverdue(row, new Date(2026, 9, 29, 0, 0, 0))), true);
+  assert.equal(Boolean(isOverdue(row, new Date(2026, 9, 29, 0, 0, 59))), true);
   assert.equal(Boolean(isOverdue(row, new Date(2026, 9, 29, 0, 1))), true);
   assert.equal(Boolean(isOverdue({ ...row, direction: "waiting" }, new Date(2026, 9, 29, 1))), false);
 });
