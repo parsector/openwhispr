@@ -30,6 +30,10 @@ test("commitment schema survives repeated initialization", (t) => {
   for (const name of names) {
     assert.equal(first.db.prepare("SELECT count(*) AS n FROM sqlite_master WHERE type='table' AND name=?").get(name).n, 1);
   }
+  const snoozeColumn = first.db.prepare("PRAGMA table_info(commitments)").all()
+    .find((column) => column.name === "snoozed_until");
+  assert.equal(snoozeColumn.type, "TEXT");
+  assert.equal(snoozeColumn.notnull, 0);
   first.db.close();
   const second = new DatabaseManager();
   t.after(() => second.db.close());
@@ -38,7 +42,7 @@ test("commitment schema survives repeated initialization", (t) => {
   }
 });
 
-test("legacy commitments gain attribution and agent job columns without changing existing rows or user_version", (t) => {
+test("legacy commitments gain attribution, agent job and snooze columns without changing existing rows or user_version", (t) => {
   const directory = createTempDir(path.join(os.tmpdir(), "openwhispr-commitments-migrate-"));
   t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
   const originalLoad = Module._load;
@@ -54,7 +58,7 @@ test("legacy commitments gain attribution and agent job columns without changing
   const row = new CommitmentStore(first).create({ text: "Existing meeting todo" });
   const before = first.db.pragma("user_version", { simple: true });
   const columns = first.db.prepare("PRAGMA table_info(commitments)").all()
-    .map((column) => column.name).filter((name) => !["source", "source_agent", "agent_job_id"].includes(name));
+    .map((column) => column.name).filter((name) => !["source", "source_agent", "agent_job_id", "snoozed_until"].includes(name));
   first.db.exec(`CREATE TABLE commitments_legacy AS SELECT ${columns.join(",")} FROM commitments;
     DROP TABLE commitments; ALTER TABLE commitments_legacy RENAME TO commitments;`);
   first.db.close();
@@ -63,6 +67,7 @@ test("legacy commitments gain attribution and agent job columns without changing
   assert.equal(new CommitmentStore(second).get(row.id).source, "meeting");
   assert.equal(new CommitmentStore(second).get(row.id).source_agent, null);
   assert.equal(new CommitmentStore(second).get(row.id).agent_job_id, null);
+  assert.equal(new CommitmentStore(second).get(row.id).snoozed_until, null);
   assert.ok(second.db.prepare("PRAGMA table_info(commitments)").all().some((column) => column.name === "agent_job_id"));
   const linked = new CommitmentStore(second).setAgentJob(row.id, "job-123");
   assert.equal(linked.agent_job_id, "job-123");
@@ -71,4 +76,5 @@ test("legacy commitments gain attribution and agent job columns without changing
   const third = new DatabaseManager();
   t.after(() => third.db.close());
   assert.equal(new CommitmentStore(third).get(row.id).agent_job_id, "job-123");
+  assert.equal(new CommitmentStore(third).get(row.id).snoozed_until, null);
 });

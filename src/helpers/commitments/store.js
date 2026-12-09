@@ -1,7 +1,15 @@
 const { randomUUID } = require("node:crypto");
 const { isOverdue, localToday } = require("./overdue");
 
-const EDITABLE = new Set(["text", "person", "due_date", "due_raw", "status", "rejected_reason"]);
+const EDITABLE = new Set([
+  "text",
+  "person",
+  "due_date",
+  "due_raw",
+  "status",
+  "rejected_reason",
+  "snoozed_until",
+]);
 const STATUSES = new Set(["open", "proposed", "completed", "rejected"]);
 
 function pinned(row) {

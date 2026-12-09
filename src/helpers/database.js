@@ -1522,7 +1522,7 @@ class DatabaseManager {
           quote TEXT, quote_segment_index INTEGER, source_note_id TEXT,
           source_note_title TEXT, person TEXT, direction TEXT NOT NULL DEFAULT 'owe',
           source TEXT NOT NULL DEFAULT 'meeting', source_agent TEXT,
-          due_date TEXT, due_raw TEXT, due_confidence REAL,
+          due_date TEXT, snoozed_until TEXT, due_raw TEXT, due_confidence REAL,
           status TEXT NOT NULL DEFAULT 'open', rejected_reason TEXT,
           speaker_confidence TEXT DEFAULT 'unknown', mention_count INTEGER NOT NULL DEFAULT 1,
           pinned_fields TEXT, extraction_version TEXT, source_removed INTEGER NOT NULL DEFAULT 0,
@@ -1549,6 +1549,7 @@ class DatabaseManager {
         "source TEXT NOT NULL DEFAULT 'meeting'",
         "source_agent TEXT",
         "agent_job_id TEXT",
+        "snoozed_until TEXT",
       ]) {
         try {
           this.db.exec(`ALTER TABLE commitments ADD COLUMN ${definition}`);

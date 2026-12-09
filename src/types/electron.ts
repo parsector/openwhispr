@@ -86,6 +86,7 @@ export interface Commitment {
   person: string | null;
   direction: "owe" | "waiting";
   due_date: string | null;
+  snoozed_until: string | null;
   due_raw: string | null;
   status: "open" | "proposed" | "completed" | "rejected";
   rejected_reason: string | null;
@@ -2091,7 +2092,9 @@ declare global {
       }) => Promise<Commitment>;
       commitmentsUpdate: (
         id: string,
-        patch: Partial<Pick<Commitment, "status" | "person" | "rejected_reason" | "text">>
+        patch: Partial<
+          Pick<Commitment, "status" | "person" | "rejected_reason" | "text" | "snoozed_until">
+        >
       ) => Promise<Commitment | null>;
       commitmentsSetAgentJob: (id: string, jobId: string) => Promise<Commitment | null>;
       commitmentsSetDue: (
