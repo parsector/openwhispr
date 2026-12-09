@@ -11,6 +11,8 @@ import { LocalApprovalCard } from "../chat/LocalApprovalCard";
 import { useLocalApprovalStore } from "../../stores/localApprovalStore";
 import TodoMentionInput from "./TodoMentionInput";
 import { renderTodoText } from "./todoMentionDisplay";
+import { isUnread } from "../../helpers/commitments/unread";
+import { useTodoSeen } from "./useTodoSeen";
 
 function peopleLabel(person: string | null): string {
   if (!person) return "";
@@ -61,6 +63,17 @@ export default function TodoRow({
   onMenuChange?: (open: boolean) => void;
 }) {
   const { t, i18n } = useTranslation();
+  const contactHandlers = useTodoSeen(row);
+  const unread = isUnread(row);
+  const [showDot, setShowDot] = useState(unread);
+  useEffect(() => {
+    if (unread) {
+      setShowDot(true);
+      return;
+    }
+    const timer = setTimeout(() => setShowDot(false), 150);
+    return () => clearTimeout(timer);
+  }, [unread]);
   const [expanded, setExpanded] = useState(false);
   const [editingPerson, setEditingPerson] = useState(false);
   const [editingText, setEditingText] = useState(false);
@@ -184,10 +197,24 @@ export default function TodoRow({
         : "border-hover bg-surface-primary text-transparent hover:border-brand-solid hover:text-primary focus-visible:outline-2 focus-visible:outline-brand-solid";
   return (
     <article
+      {...contactHandlers}
+      tabIndex={0}
       data-overdue={overdue ? "true" : undefined}
       data-snoozed={snoozed ? "true" : undefined}
-      className={`group relative grid min-h-[46px] grid-cols-[22px_minmax(0,1fr)_76px] items-start gap-x-2.5 border-b border-default py-2.5 transition-colors duration-150 ease-out hover:bg-surface-secondary motion-reduce:transition-none last:border-0 ${archived ? "opacity-60" : ""} ${overdue ? "ps-[9px] before:absolute before:inset-y-[9px] before:start-0 before:w-px before:bg-red-solid" : ""}`}
+      className={`group relative grid min-h-[46px] grid-cols-[22px_minmax(0,1fr)_76px] items-start gap-x-2.5 border-b border-default py-2.5 ps-[14px] transition-colors duration-150 ease-out hover:bg-surface-secondary focus-visible:outline-2 focus-visible:outline-brand-solid motion-reduce:transition-none last:border-0 ${archived ? "opacity-60" : ""} ${overdue ? "before:absolute before:inset-y-[9px] before:start-0 before:w-px before:bg-red-solid" : ""}`}
     >
+      <span
+        data-todo-unread-gutter
+        aria-hidden="true"
+        className="pointer-events-none absolute start-1 top-[18px] w-1.5"
+      >
+        {showDot && (
+          <span
+            data-todo-unread-dot
+            className={`block size-1.5 rounded-full bg-brand-solid transition-opacity duration-150 ease-out motion-reduce:transition-none ${unread ? "opacity-100" : "opacity-0"}`}
+          />
+        )}
+      </span>
       <button
         type="button"
         disabled={archived}

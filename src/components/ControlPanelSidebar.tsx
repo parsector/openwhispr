@@ -1,7 +1,7 @@
 import React, { useEffect } from "react";
 import { useStore } from "zustand";
 import type { SettingsNavigationStore } from "../stores/settingsNavigationStore";
-import { Gift, Settings, HelpCircle } from "./icons";
+import { Gift, Settings, HelpCircle, Clock } from "./icons";
 import logoIcon from "../assets/icon.png";
 import githubMark from "../assets/icons/github.svg";
 import { useTranslation } from "react-i18next";
@@ -65,6 +65,7 @@ export default function ControlPanelSidebar({
   const routineUnread = useNoteReadStore((state) => state.routines);
   const notesUnread = useNoteReadStore((state) => state.notes);
   const overdueCount = useTodosStore((state) => state.overdueCount);
+  const unreadCount = useTodosStore((state) => state.unreadCount);
   const refreshTodos = useTodosStore((state) => state.refresh);
   useEffect(() => {
     void refreshTodos();
@@ -134,9 +135,25 @@ export default function ControlPanelSidebar({
                   {routineUnread}
                 </span>
               )}
-              {item.id === "todos" && overdueCount > 0 && (
-                <span className="ms-auto rounded-full bg-[color:color-mix(in_srgb,var(--color-red-solid)_9%,var(--color-surface-primary))] px-1.5 text-[10px] font-semibold text-red-solid">
-                  {overdueCount}
+              {item.id === "todos" && (unreadCount > 0 || overdueCount > 0) && (
+                <span className="ms-auto flex items-center gap-1">
+                  {unreadCount > 0 && (
+                    <span
+                      data-todo-unread-count
+                      className="rounded-full bg-brand-solid/10 px-1.5 text-[10px] font-semibold text-brand-solid tabular-nums"
+                    >
+                      {unreadCount}
+                    </span>
+                  )}
+                  {overdueCount > 0 && (
+                    <span
+                      data-todo-overdue-count
+                      className="inline-flex items-center gap-0.5 rounded-full bg-[color:color-mix(in_srgb,var(--color-red-solid)_9%,var(--color-surface-primary))] px-1.5 text-[10px] font-semibold text-red-solid tabular-nums"
+                    >
+                      <Clock size={10} aria-hidden="true" />
+                      {overdueCount}
+                    </span>
+                  )}
                 </span>
               )}
             </button>
