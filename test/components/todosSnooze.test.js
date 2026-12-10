@@ -224,7 +224,7 @@ test("rendered date classes and computed tones distinguish all four urgency stat
     );
     await row.hover();
     assert.equal(await group.evaluate((element) => getComputedStyle(element).opacity), "1");
-    assert.equal(await date.evaluate((element) => getComputedStyle(element).opacity), "0");
+    assert.equal(await date.evaluate((element) => getComputedStyle(element).display), "none");
     assert.deepEqual(
       await title.boundingBox(),
       titleBefore,

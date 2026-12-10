@@ -423,7 +423,7 @@ export default function TodoRow({
           data-todo-date
           title={dateDescription}
           aria-label={dateDescription}
-          className={`col-start-1 row-start-1 inline-flex items-center gap-1.5 whitespace-nowrap text-xs leading-[14px] tabular-nums ${actionsOpen ? "opacity-0 pointer-events-none" : "group-hover:opacity-0 group-hover:pointer-events-none group-focus-within:opacity-0 group-focus-within:pointer-events-none"} ${dateTone === "parked" ? "text-amber-solid dark:text-[color:color-mix(in_srgb,var(--color-amber-solid)_80%,var(--color-text-primary))]" : dateTone === "late" ? "text-red-solid dark:text-[color:color-mix(in_srgb,var(--color-red-solid)_80%,var(--color-text-primary))]" : dateTone === "soon" ? "text-brand" : row.due_date ? "text-secondary dark:text-primary/80" : "text-secondary"}`}
+          className={`col-start-1 row-start-1 items-center gap-1.5 whitespace-nowrap text-xs leading-[14px] tabular-nums ${actionsOpen ? "hidden" : "inline-flex group-hover:hidden group-focus-within:hidden"} ${dateTone === "parked" ? "text-amber-solid dark:text-[color:color-mix(in_srgb,var(--color-amber-solid)_80%,var(--color-text-primary))]" : dateTone === "late" ? "text-red-solid dark:text-[color:color-mix(in_srgb,var(--color-red-solid)_80%,var(--color-text-primary))]" : dateTone === "soon" ? "text-brand" : row.due_date ? "text-secondary dark:text-primary/80" : "text-secondary"}`}
         >
           {row.due_date && (
             <span
@@ -437,7 +437,7 @@ export default function TodoRow({
           data-todo-actions
           role="group"
           aria-label={t("todos.actions")}
-          className={`col-start-1 row-start-1 inline-flex items-center gap-0.5 rounded-lg border border-hover/60 bg-surface-tertiary/50 p-0.5 transition-opacity duration-[120ms] ease-out motion-reduce:transition-none ${actionsOpen ? "opacity-100" : "pointer-events-none opacity-0 group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100"}`}
+          className={`col-start-1 row-start-1 inline-flex items-center gap-0.5 rounded-lg border border-hover/60 bg-surface-tertiary/50 p-0.5 transition-none ${actionsOpen ? "opacity-100" : "pointer-events-none opacity-0 group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100"}`}
         >
           {!archived && (
             <button type="button" className={actionClass} onClick={() => onComplete(row)}>
