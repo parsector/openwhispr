@@ -1647,7 +1647,7 @@ class IPCHandlers {
     );
     ipcMain.handle("commitments-update", (_event, id, patch) => {
       if (typeof id !== "string" || !patch || typeof patch !== "object") return null;
-      const allowed = ["text", "person", "status", "rejected_reason", "snoozed_until"];
+      const allowed = ["text", "person", "status", "rejected_reason", "snoozed_until", "seen_at"];
       const selected = Object.fromEntries(
         Object.entries(patch).filter(([key]) => allowed.includes(key))
       );

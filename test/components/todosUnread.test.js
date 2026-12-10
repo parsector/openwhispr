@@ -382,3 +382,30 @@ test("a refresh begun before a seen write cannot restore unread state or a stale
   assert.ok(useTodosStore.getState().rows[0].seen_at);
   assert.equal(useTodosStore.getState().unreadCount, 0);
 });
+
+test("dwell receipt crosses the real IPC allowlist and SQLite boundary exactly once", async (t) => {
+  const { db, store, update } = require("../lib/commitmentsIpcHarness")(t);
+  const row = store.create({ text: "Read through IPC" });
+  store.create({ text: "Still unread" });
+  browser.electronAPI.commitmentsList = async () => store.list();
+  browser.electronAPI.commitmentsUpdate = async (id, patch) => update(id, patch);
+  await useTodosStore.getState().refresh();
+  const before = useTodosStore.getState().unreadCount;
+  assert.equal(before, 2);
+  const host = await mount(t, React.createElement(ConnectedRow, { id: row.id }));
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  await pointer(host.querySelector("article"), true);
+  await tick(t, 300);
+  const saved = db.prepare("SELECT * FROM commitments WHERE id=?").get(row.id);
+  assert.ok(saved.seen_at);
+  assert.equal(isUnread(saved), false);
+  assert.equal(store.list().filter(isUnread).length, before - 1);
+  assert.equal(useTodosStore.getState().unreadCount, before - 1);
+  await tick(t, 150);
+  assert.equal(host.querySelector("[data-todo-unread-dot]"), null);
+  const changes = db.prepare("SELECT total_changes() AS n").get().n;
+  update(row.id, { seen_at: "2099-01-01T00:00:00.000Z" });
+  update(row.id, { seen_at: null });
+  assert.equal(store.get(row.id).seen_at, saved.seen_at);
+  assert.equal(db.prepare("SELECT total_changes() AS n").get().n, changes);
+});
