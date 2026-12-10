@@ -292,7 +292,7 @@ test("read and unread rows have identical checkbox positions, a full-height rule
     }, theme);
     const positions = await page.evaluate(() =>
       ["unread", "read"].map((id) => {
-        const row = document.querySelector(`#${id} article`);
+        const row = globalThis.document.querySelector(`#${id} article`);
         const rule = row.querySelector("[data-todo-unread-rule]");
         const box = (element) => {
           const { x, y, width, height } = element.getBoundingClientRect();
@@ -306,7 +306,7 @@ test("read and unread rows have identical checkbox positions, a full-height rule
         return {
           checkbox: box(row.querySelector(":scope > button")),
           rule: rule ? box(rule) : null,
-          rulePosition: rule ? getComputedStyle(rule).position : null,
+          rulePosition: rule ? globalThis.getComputedStyle(rule).position : null,
           rowHeight: row.getBoundingClientRect().height,
         };
       })

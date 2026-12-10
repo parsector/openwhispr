@@ -169,7 +169,7 @@ test("rendered date classes and computed tones distinguish all four urgency stat
   const blueByTheme = [];
   for (const theme of ["light", "dark"]) {
     await page.evaluate((theme) => {
-      document.documentElement.className = theme;
+      globalThis.document.documentElement.className = theme;
     }, theme);
     const colors = {};
     for (const [id, , , tone] of cases) {
@@ -178,17 +178,21 @@ test("rendered date classes and computed tones distinguish all four urgency stat
         .first()
         .evaluate(
           (date, { tone, theme, id }) => {
-            const probe = document.createElement("span");
+            const probe = globalThis.document.createElement("span");
             // Resolve through the real theme variables, including their dark overrides.
             probe.style.color = `var(--color-${tone === "brand" ? "brand-text" : tone === "secondary" ? "text-secondary" : tone})`;
             if (theme === "dark" && (tone === "red-solid" || tone === "amber-solid"))
               probe.style.color = `color-mix(in srgb, var(--color-${tone}) 80%, var(--color-text-primary))`;
             if (theme === "dark" && tone === "secondary" && id !== "undated")
               probe.style.color = "color-mix(in oklab, var(--color-text-primary) 80%, transparent)";
-            document.body.append(probe);
-            const expected = getComputedStyle(probe).color;
+            globalThis.document.body.append(probe);
+            const expected = globalThis.getComputedStyle(probe).color;
             probe.remove();
-            return { classes: [...date.classList], color: getComputedStyle(date).color, expected };
+            return {
+              classes: [...date.classList],
+              color: globalThis.getComputedStyle(date).color,
+              expected,
+            };
           },
           { tone, theme, id }
         );
@@ -206,7 +210,7 @@ test("rendered date classes and computed tones distinguish all four urgency stat
   assert.notEqual(blueByTheme[0], blueByTheme[1], "blue uses the existing dark variant");
   for (const theme of ["light", "dark"]) {
     await page.evaluate((theme) => {
-      document.documentElement.className = theme;
+      globalThis.document.documentElement.className = theme;
     }, theme);
     await page.mouse.move(0, 0);
     const row = page.locator("#tomorrow article");
@@ -214,7 +218,7 @@ test("rendered date classes and computed tones distinguish all four urgency stat
     const date = row.locator("[data-todo-date]");
     const title = row.locator(".whitespace-pre-wrap");
     const titleBefore = await title.boundingBox();
-    assert.equal(await group.evaluate((element) => getComputedStyle(element).opacity), "0");
+    assert.equal(await group.evaluate((element) => globalThis.getComputedStyle(element).opacity), "0");
     const rightEdge = (locator) =>
       locator.evaluate((element) => element.getBoundingClientRect().right);
     assert.equal(
@@ -223,8 +227,8 @@ test("rendered date classes and computed tones distinguish all four urgency stat
       `${theme}: actions and date share their right edge`
     );
     await row.hover();
-    assert.equal(await group.evaluate((element) => getComputedStyle(element).opacity), "1");
-    assert.equal(await date.evaluate((element) => getComputedStyle(element).display), "none");
+    assert.equal(await group.evaluate((element) => globalThis.getComputedStyle(element).opacity), "1");
+    assert.equal(await date.evaluate((element) => globalThis.getComputedStyle(element).display), "none");
     assert.deepEqual(
       await title.boundingBox(),
       titleBefore,
@@ -232,7 +236,7 @@ test("rendered date classes and computed tones distinguish all four urgency stat
     );
     await page.mouse.move(0, 0);
     await row.focus();
-    assert.equal(await group.evaluate((element) => getComputedStyle(element).opacity), "1");
+    assert.equal(await group.evaluate((element) => globalThis.getComputedStyle(element).opacity), "1");
     const checkbox = row.locator(":scope > button");
     await checkbox.focus();
     // The source-note link precedes the action group in the existing tab order.
@@ -241,13 +245,14 @@ test("rendered date classes and computed tones distinguish all four urgency stat
       await page.keyboard.press("Tab");
       const focused = await page.evaluate(() => ({
         label:
-          document.activeElement.getAttribute("aria-label") || document.activeElement.textContent,
-        outline: getComputedStyle(document.activeElement).outlineStyle,
+          globalThis.document.activeElement.getAttribute("aria-label") ||
+          globalThis.document.activeElement.textContent,
+        outline: globalThis.getComputedStyle(globalThis.document.activeElement).outlineStyle,
       }));
       assert.equal(focused.label, label);
       assert.equal(focused.outline, "solid");
     }
-    await page.evaluate(() => document.activeElement.blur());
+    await page.evaluate(() => globalThis.document.activeElement.blur());
   }
 });
 
