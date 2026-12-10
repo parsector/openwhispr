@@ -7,22 +7,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [1.17.0] - 2026-12-10
+## [1.17.1] - 2026-12-10
 
-This release makes Todo urgency clearer, with snooze controls, unread state and consistent date colours.
+This release makes Todo urgency clearer — snooze controls, unread state, consistent date tones and a single set of row actions.
 
 ### Added
 
-- **Snooze an overdue Todo** until later today, tomorrow, the weekend or next week. Snoozing mutes its overdue state without changing the due date; it wakes at the chosen time and refreshes the row, transcript chips and sidebar counter.
-- **Unread dots on Todos**, with a separate unread counter in the sidebar. Hovering over or focusing a row for 300 ms marks it read; snoozed, waiting and undated Todos can still be unread.
+- **Snooze any Todo** until later today, tomorrow, the weekend or next week. Snoozing mutes its overdue state without changing the due date; it wakes at the chosen time and refreshes the row, transcript chips and sidebar counter.
+- **Unread Todos**, marked by a blue rule down the leading edge of the row, with an unread counter in the sidebar. Hovering over or focusing a row for 300 ms marks it read; snoozed, waiting and undated Todos can still be unread.
 
 ### Changed
 
-- **Four date tones** in Todo rows: red for late, amber for snoozed, primary blue for approaching dates, and secondary text for later or undated Todos.
+- **One action group per row.** Complete, Snooze, Reject and the overflow menu now sit together in a single quiet group that appears on hover or keyboard focus, in the column the dates use. Snooze is available on every open Todo, not only late ones.
+- **A late row shows its lateness, not its date** — a red dot and "2 days late". The due date stays in the tooltip and the accessible name. Snoozed rows keep their amber date.
+- **Four date tones**: red for late, amber for snoozed, primary blue for approaching dates, and secondary text for later or undated Todos.
+- **The header counts moved onto the Todo title line**, right-aligned and centred with it.
+
+### Removed
+
+- **The red accent down the leading edge of overdue rows.** Lateness is carried by the date zone alone.
 
 ### Fixed
 
 - **The overdue boundary agrees everywhere.** The list, transcript chips and sidebar counter use the same local-day rule: a Todo due today is not overdue, and a snooze stops muting lateness at its exact wake time.
+- **Dates and row actions no longer paint over each other.** The date leaves the layout while the actions are up, instead of fading beneath them.
 
 ## [1.16.0] - 2026-12-08
 
