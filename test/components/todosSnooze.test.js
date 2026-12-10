@@ -423,7 +423,7 @@ test("TodosView saves only snoozed_until, keeps row position, and refreshes coun
     React.createElement(TodosView, { onOpenNote() {}, onOpenAgentJob() {} })
   );
   const header = () => host.querySelector("h1").nextElementSibling;
-  assert.match(header().textContent, /1 overdue· 1 parked/);
+  assert.match(header().textContent, /1 overdue· 1 snoozed/);
   assert.ok(header().querySelector('[data-icon="clock"]'));
   assert.match(header().children[1].className, /text-red-solid/);
   assert.match(header().children[2].className, /text-amber-solid/);
@@ -435,7 +435,7 @@ test("TodosView saves only snoozed_until, keeps row position, and refreshes coun
     )
   );
   assert.deepEqual(updates, [["late", { snoozed_until: wake }]]);
-  assert.match(header().textContent, /0 overdue· 2 parked/);
+  assert.match(header().textContent, /0 overdue· 2 snoozed/);
   assert.equal(useTodosStore.getState().overdueCount, 0);
   assert.equal(rows[0].due_date, "2026-12-07");
   assert.equal(host.querySelector("#overdue-heading span").textContent, "0");
@@ -446,7 +446,7 @@ test("TodosView saves only snoozed_until, keeps row position, and refreshes coun
   advance(new OriginalDate(wake));
   await React.act(async () => useTodosStore.getState().refresh());
   assert.match(header().textContent, /2 overdue/);
-  assert.doesNotMatch(header().textContent, /parked/);
+  assert.doesNotMatch(header().textContent, /snoozed/);
   assert.equal(host.querySelector("#overdue-heading span").textContent, "2");
   assert.equal(useTodosStore.getState().overdueCount, 2);
   rows = rows.map((item) => ({ ...item, status: "completed", archived_at: wake }));
@@ -459,7 +459,7 @@ test("TodosView saves only snoozed_until, keeps row position, and refreshes coun
 });
 
 for (const status of ["completed", "rejected"]) {
-  test(`${status} legacy mute has no amber date, wake metadata or parked segment`, async (t) => {
+  test(`${status} legacy mute has no amber date, wake metadata or snoozed segment`, async (t) => {
     clock(t);
     const archived = todo(status, {
       status,
@@ -488,7 +488,7 @@ for (const status of ["completed", "rejected"]) {
       React.createElement(TodosView, { onOpenNote() {}, onOpenAgentJob() {} })
     );
     assert.equal(view.querySelectorAll("article").length, 1);
-    assert.doesNotMatch(view.querySelector("h1").parentElement.textContent, /parked/);
+    assert.doesNotMatch(view.querySelector("h1").parentElement.textContent, /snoozed/);
   });
 }
 

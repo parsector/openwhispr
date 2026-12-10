@@ -7713,7 +7713,6 @@
     "snoozedUntil": "без напоминаний до {{time}}",
     "overdueCount": "{{count}} просрочено",
     "snoozedCount": "{{count}} отложено",
-    "parkedCount": "{{count}} отложено",
     "snoozeError": "Не удалось отложить. Повторите попытку.",
     "snoozePresets": {
       "laterToday": "Сегодня вечером",

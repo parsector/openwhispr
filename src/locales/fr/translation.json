@@ -7507,7 +7507,6 @@
     "snoozedUntil": "en veille jusqu’à {{time}}",
     "overdueCount": "{{count}} en retard",
     "snoozedCount": "{{count}} en veille",
-    "parkedCount": "{{count}} mises de côté",
     "snoozeError": "Impossible de mettre en veille. Réessayez.",
     "snoozePresets": {
       "laterToday": "Plus tard aujourd’hui",

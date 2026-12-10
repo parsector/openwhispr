@@ -7979,7 +7979,6 @@
     "snoozedUntil": "مؤجل حتى {{time}}",
     "overdueCount": "{{count}} متأخرة",
     "snoozedCount": "{{count}} مؤجلة",
-    "parkedCount": "{{count}} مركونة",
     "snoozeError": "تعذر تأجيل التنبيه. حاول مجددًا.",
     "snoozePresets": {
       "laterToday": "لاحقًا اليوم",

@@ -180,7 +180,7 @@ export default function TodosView({
                 </span>
                 {snoozedCount > 0 && (
                   <span className="text-amber-solid dark:text-[color:color-mix(in_srgb,var(--color-amber-solid)_80%,var(--color-text-primary))]">
-                    · {t("todos.parkedCount", { count: snoozedCount })}
+                    · {t("todos.snoozedCount", { count: snoozedCount })}
                   </span>
                 )}
               </span>

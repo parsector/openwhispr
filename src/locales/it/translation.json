@@ -7501,7 +7501,6 @@
     "snoozedUntil": "silenziato fino a {{time}}",
     "overdueCount": "{{count}} in ritardo",
     "snoozedCount": "{{count}} silenziati",
-    "parkedCount": "{{count}} in pausa",
     "snoozeError": "Impossibile silenziare. Riprova.",
     "snoozePresets": {
       "laterToday": "Più tardi oggi",

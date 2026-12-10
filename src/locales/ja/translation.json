@@ -7477,7 +7477,6 @@
     "snoozedUntil": "{{time}}まで通知を停止",
     "overdueCount": "期限超過 {{count}}件",
     "snoozedCount": "通知停止 {{count}}件",
-    "parkedCount": "{{count}}件保留中",
     "snoozeError": "通知を停止できませんでした。もう一度お試しください。",
     "snoozePresets": {
       "laterToday": "今日の夕方",

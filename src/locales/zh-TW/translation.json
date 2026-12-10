@@ -7477,7 +7477,6 @@
     "snoozedUntil": "暫停至 {{time}}",
     "overdueCount": "{{count}} 項逾期",
     "snoozedCount": "{{count}} 項已暫停",
-    "parkedCount": "{{count}} 項已擱置",
     "snoozeError": "無法暫停提醒，請重試。",
     "snoozePresets": {
       "laterToday": "今天稍晚",

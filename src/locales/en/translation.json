@@ -7477,7 +7477,6 @@
     "snoozedUntil": "snoozed until {{time}}",
     "overdueCount": "{{count}} overdue",
     "snoozedCount": "{{count}} snoozed",
-    "parkedCount": "{{count}} parked",
     "snoozeError": "Could not snooze. Try again.",
     "snoozePresets": {
       "laterToday": "Later today",

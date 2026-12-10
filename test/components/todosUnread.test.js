@@ -367,7 +367,7 @@ test("sidebar badges hide at zero, order unread before clock, and update under a
   }
 });
 
-test("header pill shares the title flex row and keeps overdue and parked segments without unread", async (t) => {
+test("header pill shares the title flex row and keeps overdue and snoozed segments without unread", async (t) => {
   useTodosStore.setState({
     rows: [
       todo("late", { due_date: "2020-01-01" }),
@@ -380,7 +380,7 @@ test("header pill shares the title flex row and keeps overdue and parked segment
     React.createElement(TodosView, { onOpenNote() {}, onOpenAgentJob() {} })
   );
   const pill = host.querySelector("h1").nextElementSibling;
-  assert.match(pill.textContent, /1 overdue· 1 parked/);
+  assert.match(pill.textContent, /1 overdue· 1 snoozed/);
   const topline = host.querySelector("h1").parentElement;
   assert.equal(pill.parentElement, topline);
   assert.ok(topline.classList.contains("flex"));
@@ -480,7 +480,7 @@ test("snooze expires while view and sidebar stay mounted, reschedules and cleans
     }
   );
   const pill = () => host.querySelector("h1").nextElementSibling;
-  assert.match(pill().textContent, /0 overdue· 1 parked/);
+  assert.match(pill().textContent, /0 overdue· 1 snoozed/);
   assert.ok(host.querySelector('article[data-snoozed="true"]'));
   assert.equal(host.querySelector("[data-todo-overdue-count]"), null);
   await tick(t, 30001);
@@ -488,7 +488,7 @@ test("snooze expires while view and sidebar stay mounted, reschedules and cleans
   assert.equal(host.querySelector('article[data-snoozed="true"]'), null);
   assert.doesNotMatch(host.querySelector("article").textContent, /snoozed until/);
   assert.match(pill().textContent, /1 overdue/);
-  assert.doesNotMatch(pill().textContent, /parked/);
+  assert.doesNotMatch(pill().textContent, /snoozed/);
   assert.equal(host.querySelector("[data-todo-overdue-count]").textContent, "1");
   // The new row set must arm a new expiry, and unmount must cancel it.
   store.update(
@@ -497,7 +497,7 @@ test("snooze expires while view and sidebar stay mounted, reschedules and cleans
     { user: true }
   );
   await React.act(async () => useTodosStore.getState().refresh());
-  assert.match(pill().textContent, /1 parked/);
+  assert.match(pill().textContent, /1 snoozed/);
   assert.ok([...pending.values()].includes(30000));
   await React.act(async () => root.render(null));
   assert.equal(pending.size, 0, "no expiry or midnight timer survives unmount");
