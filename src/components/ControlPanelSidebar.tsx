@@ -12,6 +12,7 @@ import { useControlPanelNavItems, type ControlPanelView } from "./controlPanelNa
 import { useTodosStore } from "../stores/todosStore";
 import { subscribeNoteReads, useNoteReadStore } from "../stores/noteReadStore";
 import { scheduleLocalMidnight } from "../utils/localMidnight";
+import { scheduleSnoozeExpiry } from "../utils/snoozeExpiry";
 
 export type { ControlPanelView };
 
@@ -64,6 +65,7 @@ export default function ControlPanelSidebar({
   const navItems = useControlPanelNavItems();
   const routineUnread = useNoteReadStore((state) => state.routines);
   const notesUnread = useNoteReadStore((state) => state.notes);
+  const todoRows = useTodosStore((state) => state.rows);
   const overdueCount = useTodosStore((state) => state.overdueCount);
   const unreadCount = useTodosStore((state) => state.unreadCount);
   const refreshTodos = useTodosStore((state) => state.refresh);
@@ -72,6 +74,7 @@ export default function ControlPanelSidebar({
     return window.electronAPI?.onCommitmentsUpdated?.(refreshTodos);
   }, [refreshTodos]);
   useEffect(() => scheduleLocalMidnight(refreshTodos), [refreshTodos]);
+  useEffect(() => scheduleSnoozeExpiry(todoRows, refreshTodos), [todoRows, refreshTodos]);
   useEffect(subscribeNoteReads, []);
 
   return (

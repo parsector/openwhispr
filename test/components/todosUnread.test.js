@@ -409,3 +409,74 @@ test("dwell receipt crosses the real IPC allowlist and SQLite boundary exactly o
   assert.equal(store.get(row.id).seen_at, saved.seen_at);
   assert.equal(db.prepare("SELECT total_changes() AS n").get().n, changes);
 });
+
+test("snooze expires while view and sidebar stay mounted, reschedules and cleans up timers", async (t) => {
+  const { store } = require("../lib/commitmentsIpcHarness")(t);
+  t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: new Date(2026, 11, 9, 12).getTime() });
+  const pending = new Map();
+  const setTimer = globalThis.setTimeout;
+  const clearTimer = globalThis.clearTimeout;
+  t.mock.method(globalThis, "setTimeout", (callback, delay, ...args) => {
+    const id = setTimer(() => {
+      pending.delete(id);
+      callback(...args);
+    }, delay);
+    pending.set(id, delay);
+    return id;
+  });
+  t.mock.method(globalThis, "clearTimeout", (id) => {
+    pending.delete(id);
+    clearTimer(id);
+  });
+  const row = store.create({ text: "Wake automatically", due_date: "2026-12-07" });
+  store.update(
+    row.id,
+    { snoozed_until: new Date(Date.now() + 30000).toISOString() },
+    { user: true }
+  );
+  browser.electronAPI.commitmentsList = async () => store.list();
+  browser.electronAPI.commitmentsOverdueCount = async () => store.overdueCount();
+  let root;
+  const host = await mount(
+    t,
+    React.createElement(
+      React.Fragment,
+      null,
+      React.createElement(TodosView, { onOpenNote() {}, onOpenAgentJob() {} }),
+      React.createElement(Sidebar, {
+        activeView: "todos",
+        onViewChange() {},
+        onOpenSettings() {},
+        onOpenHelp() {},
+        settingsNavigation: createStore(() => ({ section: null })),
+      })
+    ),
+    (value) => {
+      root = value;
+    }
+  );
+  const pill = () => host.querySelector("h1").nextElementSibling;
+  assert.match(pill().textContent, /0 overdue· 1 snoozed/);
+  assert.ok(host.querySelector('article[data-snoozed="true"]'));
+  assert.equal(host.querySelector("[data-todo-overdue-count]"), null);
+  await tick(t, 30001);
+  assert.ok(host.querySelector('article[data-overdue="true"]'));
+  assert.equal(host.querySelector('article[data-snoozed="true"]'), null);
+  assert.doesNotMatch(host.querySelector("article").textContent, /snoozed until/);
+  assert.match(pill().textContent, /1 overdue/);
+  assert.doesNotMatch(pill().textContent, /snoozed/);
+  assert.equal(host.querySelector("[data-todo-overdue-count]").textContent, "1");
+  // The new row set must arm a new expiry, and unmount must cancel it.
+  store.update(
+    row.id,
+    { snoozed_until: new Date(Date.now() + 30000).toISOString() },
+    { user: true }
+  );
+  await React.act(async () => useTodosStore.getState().refresh());
+  assert.match(pill().textContent, /1 snoozed/);
+  assert.ok([...pending.values()].includes(30000));
+  await React.act(async () => root.render(null));
+  assert.equal(pending.size, 0, "no expiry or midnight timer survives unmount");
+  await tick(t, 86400000);
+  assert.equal(pending.size, 0);
+});
