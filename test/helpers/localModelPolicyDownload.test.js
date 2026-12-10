@@ -1,8 +1,8 @@
 const createTempDir = require("../lib/tempDir");
 const test = require("node:test");
 const assert = require("node:assert/strict");
+const { createHash } = require("node:crypto");
 const { getEventListeners } = require("node:events");
-const { execFileSync } = require("node:child_process");
 const fs = require("node:fs");
 const http = require("node:http");
 const os = require("node:os");
@@ -30,6 +30,7 @@ const electronStub = {
     request({ url, method }) {
       const headers = {};
       const parsed = new URL(url);
+      assert.equal(parsed.origin, baseUrl, "downloads must use the local fixture server");
       const listeners = {};
       let request = null;
       return {
@@ -69,9 +70,16 @@ const modelRegistryData = require("../../src/models/modelRegistryData.json");
 const { getRegistryVersion, replaceRegistryData } = require("../../src/models/registryData.js");
 
 // The managers read the live catalog, whose entries are frozen once applied.
-function pointCatalogAt(section, modelId, downloadUrl, expectedSizeBytes) {
+const digest = (body) => createHash("sha256").update(body).digest("hex");
+
+function pointCatalogAt(section, modelId, downloadUrl, body, extra = {}) {
   const data = structuredClone(modelRegistryData);
-  Object.assign(data[section][modelId], { downloadUrl, expectedSizeBytes });
+  Object.assign(data[section][modelId], {
+    downloadUrl,
+    expectedSizeBytes: body.length,
+    sha256: digest(body),
+    ...extra,
+  });
   delete data[section][modelId].manifestUrl;
   replaceRegistryData({ data, manifestVersion: getRegistryVersion() + 1 });
 }
@@ -82,6 +90,10 @@ const GGUF_MODEL = "gemma-4-e2b-it-qat-q4_0";
 // downloadModel discards anything smaller as corrupted.
 const GGUF_BODY = Buffer.alloc(2 * 1024 * 1024, 7);
 const WHISPER_BODY = Buffer.alloc(256 * 1024, 3);
+// Committed bytes avoid depending on a host tar/bzip2 installation at test setup.
+const PARAKEET_ARCHIVE = fs.readFileSync(
+  path.join(__dirname, "../fixtures/local-model-download.tar.bz2")
+);
 
 const routes = new Map();
 const server = http.createServer((request, response) => {
@@ -156,8 +168,6 @@ function allowingGate(scope, modelId) {
   };
 }
 
-let parakeetArchive;
-
 function directory(label) {
   return createTempDir(path.join(scratchDirectory, `${label}-`));
 }
@@ -166,7 +176,7 @@ function whisperEngine() {
   const manager = new WhisperManager();
   const modelsDirectory = directory("whisper");
   manager.getModelsDir = () => modelsDirectory;
-  pointCatalogAt("whisperModels", WHISPER_MODEL, `${baseUrl}/whisper.bin`, WHISPER_BODY.length);
+  pointCatalogAt("whisperModels", WHISPER_MODEL, `${baseUrl}/whisper.bin`, WHISPER_BODY);
   const policy = allowingGate("transcription", WHISPER_MODEL);
   manager.localModelPolicy = policy.gate;
   return {
@@ -174,7 +184,7 @@ function whisperEngine() {
     route: "/whisper.bin",
     body: WHISPER_BODY,
     transferPath: manager.getModelPath(WHISPER_MODEL),
-    download: () => manager.downloadWhisperModel(WHISPER_MODEL),
+    download: (onProgress) => manager.downloadWhisperModel(WHISPER_MODEL, onProgress),
     cancel: () => manager.cancelDownload(),
     isIdle: () => manager.currentDownloadProcess === null,
     installedPath: () => manager.getModelPath(WHISPER_MODEL),
@@ -191,7 +201,8 @@ function parakeetEngine() {
     "parakeetModels",
     PARAKEET_MODEL,
     `${baseUrl}/parakeet.tar.bz2`,
-    parakeetArchive.length
+    PARAKEET_ARCHIVE,
+    { extractDir: "policy-download-model" }
   );
   const policy = allowingGate("transcription", PARAKEET_MODEL);
   manager.localModelPolicy = policy.gate;
@@ -199,9 +210,9 @@ function parakeetEngine() {
     manager,
     policy,
     route: "/parakeet.tar.bz2",
-    body: parakeetArchive,
+    body: PARAKEET_ARCHIVE,
     transferPath: path.join(modelsDirectory, `${PARAKEET_MODEL}.tar.bz2`),
-    download: () => manager.downloadParakeetModel(PARAKEET_MODEL),
+    download: (onProgress) => manager.downloadParakeetModel(PARAKEET_MODEL, onProgress),
     cancel: () => manager.cancelDownload(),
     isIdle: () => manager.currentDownloadProcess === null,
     installedPath: () => manager.getModelPath(PARAKEET_MODEL),
@@ -216,8 +227,20 @@ function ggufEngine() {
     manager.ensureInitialized();
     return manager.findModelById(GGUF_MODEL);
   })();
-  model.sizeBytes = GGUF_BODY.length;
-  model.draftSizeBytes = GGUF_BODY.length;
+  // Catalog entries are frozen: give this manager a fixture-sized copy without
+  // disabling the real downloader's size or digest checks.
+  const fixtureModel = {
+    ...model,
+    sizeBytes: GGUF_BODY.length,
+    draftSizeBytes: GGUF_BODY.length,
+    sha256: digest(GGUF_BODY),
+    draftSha256: digest(GGUF_BODY),
+  };
+  const findModelById = manager.findModelById.bind(manager);
+  manager.findModelById = (id) => {
+    const found = findModelById(id);
+    return id === GGUF_MODEL ? { ...found, model: fixtureModel } : found;
+  };
   manager.getDownloadUrl = () => `${baseUrl}/model.gguf`;
   manager.getDraftDownloadUrl = () => `${baseUrl}/draft.gguf`;
   const policy = allowingGate("llm", GGUF_MODEL);
@@ -228,9 +251,18 @@ function ggufEngine() {
     policy,
     route: "/model.gguf",
     body: GGUF_BODY,
+    totalBytes: GGUF_BODY.length * 2,
     transferPath: path.join(modelsDirectory, model.fileName),
     draftPath: path.join(modelsDirectory, model.draftFileName),
-    download: () => manager.downloadModel(GGUF_MODEL),
+    download: (onProgress) =>
+      manager.downloadModel(GGUF_MODEL, (percentage, downloadedBytes, totalBytes) =>
+        onProgress?.({
+          type: "progress",
+          percentage,
+          downloaded_bytes: downloadedBytes,
+          total_bytes: totalBytes,
+        })
+      ),
     cancel: () => manager.cancelDownload(GGUF_MODEL),
     isIdle: () =>
       manager.activeDownloads.size === 0 &&
@@ -245,19 +277,6 @@ const ENGINES = { whisper: whisperEngine, parakeet: parakeetEngine, gguf: ggufEn
 test.before(async () => {
   await new Promise((done) => server.listen(0, "127.0.0.1", done));
   baseUrl = `http://127.0.0.1:${server.address().port}`;
-
-  const archiveRoot = directory("parakeet-archive");
-  const extractDirectory = modelRegistryData.parakeetModels[PARAKEET_MODEL].extractDir;
-  fs.mkdirSync(path.join(archiveRoot, extractDirectory));
-  for (const file of getRequiredModelFiles(PARAKEET_MODEL)) {
-    fs.writeFileSync(path.join(archiveRoot, extractDirectory, file), "weights");
-  }
-  // Relative paths: GNU tar on a Windows PATH reads a drive letter's colon as a remote host.
-  execFileSync("tar", ["-cjf", "archive.tar.bz2", extractDirectory], {
-    cwd: archiveRoot,
-    env: { ...process.env, COPYFILE_DISABLE: "1" },
-  });
-  parakeetArchive = fs.readFileSync(path.join(archiveRoot, "archive.tar.bz2"));
 });
 
 test.after(async () => {
@@ -270,11 +289,41 @@ test.after(async () => {
 for (const [name, build] of Object.entries(ENGINES)) {
   test(`${name}: an allowed download completes through the gate`, async () => {
     const engine = build();
-    routes.set(engine.route, serve(engine.body));
+    const corrupt = Buffer.from(engine.body);
+    corrupt[0] ^= 0xff;
+    routes.set(engine.route, serve(corrupt));
 
-    await engine.download();
+    // Same size, wrong bytes: exercise the real digest check before publishing.
+    await assert.rejects(engine.download(), /SHA-256/);
+    assert.equal(fs.existsSync(engine.installedPath()), false);
+    assert.equal(fs.existsSync(`${engine.transferPath}.tmp`), false);
+    assert.equal(engine.isIdle(), true);
+
+    routes.set(engine.route, serve(engine.body));
+    const progress = [];
+
+    await engine.download((event) => progress.push(event));
 
     assert.equal(fs.existsSync(engine.installedPath()), true);
+    if (name === "parakeet") {
+      for (const file of getRequiredModelFiles(PARAKEET_MODEL)) {
+        assert.equal(fs.readFileSync(path.join(engine.installedPath(), file), "utf8"), "weights\n");
+      }
+      assert.ok(progress.some((event) => event.type === "verifying"));
+    } else {
+      assert.deepEqual(fs.readFileSync(engine.installedPath()), engine.body);
+    }
+    const total = engine.totalBytes || engine.body.length;
+    assert.ok(
+      progress.some(
+        (event) =>
+          event.type === "progress" &&
+          event.downloaded_bytes === total &&
+          event.total_bytes === total &&
+          event.percentage === 100
+      ),
+      "real transfer progress must reach the fixture's byte count"
+    );
     assert.equal(fs.existsSync(`${engine.transferPath}.tmp`), false);
     assert.equal(engine.isIdle(), true);
     if (engine.draftPath) assert.equal(fs.existsSync(engine.draftPath), true);
@@ -352,6 +401,7 @@ test("gguf: a user cancel during the companion draft keeps the finished model", 
 
 test("gguf: a failed download clears its slot, so a retry isn't reported as in progress", async () => {
   const engine = ggufEngine();
+  // Deliberate local 404 to test failure cleanup, then restore the fixture route.
   routes.delete(engine.route);
 
   await assert.rejects(engine.download(), { code: "DOWNLOAD_FAILED" });

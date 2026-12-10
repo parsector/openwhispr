@@ -1297,7 +1297,16 @@ for (const failing of ["flush", "base"]) {
     await React.act(async () => keepButton().props.onClick());
     assert.deepEqual(calls, failing === "flush" ? ["flush"] : ["flush", "base"]);
     assert.ok(keepButton(), "the banner stays");
-    assert.equal(errors.mock.callCount(), 1, JSON.stringify(errors.mock.calls.map(call => call.arguments.map(String))));
+    // Node can emit runtime warnings through console.error while the mock is active.
+    const applicationErrors = errors.mock.calls
+      .map((call) => call.arguments.map(String))
+      .filter(([message]) => !/^\(node:\d+\) (?:ExperimentalWarning|Warning):/.test(message));
+    assert.deepEqual(applicationErrors, [
+      [
+        "Failed to keep local note edits:",
+        `Error: ${failing === "flush" ? "disk full" : "database locked"}`,
+      ],
+    ]);
     await unmount();
   });
 }

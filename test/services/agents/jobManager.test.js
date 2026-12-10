@@ -585,12 +585,16 @@ test("Cursor routes to its runner with configured mode and keeps queue, stall an
   assert.equal(manager.get(ids[0]).stalled, true);
   await until(() => manager.get(ids[2]).status === "done");
   assert.equal(cursorStarts, 3);
-  assert.equal(notes.length, 3);
+  // The queued job can finish while the other slow job is still running.
+  // Check its saved note instead of counting results from unfinished jobs.
+  const completed = manager.get(ids[2]);
+  assert.ok(completed.noteId);
+  assert.match(notes[completed.noteId - 1][1], /Cursor answer/);
   const failId = (await manager.prepare({ project: "openwhispr", task: "fail" })).jobId;
   await manager.approve(failId);
   await until(() => manager.get(failId).status === "failed");
   assert.equal(manager.get(failId).lastError, "Bearer <REDACTED> <REDACTED> <REDACTED>");
-  assert.equal(notes.length, 3);
+  assert.equal(manager.get(failId).noteId, undefined);
 });
 
 test("write job edits only its worktree and note records the branch and diff", async (t) => {
