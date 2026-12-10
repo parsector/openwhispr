@@ -445,7 +445,7 @@ export default function TodoRow({
               {t("todos.complete")}
             </button>
           )}
-          {!archived && !snoozed && onSnooze && (
+          {!archived && !snoozed && onSnooze && row.due_date && (
             <TodoSnooze
               lateLabel={overdue ? lateLabel : undefined}
               onOpenChange={setSnoozeOpen}

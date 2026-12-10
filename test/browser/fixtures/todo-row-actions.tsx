@@ -28,6 +28,7 @@ const rows = [
   },
   { id: "today", text: "Send today's report", due_date: "2026-12-10" },
   { id: "no-date", text: "Send the undated report", due_date: null },
+  { id: "empty-date", text: "Send the empty-date report", due_date: "" },
   { id: "later", text: "Send next week's report", due_date: "2026-12-15" },
 ].map((row) => ({
   status: "open",
@@ -42,23 +43,37 @@ const rows = [
   ...row,
 })) as Commitment[];
 
-createRoot(document.getElementById("root")!).render(
-  <I18nextProvider i18n={i18n}>
-    <main className="mx-auto my-8 max-w-4xl bg-surface-primary text-primary">
-      <h1 className="px-[26px] py-4 text-lg">Todo row date / action swap</h1>
-      {rows.map((row) => (
-        <section key={row.id} data-case={row.id}>
-          <TodoRow
-            row={row}
-            onComplete={() => {}}
-            onReject={() => {}}
-            onDue={() => {}}
-            onPerson={() => {}}
-            onOpenNote={() => {}}
-            onSnooze={async () => {}}
-          />
-        </section>
-      ))}
-    </main>
-  </I18nextProvider>
-);
+function Fixture() {
+  const [items, setItems] = React.useState(rows);
+  return (
+    <I18nextProvider i18n={i18n}>
+      <main className="mx-auto my-8 max-w-4xl bg-surface-primary text-primary">
+        <h1 className="px-[26px] py-4 text-lg">Todo row date / action swap</h1>
+        {items.map((row) => (
+          <section key={row.id} data-case={row.id}>
+            <TodoRow
+              row={row}
+              onComplete={() => {}}
+              onReject={() => {}}
+              onDue={(changed, input) => {
+                if (input.action === "push") return;
+                setItems((current) =>
+                  current.map((item) =>
+                    item.id === changed.id
+                      ? { ...item, due_date: input.action === "clear" ? null : input.date! }
+                      : item
+                  )
+                );
+              }}
+              onPerson={() => {}}
+              onOpenNote={() => {}}
+              onSnooze={async () => {}}
+            />
+          </section>
+        ))}
+      </main>
+    </I18nextProvider>
+  );
+}
+
+createRoot(document.getElementById("root")!).render(<Fixture />);
