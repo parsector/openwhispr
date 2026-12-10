@@ -10,9 +10,11 @@ import { Button } from "../ui/button";
 import { Download, RefreshCw } from "../icons";
 import { SettingsPanel, SettingsPanelRow, SettingsRow, SectionHeader } from "../ui/SettingsSection";
 import { Toggle } from "../ui/toggle";
+import { MarkdownRenderer } from "../ui/MarkdownRenderer";
+import { ReleaseNotes } from "../ui/ReleaseNotes";
 import { KeepAlive } from "./KeepAlive";
 import { updatePolicyMessageKey } from "../../utils/updatePolicyMessage";
-import type { ReleaseNotes } from "../../types/electron";
+import type { ReleaseNotes as ReleaseNotesPayload } from "../../types/electron";
 
 const RELEASE_NOTE_TAGS = new Set([
   "p",
@@ -78,7 +80,20 @@ function renderReleaseNode(node: Node, key: number, insideLink = false): React.R
   );
 }
 
-function renderReleaseNotes(notes: ReleaseNotes | undefined): React.ReactNode[] | null {
+function renderReleaseNotes(notes: ReleaseNotesPayload | undefined): React.ReactNode[] | null {
+  const entries =
+    typeof notes === "string"
+      ? [notes]
+      : Array.isArray(notes)
+        ? notes.flatMap((entry) => (typeof entry?.note === "string" ? [entry.note] : []))
+        : [];
+  const markdown = entries.join("\n\n");
+  if (!markdown.trim()) return null;
+  // Older feeds carry HTML. Keep their inert allowlist path; changelog markdown
+  // uses the same renderer (and external links) as chat. Autolinks aren't HTML.
+  if (!entries.some((entry) => /^\s*<\/?[a-z][\w-]*(?:\s|\/?>)/i.test(entry))) {
+    return [<MarkdownRenderer key="markdown" content={markdown} />];
+  }
   const html =
     typeof notes === "string"
       ? notes
@@ -328,9 +343,7 @@ const SystemUpdates = React.memo(function SystemUpdates({
                     value={updateInfo?.version}
                   />
                 </p>
-                <div className="text-xs text-secondary break-words [&_ul]:list-disc [&_ul]:ps-4 [&_ul]:space-y-1 [&_ol]:list-decimal [&_ol]:ps-4 [&_ol]:space-y-1 [&_li]:ps-1 [&_p]:mb-2 [&_p:last-child]:mb-0 [&_a]:text-brand [&_a]:underline [&_h1]:text-xs [&_h1]:font-semibold [&_h1]:text-primary [&_h1]:mb-1.5 [&_h2]:text-xs [&_h2]:font-semibold [&_h2]:text-primary [&_h2]:mb-1.5 [&_h3]:text-xs [&_h3]:font-medium [&_h3]:text-primary [&_h3]:mb-1 [&_h4]:font-medium [&_h4]:text-primary [&_h4]:mb-1 [&_h5]:font-medium [&_h5]:text-primary [&_h5]:mb-1 [&_h6]:font-medium [&_h6]:text-primary [&_h6]:mb-1 [&_blockquote]:border-s-2 [&_blockquote]:border-default [&_blockquote]:ps-2.5 [&_blockquote]:my-1.5 [&_pre]:overflow-x-auto [&_pre]:rounded [&_pre]:bg-surface-secondary [&_pre]:p-2 [&_pre]:my-1.5 [&_code]:font-mono [&_code]:text-[11px] [&>div+div]:mt-3">
-                  {releaseNotes}
-                </div>
+                <ReleaseNotes>{releaseNotes}</ReleaseNotes>
               </div>
             )}
           </SettingsPanelRow>
