@@ -201,12 +201,13 @@ export default function TodoRow({
       tabIndex={0}
       data-overdue={overdue ? "true" : undefined}
       data-snoozed={snoozed ? "true" : undefined}
-      className={`group relative grid min-h-[46px] grid-cols-[22px_minmax(0,1fr)_76px] items-start gap-x-2.5 border-b border-default py-2.5 ps-[14px] transition-colors duration-150 ease-out hover:bg-surface-secondary focus-visible:outline-2 focus-visible:outline-brand-solid motion-reduce:transition-none last:border-0 ${archived ? "opacity-60" : ""} ${overdue ? "before:absolute before:inset-y-[9px] before:start-0 before:w-px before:bg-red-solid" : ""}`}
+      className={`group relative grid min-h-[46px] grid-cols-[10px_32px_minmax(0,1fr)_86px] items-start border-b border-default py-2.5 ps-1 transition-colors duration-150 ease-out hover:bg-surface-secondary focus-visible:outline-2 focus-visible:outline-brand-solid motion-reduce:transition-none last:border-0 ${archived ? "opacity-60" : ""} ${overdue ? "before:absolute before:inset-y-[9px] before:start-0 before:w-px before:bg-red-solid" : ""}`}
     >
+      {/* Tracks include the existing spacing so reserving the gutter does not move row content. */}
       <span
         data-todo-unread-gutter
         aria-hidden="true"
-        className="pointer-events-none absolute start-1 top-[18px] w-1.5"
+        className="pointer-events-none mt-2 size-1.5"
       >
         {showDot && (
           <span
@@ -587,7 +588,7 @@ export default function TodoRow({
       </div>
       <span
         data-todo-date-column
-        className="col-start-3 row-start-1 flex w-[76px] justify-end text-right flex-col items-end gap-1"
+        className="col-start-4 row-start-1 flex w-[76px] justify-end text-right flex-col items-end gap-1 justify-self-end"
       >
         <span
           title={dateDescription}

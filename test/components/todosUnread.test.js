@@ -246,7 +246,7 @@ test("unmount before dwell expires cancels the write", async (t) => {
   assert.equal(writes.length, 0);
 });
 
-test("read and unread markup reserve identical gutters and checkbox layout", async (t) => {
+test("read and unread rows reserve a real gutter and identical checkbox positions in both themes", async (t) => {
   const render = (seen_at) =>
     renderToStaticMarkup(
       React.createElement(TodoRow, {
@@ -293,16 +293,33 @@ test("read and unread markup reserve identical gutters and checkbox layout", asy
       globalThis.document.documentElement.className = theme;
     }, theme);
     const positions = await page.evaluate(() =>
-      ["unread", "read"].map(
-        (id) =>
-          globalThis.document.querySelector(`#${id} article > button`).getBoundingClientRect().x
-      )
+      ["unread", "read"].map((id) => {
+        const row = document.querySelector(`#${id} article`);
+        const gutter = row.querySelector("[data-todo-unread-gutter]");
+        const box = (element) => {
+          const { x, y, width, height } = element.getBoundingClientRect();
+          return { x: x - row.getBoundingClientRect().x, y, width, height };
+        };
+        return {
+          checkbox: box(row.querySelector(":scope > button")),
+          gutter: box(gutter),
+          gutterPosition: getComputedStyle(gutter).position,
+          dot: gutter.firstElementChild ? box(gutter.firstElementChild) : null,
+        };
+      })
     );
-    assert.equal(positions[0], positions[1], theme);
-    const dot = await page.locator("[data-todo-unread-dot]").boundingBox();
-    assert.equal(dot.width, 6);
-    assert.equal(dot.height, 6);
-    assert.ok(dot.x + dot.width < positions[0]);
+    const [unreadPosition, readPosition] = positions;
+    assert.equal(unreadPosition.checkbox.x, readPosition.checkbox.x, theme);
+    assert.equal(unreadPosition.checkbox.x, 14, `${theme}: preserve the checkbox offset`);
+    for (const { gutter, gutterPosition, checkbox } of positions) {
+      assert.equal(gutterPosition, "static", `${theme}: gutter participates in layout`);
+      assert.equal(gutter.width, 6);
+      assert.equal(gutter.height, 6, `${theme}: empty gutter keeps its dimensions`);
+      assert.ok(gutter.x + gutter.width < checkbox.x);
+    }
+    assert.equal(unreadPosition.gutter.x, readPosition.gutter.x);
+    assert.deepEqual(unreadPosition.dot, unreadPosition.gutter, `${theme}: dot fills the gutter`);
+    assert.equal(readPosition.dot, null);
   }
 });
 
