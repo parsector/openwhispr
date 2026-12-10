@@ -8,6 +8,7 @@ import { Toggle } from "../ui/toggle";
 import { cn } from "../lib/utils";
 import { MAX_SPEAKER_COUNT } from "../../constants/speakerDetection.json";
 import type { TranscriptSegment } from "../../stores/meetingRecordingStore";
+import { useTodosStore } from "../../stores/todosStore";
 import { latestCorrection } from "../../utils/transcriptCorrections";
 import { projectSpeakerActions } from "../../utils/speakerActionProjection";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../ui/select";
@@ -1464,9 +1465,14 @@ export function MeetingTranscriptChat({
       typeof window !== "undefined"
         ? window.electronAPI?.onCommitmentsUpdated?.(refresh)
         : undefined;
+    // Scheduled mute expiry refreshes the store without emitting an IPC update.
+    const offStore = useTodosStore.subscribe((state, previous) => {
+      if (state.rows !== previous.rows) refresh();
+    });
     return () => {
       active = false;
       off?.();
+      offStore();
     };
   }, [noteId]);
   const chipsByIndex = useMemo(
