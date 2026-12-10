@@ -125,6 +125,87 @@ test("snoozed row keeps its true date, amber date state, full title and muted wa
   assert.equal(host.querySelector('button[aria-label^="Snooze"]'), null);
 });
 
+test("rendered date classes and computed tones distinguish all four urgency states in both themes", async (t) => {
+  const advance = clock(t);
+  const cases = [
+    ["late", "2026-12-07", null, "red-solid"],
+    ["parked", "2026-12-07", wake, "amber-solid"],
+    ["today", "2026-12-09", null, "brand"],
+    ["tomorrow", "2026-12-10", null, "brand"],
+    ["saturday", "2026-12-12", null, "brand"],
+    ["sunday", "2026-12-13", null, "brand"],
+    ["later", "2026-12-14", null, "secondary"],
+    ["parked-soon", "2026-12-10", wake, "amber-solid"],
+    ["undated", null, null, "secondary"],
+  ];
+  let html = cases
+    .map(
+      ([id, due_date, snoozed_until]) =>
+        `<div id="${id}">${renderToStaticMarkup(translated(rowElement(todo(id, { due_date, snoozed_until }))))}</div>`
+    )
+    .join("");
+  advance(new OriginalDate(2026, 11, 11, 12));
+  cases.push(["monday-from-friday", "2026-12-14", null, "brand"]);
+  html += `<div id="monday-from-friday">${renderToStaticMarkup(translated(rowElement(todo("monday", { due_date: "2026-12-14" }))))}</div>`;
+
+  const { compile } = require("@tailwindcss/node");
+  const fs = require("node:fs");
+  const path = require("node:path");
+  const src = path.resolve(__dirname, "../../src");
+  const compiler = await compile(fs.readFileSync(path.join(src, "index.css"), "utf8"), {
+    base: src,
+    onDependency() {},
+  });
+  const css = compiler.build(
+    [...html.matchAll(/class="([^"]*)"/g)].flatMap((match) => match[1].split(" "))
+  );
+  const chrome = await require("playwright").chromium.launch({
+    headless: true,
+    args: ["--no-sandbox"],
+  });
+  t.after(() => chrome.close());
+  const page = await chrome.newPage();
+  await page.setContent(`<style>${css} * { transition: none !important; }</style>${html}`);
+  const blueByTheme = [];
+  for (const theme of ["light", "dark"]) {
+    await page.evaluate((theme) => {
+      document.documentElement.className = theme;
+    }, theme);
+    const colors = {};
+    for (const [id, , , tone] of cases) {
+      const actual = await page
+        .locator(`#${id} [data-todo-date-column] > span`)
+        .first()
+        .evaluate(
+          (date, { tone, theme, id }) => {
+            const probe = document.createElement("span");
+            // Resolve through the real theme variables, including their dark overrides.
+            probe.style.color = `var(--color-${tone === "brand" ? "brand-text" : tone === "secondary" ? "text-secondary" : tone})`;
+            if (theme === "dark" && (tone === "red-solid" || tone === "amber-solid"))
+              probe.style.color = `color-mix(in srgb, var(--color-${tone}) 80%, var(--color-text-primary))`;
+            if (theme === "dark" && tone === "secondary" && id !== "undated")
+              probe.style.color = "color-mix(in oklab, var(--color-text-primary) 80%, transparent)";
+            document.body.append(probe);
+            const expected = getComputedStyle(probe).color;
+            probe.remove();
+            return { classes: [...date.classList], color: getComputedStyle(date).color, expected };
+          },
+          { tone, theme, id }
+        );
+      assert.ok(actual.classes.includes(`text-${tone}`), `${theme} ${id}: text-${tone}`);
+      assert.equal(actual.color, actual.expected, `${theme} ${id}: computed tone`);
+      if (tone === "brand") {
+        assert.ok(actual.classes.includes("bg-brand-surface"), `${theme} ${id}: primary surface`);
+        assert.doesNotMatch(actual.classes.join(" "), /amber|red-solid/);
+      }
+      colors[id] = actual.color;
+    }
+    assert.equal(new Set([colors.late, colors.parked, colors.today, colors.later]).size, 4, theme);
+    blueByTheme.push(colors.today);
+  }
+  assert.notEqual(blueByTheme[0], blueByTheme[1], "blue uses the existing dark variant");
+});
+
 test("only late open owed rows offer the tab-reachable hover and focus snooze control", (t) => {
   clock(t);
   const props = { onSnooze: async () => {} };

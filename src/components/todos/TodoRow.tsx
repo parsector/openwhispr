@@ -7,6 +7,7 @@ import { isOverdue, isSnoozed } from "../../helpers/commitments/overdue";
 import TodoSnooze from "./TodoSnooze";
 import TodoPersonPicker from "./TodoPersonPicker";
 import { boundedDateLabel } from "./todoDateLabel";
+import { todoDateTone } from "./todoDateTone";
 import { LocalApprovalCard } from "../chat/LocalApprovalCard";
 import { useLocalApprovalStore } from "../../stores/localApprovalStore";
 import TodoMentionInput from "./TodoMentionInput";
@@ -139,6 +140,7 @@ export default function TodoRow({
   const now = new Date();
   const overdue = isOverdue(row, now);
   const snoozed = isSnoozed(row, now);
+  const dateTone = todoDateTone(row, now);
   const today = row.due_date === localDate(now) && !overdue;
   const due = row.due_date ? new Date(`${row.due_date}T12:00:00`) : null;
   const locale = i18n.language;
@@ -593,7 +595,7 @@ export default function TodoRow({
         <span
           title={dateDescription}
           aria-label={dateDescription}
-          className={`inline-flex min-h-5 items-center justify-end whitespace-nowrap rounded-full px-1 py-px text-[11px] leading-4 tabular-nums ${snoozed ? "bg-[color:color-mix(in_srgb,var(--color-amber-solid)_9%,var(--color-surface-primary))] text-amber-solid dark:text-[color:color-mix(in_srgb,var(--color-amber-solid)_80%,var(--color-text-primary))]" : overdue ? "bg-[color:color-mix(in_srgb,var(--color-red-solid)_4%,var(--color-surface-primary))] text-red-solid dark:text-[color:color-mix(in_srgb,var(--color-red-solid)_80%,var(--color-text-primary))]" : today ? "bg-[color:color-mix(in_srgb,var(--color-amber-solid)_9%,var(--color-surface-primary))] text-primary" : row.due_date ? "bg-surface-tertiary text-secondary dark:text-primary/80" : "text-secondary"}`}
+          className={`inline-flex min-h-5 items-center justify-end whitespace-nowrap rounded-full px-1 py-px text-[11px] leading-4 tabular-nums ${dateTone === "parked" ? "bg-[color:color-mix(in_srgb,var(--color-amber-solid)_9%,var(--color-surface-primary))] text-amber-solid dark:text-[color:color-mix(in_srgb,var(--color-amber-solid)_80%,var(--color-text-primary))]" : dateTone === "late" ? "bg-[color:color-mix(in_srgb,var(--color-red-solid)_4%,var(--color-surface-primary))] text-red-solid dark:text-[color:color-mix(in_srgb,var(--color-red-solid)_80%,var(--color-text-primary))]" : dateTone === "soon" ? "bg-brand-surface text-brand" : row.due_date ? "bg-surface-tertiary text-secondary dark:text-primary/80" : "text-secondary"}`}
         >
           {dateLabel}
         </span>
