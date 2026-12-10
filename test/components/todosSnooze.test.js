@@ -218,7 +218,10 @@ test("rendered date classes and computed tones distinguish all four urgency stat
     const date = row.locator("[data-todo-date]");
     const title = row.locator(".whitespace-pre-wrap");
     const titleBefore = await title.boundingBox();
-    assert.equal(await group.evaluate((element) => globalThis.getComputedStyle(element).opacity), "0");
+    assert.equal(
+      await group.evaluate((element) => globalThis.getComputedStyle(element).opacity),
+      "0"
+    );
     const rightEdge = (locator) =>
       locator.evaluate((element) => element.getBoundingClientRect().right);
     assert.equal(
@@ -227,8 +230,14 @@ test("rendered date classes and computed tones distinguish all four urgency stat
       `${theme}: actions and date share their right edge`
     );
     await row.hover();
-    assert.equal(await group.evaluate((element) => globalThis.getComputedStyle(element).opacity), "1");
-    assert.equal(await date.evaluate((element) => globalThis.getComputedStyle(element).display), "none");
+    assert.equal(
+      await group.evaluate((element) => globalThis.getComputedStyle(element).opacity),
+      "1"
+    );
+    assert.equal(
+      await date.evaluate((element) => globalThis.getComputedStyle(element).display),
+      "none"
+    );
     assert.deepEqual(
       await title.boundingBox(),
       titleBefore,
@@ -236,7 +245,10 @@ test("rendered date classes and computed tones distinguish all four urgency stat
     );
     await page.mouse.move(0, 0);
     await row.focus();
-    assert.equal(await group.evaluate((element) => globalThis.getComputedStyle(element).opacity), "1");
+    assert.equal(
+      await group.evaluate((element) => globalThis.getComputedStyle(element).opacity),
+      "1"
+    );
     const checkbox = row.locator(":scope > button");
     await checkbox.focus();
     // The source-note link precedes the action group in the existing tab order.
@@ -307,6 +319,11 @@ test("undated rows omit Snooze from the rendered controls regardless of directio
       const group = host.querySelector("[data-todo-actions]");
       assert.ok(!group.querySelector('[aria-label^="Snooze"]'), "undated row has no Snooze");
       assert.doesNotMatch(group.textContent, /Snooze/);
+      assert.deepEqual(
+        [...group.children].map((element) => element.tagName),
+        ["BUTTON", "BUTTON", "DETAILS"],
+        "only the three adjacent actions remain, without a sizing spacer or popover"
+      );
       assert.deepEqual(
         [...group.querySelectorAll(":scope > button, :scope > details > summary")].map(
           (control) => control.textContent || control.getAttribute("aria-label")

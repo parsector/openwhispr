@@ -63,11 +63,14 @@ test("todo dates and actions occupy mutually exclusive boxes in every bucket and
           display: style.display,
           visibility: style.visibility,
           opacity: style.opacity,
+          gap: style.columnGap,
           transitionDuration: style.transitionDuration,
           transitionProperty: style.transitionProperty,
           rect: { x: rect.x, y: rect.y, width: rect.width, height: rect.height, right: rect.right },
         };
       };
+      const titleText = document.createRange();
+      titleText.selectNodeContents(article.querySelector(".whitespace-pre-wrap"));
       return {
         bucket: article.parentElement.dataset.case,
         dateText: article.querySelector("[data-todo-date]")?.textContent.trim(),
@@ -75,6 +78,8 @@ test("todo dates and actions occupy mutually exclusive boxes in every bucket and
         actions: read(article.querySelector("[data-todo-actions]")),
         zone: read(article.querySelector("[data-todo-date-column]")),
         title: read(article.querySelector(".whitespace-pre-wrap")),
+        titleText: titleText.getBoundingClientRect().toJSON(),
+        actionItems: [...article.querySelector("[data-todo-actions]").children].map(read),
         controls: [
           ...article.querySelectorAll(
             "[data-todo-actions] > button, [data-todo-actions] > details > summary"
@@ -122,7 +127,8 @@ test("todo dates and actions occupy mutually exclusive boxes in every bucket and
       (item) => item.theme === theme && item.bucket === result.bucket && item.state === "rest"
     );
     if (rest && active) {
-      assert.deepEqual(result.title.rect, rest.title.rect, `${prefix}: title must stay still`);
+      // The title column gains space when Snooze disappears; the text stays put.
+      assert.deepEqual(result.titleText, rest.titleText, `${prefix}: title must stay still`);
       assert.equal(actions.rect.right, rest.date.rect.right, `${prefix}: shared right edge`);
       assert.equal(
         actions.rect.y + actions.rect.height / 2,
@@ -131,6 +137,24 @@ test("todo dates and actions occupy mutually exclusive boxes in every bucket and
       );
     }
     return result;
+  };
+  const assertUndatedSpacing = (current, dated) => {
+    assert.deepEqual(
+      current.controls.map((control) => control.label),
+      ["Complete", "Reject", "Todo actions"]
+    );
+    assert.equal(current.actionItems.length, 3, "no sizing spacer or Snooze popover");
+    assert.equal(current.actions.gap, dated.actions.gap, "same standard group gap");
+    const gap = Number.parseFloat(current.actions.gap);
+    assert.equal(gap, 2, "standard gap-0.5 spacing");
+    for (let index = 1; index < current.actionItems.length; index++) {
+      assert.equal(
+        current.actionItems[index].rect.x - current.actionItems[index - 1].rect.right,
+        gap,
+        "adjacent actions have exactly the group's gap"
+      );
+    }
+    assert.equal(current.actions.rect.right, dated.actions.rect.right, "same group right edge");
   };
   const cdp = await page.context().newCDPSession(page);
   await cdp.send("DOM.enable");
@@ -165,18 +189,8 @@ test("todo dates and actions occupy mutually exclusive boxes in every bucket and
         const dated = measurements.find(
           (item) => item.theme === theme && item.bucket === "tomorrow" && item.state === "hover"
         );
-        assert.equal(current.actions.rect.right, dated.actions.rect.right, "same group right edge");
-        assert.equal(current.actions.rect.x, dated.actions.rect.x, "same group left edge");
+        assertUndatedSpacing(current, dated);
         assert.equal(current.title.rect.x, dated.title.rect.x, "same title start");
-        assert.equal(current.title.rect.width, dated.title.rect.width, "same title space");
-        for (const index of [0, 1, 2]) {
-          const expected = dated.controls[index === 0 ? 0 : index + 1];
-          assert.equal(
-            current.controls[index].rect.x,
-            expected.rect.x,
-            "remaining control stays still"
-          );
-        }
       }
     }
     for (const nodeId of nodeIds)
@@ -211,7 +225,13 @@ test("todo dates and actions occupy mutually exclusive boxes in every bucket and
       await row.locator("summary").click();
       await page.mouse.move(0, 0);
       await page.evaluate(() => document.activeElement.blur());
-      await measure(row, theme, "menu-open");
+      const open = await measure(row, theme, "menu-open");
+      if (["no-date", "empty-date"].includes(open.bucket)) {
+        const dated = measurements.find(
+          (item) => item.theme === theme && item.bucket === "tomorrow" && item.state === "hover"
+        );
+        assertUndatedSpacing(open, dated);
+      }
       if (screenshotDir && (await row.locator("..").getAttribute("data-case")) === "no-date")
         await page.screenshot({ path: path.join(screenshotDir, `${theme}-undated-overflow.png`) });
       await page.keyboard.press("Escape");
@@ -244,18 +264,8 @@ test("todo dates and actions occupy mutually exclusive boxes in every bucket and
     await editable.locator('input[type="date"]').fill("");
     assert.equal(await editable.locator('button[aria-label^="Snooze"]').count(), 0);
     const after = await measure(editable, theme, "after-clear");
-    assert.deepEqual(
-      after.title.rect,
-      before.title.rect,
-      "clearing the date keeps the title still"
-    );
-    assert.deepEqual(
-      after.actions.rect,
-      before.actions.rect,
-      "clearing the date keeps the group still"
-    );
-    assert.equal(after.controls[0].rect.x, before.controls[0].rect.x, "Complete stays still");
-    assert.equal(after.controls[1].rect.x, before.controls[2].rect.x, "Reject stays still");
+    assert.deepEqual(after.titleText, before.titleText, "clearing the date keeps the title still");
+    assertUndatedSpacing(after, before);
     await editable.locator("summary").click();
     await editable.locator('input[type="date"]').fill("2026-12-11");
     assert.equal(await editable.locator('button[aria-label^="Snooze"]').count(), 1);
