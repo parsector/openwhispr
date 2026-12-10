@@ -256,15 +256,10 @@ test("rendered date classes and computed tones distinguish all four urgency stat
   }
 });
 
-test("Snooze is a grey, tab-reachable group action for late, upcoming, waiting and undated rows", (t) => {
+test("Snooze is a grey, tab-reachable group action for late, upcoming and waiting rows", (t) => {
   clock(t);
   const props = { onSnooze: async () => {} };
-  for (const patch of [
-    {},
-    { due_date: "2026-12-10" },
-    { direction: "waiting" },
-    { due_date: null },
-  ]) {
+  for (const patch of [{}, { due_date: "2026-12-10" }, { direction: "waiting" }]) {
     const host = staticRow(todo("eligible", patch), props);
     const group = host.querySelector("[data-todo-actions]");
     const controls = [...group.children].map((element) =>
@@ -300,6 +295,58 @@ test("Snooze is a grey, tab-reachable group action for late, upcoming, waiting a
       null
     );
   }
+});
+
+test("undated rows omit Snooze from the rendered controls regardless of direction", (t) => {
+  clock(t);
+  for (const due_date of [null, ""]) {
+    for (const direction of ["owe", "waiting"]) {
+      const host = staticRow(todo("undated", { due_date, direction }), {
+        onSnooze: async () => {},
+      });
+      const group = host.querySelector("[data-todo-actions]");
+      assert.ok(!group.querySelector('[aria-label^="Snooze"]'), "undated row has no Snooze");
+      assert.doesNotMatch(group.textContent, /Snooze/);
+      assert.deepEqual(
+        [...group.querySelectorAll(":scope > button, :scope > details > summary")].map(
+          (control) => control.textContent || control.getAttribute("aria-label")
+        ),
+        ["Complete", "Reject", "Todo actions"]
+      );
+    }
+  }
+});
+
+test("clearing a date through the open overflow removes Snooze on the mounted row", async (t) => {
+  clock(t);
+  const updates = [];
+  function EditableRow() {
+    const [row, setRow] = React.useState(todo("editable"));
+    return rowElement(row, {
+      onSnooze: async () => {},
+      onDue: (_, input) => {
+        updates.push(input);
+        setRow({ ...row, due_date: null });
+      },
+    });
+  }
+  const host = await mount(t, React.createElement(EditableRow));
+  const article = host.querySelector("article");
+  assert.ok(host.querySelector('button[aria-label^="Snooze"]'));
+  await click(host.querySelector("summary"));
+  assert.equal(host.querySelector("details").open, true);
+  const input = host.querySelector('input[type="date"]');
+  await React.act(async () => {
+    Object.getOwnPropertyDescriptor(browser.HTMLInputElement.prototype, "value").set.call(
+      input,
+      ""
+    );
+    input.dispatchEvent(new browser.Event("change", { bubbles: true }));
+  });
+  assert.deepEqual(updates, [{ action: "clear" }]);
+  assert.equal(host.querySelector("article"), article, "the row was updated in place");
+  assert.ok(!host.querySelector('[aria-label^="Snooze"]'), "cleared row has no Snooze");
+  assert.equal(host.querySelector("details").open, false);
 });
 
 test("late rows print only the red dot and lateness while preserving the due date for tooltip and assistive tech", (t) => {

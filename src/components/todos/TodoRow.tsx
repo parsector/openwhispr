@@ -445,13 +445,25 @@ export default function TodoRow({
               {t("todos.complete")}
             </button>
           )}
-          {!archived && !snoozed && onSnooze && (
-            <TodoSnooze
-              lateLabel={overdue ? lateLabel : undefined}
-              onOpenChange={setSnoozeOpen}
-              onSnooze={(until) => onSnooze(row, until)}
-            />
-          )}
+          {!archived &&
+            !snoozed &&
+            onSnooze &&
+            (row.due_date ? (
+              <TodoSnooze
+                lateLabel={overdue ? lateLabel : undefined}
+                onOpenChange={setSnoozeOpen}
+                onSnooze={(until) => onSnooze(row, until)}
+              />
+            ) : (
+              // Reserve the translated action's exact width without a control or focus stop.
+              <span
+                aria-hidden="true"
+                data-label={t("todos.snooze")}
+                className={`invisible after:content-[attr(data-label)] ${actionClass}`}
+              >
+                <span className="size-3" />
+              </span>
+            ))}
           {!archived && (
             <button type="button" className={actionClass} onClick={startReject}>
               <X size={12} aria-hidden="true" />
