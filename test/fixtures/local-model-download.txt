@@ -1,0 +1,23 @@
+local-model-download.tar.bz2 is a 215-byte USTAR archive compressed with bzip2.
+It contains four regular files under policy-download-model/:
+encoder.int8.onnx, decoder.int8.onnx, joiner.int8.onnx, tokens.txt.
+Each contains the seven bytes "weights\n". Modes are 0644; uid, gid and mtime
+are zero. These are integrity/download fixtures, not runnable model weights.
+
+Generated offline with Python's standard library (no system tar or bzip2 needed):
+
+    import io, tarfile
+    with tarfile.open("test/fixtures/local-model-download.tar.bz2", "w:bz2",
+                      format=tarfile.USTAR_FORMAT) as archive:
+        for name in ("encoder.int8.onnx", "decoder.int8.onnx",
+                     "joiner.int8.onnx", "tokens.txt"):
+            body = b"weights\n"
+            entry = tarfile.TarInfo("policy-download-model/" + name)
+            entry.size = len(body)
+            entry.mode = 0o644
+            entry.mtime = 0
+            archive.addfile(entry, io.BytesIO(body))
+
+localModelPolicyDownload.test.js serves these exact bytes over loopback HTTP,
+with fixture sizes and SHA-256 digests, through the real download and archive
+verification paths. The Electron HTTP adapter refuses non-fixture origins.
