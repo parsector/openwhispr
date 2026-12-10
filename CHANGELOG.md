@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.17.2] - 2026-12-10
+
+### Fixed
+
+- The What's new panel prints the changelog as formatted text — headings, bold, lists and links — instead of raw Markdown syntax.
+- Snooze is no longer offered on a Todo with no due date, where there is no deadline to mute.
+
 ## [1.17.1] - 2026-12-10
 
 This release makes Todo urgency clearer — snooze controls, unread state, consistent date tones and a single set of row actions.
