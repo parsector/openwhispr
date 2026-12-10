@@ -53,3 +53,20 @@ test("note scoped lookup and Todos navigation use narrow IPC channels", () => {
     /onTodosNavigationPending:\s*registerListener\(\s*"todos-navigation-pending"/
   );
 });
+
+for (const status of ["completed", "rejected"]) {
+  test(`${status} through IPC clears a pinned mute in the archive write`, (t) => {
+    const { db, store, update } = require("../lib/commitmentsIpcHarness")(t);
+    const row = store.create({ text: `Archive as ${status}`, due_date: "2020-01-01" });
+    const until = "2099-12-10T09:00:00.000Z";
+    update(row.id, { snoozed_until: until });
+    // Observe the very UPDATE that archives, so a second cleanup write cannot pass.
+    db.exec(`CREATE TRIGGER archive_clears_snooze BEFORE UPDATE ON commitments
+      WHEN NEW.archived_at IS NOT NULL AND NEW.snoozed_until IS NOT NULL
+      BEGIN SELECT RAISE(ABORT, 'archive retained snooze'); END;`);
+    const archived = update(row.id, { status, snoozed_until: until });
+    assert.equal(archived.status, status);
+    assert.ok(archived.archived_at);
+    assert.equal(store.get(row.id).snoozed_until, null);
+  });
+}

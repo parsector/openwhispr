@@ -42,3 +42,14 @@ test("only open owed rows with a past due date can be overdue, with or without a
   assert.equal(isSnoozed({ ...row, snoozed_until: "2026-12-10T09:00:00Z" }, now), true);
   assert.equal(isOverdue(row, new Date(2026, 11, 9, 0)), true);
 });
+
+for (const patch of [
+  { status: "completed" },
+  { status: "rejected" },
+  { status: "proposed" },
+  { archived_at: "2026-12-09T10:00:00Z" },
+]) {
+  test(`future mute requires an open unarchived row: ${JSON.stringify(patch)}`, () => {
+    assert.equal(isSnoozed({ ...row, snoozed_until: "2099-12-10T09:00:00Z", ...patch }, now), false);
+  });
+}

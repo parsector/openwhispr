@@ -3,7 +3,12 @@ export function localToday(now = new Date()) {
 }
 
 export function isSnoozed(row, now = new Date()) {
-  return Boolean(row.snoozed_until) && new Date(row.snoozed_until).getTime() > now.getTime();
+  return (
+    row.status === "open" &&
+    !row.archived_at &&
+    Boolean(row.snoozed_until) &&
+    new Date(row.snoozed_until).getTime() > now.getTime()
+  );
 }
 
 export function isOverdue(row, now = new Date()) {

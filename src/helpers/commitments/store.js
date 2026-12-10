@@ -145,10 +145,12 @@ class CommitmentStore {
     if (values.status === "completed") {
       values.completed_at = now;
       values.archived_at = now;
+      values.snoozed_until = null;
     }
     if (values.status === "rejected") {
       values.rejected_at = now;
       values.archived_at = now;
+      values.snoozed_until = null;
     }
     if (values.status === "open" || values.status === "proposed") {
       values.completed_at = null;

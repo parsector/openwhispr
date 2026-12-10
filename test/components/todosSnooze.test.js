@@ -294,3 +294,39 @@ test("TodosView saves only snoozed_until, keeps row position, and refreshes coun
     "pill disappears when both counts are zero"
   );
 });
+
+for (const status of ["completed", "rejected"]) {
+  test(`${status} legacy mute has no amber date, wake metadata or parked segment`, async (t) => {
+    clock(t);
+    const archived = todo(status, { status, snoozed_until: wake, archived_at: fixedNow.toISOString() });
+    const host = staticRow(archived);
+    assert.equal(host.querySelector("article").hasAttribute("data-snoozed"), false);
+    assert.doesNotMatch(host.querySelector("[data-todo-date-column]").innerHTML, /text-amber-solid/);
+    assert.doesNotMatch(host.textContent, /snoozed until/i);
+    const previous = useTodosStore.getState();
+    t.after(async () => React.act(async () => useTodosStore.setState(previous)));
+    browser.electronAPI = {
+      isDebugEnabled: async () => false,
+      commitmentsList: async () => [archived],
+      commitmentsProposalsList: async () => [],
+      commitmentsOverdueCount: async () => 0,
+      onCommitmentsUpdated: () => () => {},
+    };
+    useTodosStore.setState({ rows: [archived], showArchived: true, filter: null });
+    const view = await mount(t, React.createElement(TodosView, { onOpenNote() {}, onOpenAgentJob() {} }));
+    assert.equal(view.querySelectorAll("article").length, 1);
+    assert.doesNotMatch(view.querySelector("h1").parentElement.textContent, /snoozed/);
+  });
+}
+
+test("a parked row still offers Reject", async (t) => {
+  clock(t);
+  const rejected = [];
+  const host = await mount(t, rowElement(todo("parked", { snoozed_until: wake }), {
+    menuOpen: true,
+    onReject: (row, reason) => rejected.push([row.id, reason]),
+  }));
+  await click([...host.querySelectorAll("button")].find((button) => button.textContent === "Reject"));
+  await click([...host.querySelectorAll("button")].find((button) => button.textContent === "Reject"));
+  assert.equal(rejected[0][0], "parked");
+});

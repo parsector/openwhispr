@@ -20,7 +20,7 @@ function database() {
   db.exec(`CREATE TABLE commitments (
     id TEXT PRIMARY KEY, account_id TEXT, space_id TEXT, text TEXT NOT NULL, quote TEXT,
     quote_segment_index INTEGER, source_note_id TEXT, source_note_title TEXT, person TEXT,
-    direction TEXT, source TEXT DEFAULT 'meeting', source_agent TEXT, due_date TEXT, due_raw TEXT,
+    direction TEXT, source TEXT DEFAULT 'meeting', source_agent TEXT, due_date TEXT, snoozed_until TEXT, due_raw TEXT,
     due_confidence REAL, status TEXT, rejected_reason TEXT, speaker_confidence TEXT,
     mention_count INTEGER, pinned_fields TEXT, extraction_version TEXT, source_removed INTEGER,
     created_at TEXT, updated_at TEXT, completed_at TEXT, rejected_at TEXT, archived_at TEXT
@@ -105,11 +105,12 @@ test("agent updates obey user pins and all three creation paths retain attributi
     assert.deepEqual([meeting.source, manual.source, agent.source], ["meeting", "manual", "agent"]);
     assert.equal(agent.source_agent, "Assistant");
     assert.equal(manual.source_agent, null);
-    store.update(meeting.id, { person: "User choice", due_date: "2026-10-28" }, { user: true });
+    store.update(meeting.id, { person: "User choice", due_date: "2026-10-28", snoozed_until: "2099-12-10T09:00:00Z" }, { user: true });
     const result = updateTodo(data, { id: meeting.id, person: "Agent choice", due_date: "2026-10-29", status: "completed" }, "Assistant").data;
     assert.equal(result.person, "User choice");
     assert.equal(result.due_date, "2026-10-28");
     assert.equal(result.status, "completed");
+    assert.equal(store.get(meeting.id).snoozed_until, null);
     assert.equal(result.mentions.length, 0);
     store.update(manual.id, { status: "open" }, { user: true });
     const pinnedStatus = updateTodo(data, { id: manual.id, status: "rejected", rejected_reason: "Agent claim" }, "Assistant").data;
