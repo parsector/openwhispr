@@ -7927,6 +7927,7 @@
     "completed": "Completed",
     "rejected": "Rejected",
     "noDate": "No date",
+    "setDate": "تحديد التاريخ",
     "tomorrow": "Tomorrow",
     "saidCount_zero": "said {{count}}×",
     "saidCount_one": "said {{count}}×",

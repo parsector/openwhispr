@@ -7433,6 +7433,7 @@
     "completed": "Completed",
     "rejected": "Rejected",
     "noDate": "No date",
+    "setDate": "設定日期",
     "tomorrow": "Tomorrow",
     "saidCount_one": "said {{count}}×",
     "saidCount_other": "said {{count}}×",

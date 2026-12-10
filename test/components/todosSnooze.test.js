@@ -108,7 +108,7 @@ test("snoozed row keeps its true date, amber date state, full title and muted wa
   const host = staticRow(todo("muted", { snoozed_until: wake }), { onSnooze: async () => {} });
   assert.ok(host.querySelector('article[data-snoozed="true"]'));
   assert.equal(host.querySelector("article").hasAttribute("data-overdue"), false);
-  const date = host.querySelector("[data-todo-date-column] > span");
+  const date = host.querySelector("[data-todo-date]");
   assert.equal(date.textContent, "7 Dec");
   assert.match(date.getAttribute("title"), /Monday, December 7, 2026/);
   assert.match(date.className, /text-amber-solid/);
@@ -141,7 +141,7 @@ test("rendered date classes and computed tones distinguish all four urgency stat
   let html = cases
     .map(
       ([id, due_date, snoozed_until]) =>
-        `<div id="${id}">${renderToStaticMarkup(translated(rowElement(todo(id, { due_date, snoozed_until }))))}</div>`
+        `<div id="${id}">${renderToStaticMarkup(translated(rowElement(todo(id, { due_date, snoozed_until }), { onSnooze: async () => {} })))}</div>`
     )
     .join("");
   advance(new OriginalDate(2026, 11, 11, 12));
@@ -174,7 +174,7 @@ test("rendered date classes and computed tones distinguish all four urgency stat
     const colors = {};
     for (const [id, , , tone] of cases) {
       const actual = await page
-        .locator(`#${id} [data-todo-date-column] > span`)
+        .locator(`#${id} [data-todo-date]`)
         .first()
         .evaluate(
           (date, { tone, theme, id }) => {
@@ -195,7 +195,7 @@ test("rendered date classes and computed tones distinguish all four urgency stat
       assert.ok(actual.classes.includes(`text-${tone}`), `${theme} ${id}: text-${tone}`);
       assert.equal(actual.color, actual.expected, `${theme} ${id}: computed tone`);
       if (tone === "brand") {
-        assert.ok(actual.classes.includes("bg-brand-surface"), `${theme} ${id}: primary surface`);
+        assert.doesNotMatch(actual.classes.join(" "), /bg-/);
         assert.doesNotMatch(actual.classes.join(" "), /amber|red-solid/);
       }
       colors[id] = actual.color;
@@ -204,40 +204,120 @@ test("rendered date classes and computed tones distinguish all four urgency stat
     blueByTheme.push(colors.today);
   }
   assert.notEqual(blueByTheme[0], blueByTheme[1], "blue uses the existing dark variant");
+  for (const theme of ["light", "dark"]) {
+    await page.evaluate((theme) => {
+      document.documentElement.className = theme;
+    }, theme);
+    await page.mouse.move(0, 0);
+    const row = page.locator("#tomorrow article");
+    const group = row.locator("[data-todo-actions]");
+    const date = row.locator("[data-todo-date]");
+    const title = row.locator(".whitespace-pre-wrap");
+    const titleBefore = await title.boundingBox();
+    assert.equal(await group.evaluate((element) => getComputedStyle(element).opacity), "0");
+    const rightEdge = (locator) =>
+      locator.evaluate((element) => element.getBoundingClientRect().right);
+    assert.equal(
+      await rightEdge(group),
+      await rightEdge(date),
+      `${theme}: actions and date share their right edge`
+    );
+    await row.hover();
+    assert.equal(await group.evaluate((element) => getComputedStyle(element).opacity), "1");
+    assert.equal(await date.evaluate((element) => getComputedStyle(element).opacity), "0");
+    assert.deepEqual(
+      await title.boundingBox(),
+      titleBefore,
+      "hover does not move or resize the title"
+    );
+    await page.mouse.move(0, 0);
+    await row.focus();
+    assert.equal(await group.evaluate((element) => getComputedStyle(element).opacity), "1");
+    const checkbox = row.locator(":scope > button");
+    await checkbox.focus();
+    // The source-note link precedes the action group in the existing tab order.
+    await page.keyboard.press("Tab");
+    for (const label of ["Complete", "Snooze", "Reject", "Todo actions"]) {
+      await page.keyboard.press("Tab");
+      const focused = await page.evaluate(() => ({
+        label:
+          document.activeElement.getAttribute("aria-label") || document.activeElement.textContent,
+        outline: getComputedStyle(document.activeElement).outlineStyle,
+      }));
+      assert.equal(focused.label, label);
+      assert.equal(focused.outline, "solid");
+    }
+    await page.evaluate(() => document.activeElement.blur());
+  }
 });
 
-test("only late open owed rows offer the tab-reachable hover and focus snooze control", (t) => {
+test("Snooze is a grey, tab-reachable group action for late, upcoming, waiting and undated rows", (t) => {
   clock(t);
   const props = { onSnooze: async () => {} };
-  const host = staticRow(todo("late"), props);
-  const control = host.querySelector('button[aria-label="Snooze, 2 days late"]');
-  assert.ok(control);
-  assert.equal(control.disabled, false);
-  assert.notEqual(control.tabIndex, -1);
-  assert.match(control.className, /focus-visible:outline/);
-  const [label, pill] = control.children;
-  assert.equal(label.textContent, "2 days late");
-  assert.doesNotMatch(label.className, /^invisible/);
-  assert.match(label.className, /group-hover:invisible/);
-  assert.match(label.className, /group-focus-within:invisible/);
-  assert.match(label.className, /group-focus-visible\/snooze:invisible/);
-  assert.equal(pill.textContent, "Snooze");
-  assert.match(pill.className, /invisible group-hover:visible/);
-  assert.match(pill.className, /group-focus-within:visible/);
-  assert.match(pill.className, /group-focus-visible\/snooze:visible/);
-  assert.equal(control.parentElement.getAttribute("data-todo-date-column"), "true");
-  assert.match(control.parentElement.className, /w-\[76px\]/);
   for (const patch of [
+    {},
+    { due_date: "2026-12-10" },
     { direction: "waiting" },
     { due_date: null },
-    { due_date: "2026-12-10" },
-    { status: "proposed" },
-    { status: "completed" },
-    { snoozed_until: wake },
   ]) {
+    const host = staticRow(todo("eligible", patch), props);
+    const group = host.querySelector("[data-todo-actions]");
+    const controls = [...group.children].map((element) =>
+      element.tagName === "DETAILS" ? element.querySelector("summary") : element
+    );
+    assert.deepEqual(
+      controls.map((control) => control.textContent),
+      ["Complete", "Snooze", "Reject", ""]
+    );
+    assert.match(group.lastElementChild.className, /border-s/);
+    assert.match(
+      group.className,
+      /opacity-0.*group-hover:opacity-100.*group-focus-within:opacity-100/
+    );
+    assert.equal(group.parentElement.hasAttribute("data-todo-date-column"), true);
+    for (const control of controls) {
+      assert.equal(control.disabled, control.tagName === "SUMMARY" ? undefined : false);
+      assert.notEqual(control.tabIndex, -1);
+      assert.match(control.className, /text-secondary/);
+      assert.match(control.className, /focus-visible:outline/);
+      assert.doesNotMatch(control.className, /text-primary|text-red|text-amber|bg-brand/);
+    }
+    const snooze = controls[1];
+    assert.equal(
+      snooze.getAttribute("aria-label"),
+      Object.keys(patch).length ? "Snooze" : "Snooze, 2 days late"
+    );
+    assert.equal(snooze.getAttribute("data-state"), "closed", "the button is the popover anchor");
+  }
+  for (const patch of [{ status: "completed" }, { status: "rejected" }, { snoozed_until: wake }]) {
     assert.equal(
       staticRow(todo("ineligible", patch), props).querySelector('button[aria-label^="Snooze"]'),
       null
+    );
+  }
+});
+
+test("late rows print only the red dot and lateness while preserving the due date for tooltip and assistive tech", (t) => {
+  clock(t);
+  for (const [due_date, label] of [
+    ["2026-12-07", "2 days late"],
+    ["2026-12-08", "1 day late"],
+  ]) {
+    const host = staticRow(todo("late", { due_date }));
+    const date = host.querySelector("[data-todo-date]");
+    assert.equal(date.textContent, label);
+    assert.match(date.firstElementChild.className, /size-1.5.*bg-red-solid/);
+    assert.match(date.getAttribute("aria-label"), /December/);
+    assert.equal(date.getAttribute("title"), date.getAttribute("aria-label"));
+    assert.equal(
+      host.querySelector("article").getAttribute("title"),
+      date.getAttribute("title"),
+      "the due-date tooltip remains available when actions replace the date"
+    );
+    assert.doesNotMatch(date.textContent, /Dec|2026/);
+    assert.doesNotMatch(
+      host.querySelector("article").className,
+      /before:|border-s|border-l|bg-red/
     );
   }
 });
@@ -372,19 +452,26 @@ test("TodosView saves only snoozed_until, keeps row position, and refreshes coun
   rows = rows.map((item) => ({ ...item, status: "completed", archived_at: wake }));
   await React.act(async () => useTodosStore.getState().refresh());
   assert.equal(
-    host.querySelector("h1").nextElementSibling.tagName,
-    "P",
+    host.querySelector("h1").nextElementSibling,
+    null,
     "pill disappears when both counts are zero"
   );
 });
 
 for (const status of ["completed", "rejected"]) {
-  test(`${status} legacy mute has no amber date, wake metadata or parked segment`, async (t) => {
+  test(`${status} legacy mute has no amber date, wake metadata or snoozed segment`, async (t) => {
     clock(t);
-    const archived = todo(status, { status, snoozed_until: wake, archived_at: fixedNow.toISOString() });
+    const archived = todo(status, {
+      status,
+      snoozed_until: wake,
+      archived_at: fixedNow.toISOString(),
+    });
     const host = staticRow(archived);
     assert.equal(host.querySelector("article").hasAttribute("data-snoozed"), false);
-    assert.doesNotMatch(host.querySelector("[data-todo-date-column]").innerHTML, /text-amber-solid/);
+    assert.doesNotMatch(
+      host.querySelector("[data-todo-date-column]").innerHTML,
+      /text-amber-solid/
+    );
     assert.doesNotMatch(host.textContent, /snoozed until/i);
     const previous = useTodosStore.getState();
     t.after(async () => React.act(async () => useTodosStore.setState(previous)));
@@ -396,7 +483,10 @@ for (const status of ["completed", "rejected"]) {
       onCommitmentsUpdated: () => () => {},
     };
     useTodosStore.setState({ rows: [archived], showArchived: true, filter: null });
-    const view = await mount(t, React.createElement(TodosView, { onOpenNote() {}, onOpenAgentJob() {} }));
+    const view = await mount(
+      t,
+      React.createElement(TodosView, { onOpenNote() {}, onOpenAgentJob() {} })
+    );
     assert.equal(view.querySelectorAll("article").length, 1);
     assert.doesNotMatch(view.querySelector("h1").parentElement.textContent, /snoozed/);
   });
@@ -405,11 +495,18 @@ for (const status of ["completed", "rejected"]) {
 test("a parked row still offers Reject", async (t) => {
   clock(t);
   const rejected = [];
-  const host = await mount(t, rowElement(todo("parked", { snoozed_until: wake }), {
-    menuOpen: true,
-    onReject: (row, reason) => rejected.push([row.id, reason]),
-  }));
-  await click([...host.querySelectorAll("button")].find((button) => button.textContent === "Reject"));
-  await click([...host.querySelectorAll("button")].find((button) => button.textContent === "Reject"));
+  const host = await mount(
+    t,
+    rowElement(todo("parked", { snoozed_until: wake }), {
+      menuOpen: true,
+      onReject: (row, reason) => rejected.push([row.id, reason]),
+    })
+  );
+  await click(
+    [...host.querySelectorAll("button")].find((button) => button.textContent === "Reject")
+  );
+  await click(
+    [...host.querySelectorAll("button")].find((button) => button.textContent === "Reject")
+  );
   assert.equal(rejected[0][0], "parked");
 });

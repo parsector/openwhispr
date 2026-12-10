@@ -66,15 +66,16 @@ export default function TodoRow({
   const { t, i18n } = useTranslation();
   const contactHandlers = useTodoSeen(row);
   const unread = isUnread(row);
-  const [showDot, setShowDot] = useState(unread);
+  const [showRule, setShowRule] = useState(unread);
   useEffect(() => {
     if (unread) {
-      setShowDot(true);
+      setShowRule(true);
       return;
     }
-    const timer = setTimeout(() => setShowDot(false), 150);
+    const timer = setTimeout(() => setShowRule(false), 150);
     return () => clearTimeout(timer);
   }, [unread]);
+  const [snoozeOpen, setSnoozeOpen] = useState(false);
   const [expanded, setExpanded] = useState(false);
   const [editingPerson, setEditingPerson] = useState(false);
   const [editingText, setEditingText] = useState(false);
@@ -156,14 +157,15 @@ export default function TodoRow({
   const lateDays = due
     ? Math.round(
         (Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()) -
-          Date.UTC(due.getFullYear(), due.getMonth(), due.getDate())) / 86400000
+          Date.UTC(due.getFullYear(), due.getMonth(), due.getDate())) /
+          86400000
       )
     : 0;
   const lateLabel = t("todos.daysLate", { count: lateDays });
   const fullDate = due
     ? new Intl.DateTimeFormat(locale, { dateStyle: "full" }).format(due)
     : undefined;
-  let dateLabel = t("todos.noDate");
+  let dateLabel = t("todos.setDate");
   let dateStatus: string | undefined;
   if (due) {
     const day = new Intl.DateTimeFormat(locale, { day: "numeric" }).format(due);
@@ -188,7 +190,7 @@ export default function TodoRow({
       );
   }
   const dateDescription = due
-    ? `${overdue ? `${t("todos.groups.overdue")} · ` : dateStatus ? `${dateStatus} · ` : ""}${fullDate}`
+    ? `${overdue ? `${lateLabel} · ` : dateStatus ? `${dateStatus} · ` : ""}${fullDate}`
     : undefined;
   const archived = row.status === "completed" || row.status === "rejected";
   const statusClass =
@@ -196,35 +198,33 @@ export default function TodoRow({
       ? "border-brand-solid/20 bg-brand-solid/10 text-primary"
       : row.status === "rejected"
         ? "border-red-solid/20 bg-red-solid/10 text-red-solid"
-        : "border-hover bg-surface-primary text-transparent hover:border-brand-solid hover:text-primary focus-visible:outline-2 focus-visible:outline-brand-solid";
+        : "border-hover bg-transparent text-transparent hover:border-brand-solid hover:text-primary focus-visible:outline-2 focus-visible:outline-brand-solid";
+  const actionsOpen = isMenuOpen || snoozeOpen;
+  const actionClass =
+    "inline-flex items-center gap-[5px] whitespace-nowrap rounded-md px-2 py-1 text-[11.5px] leading-3 text-secondary hover:bg-surface-tertiary focus-visible:outline-2 focus-visible:outline-brand-solid";
   return (
     <article
       {...contactHandlers}
       tabIndex={0}
+      title={dateDescription}
       data-overdue={overdue ? "true" : undefined}
       data-snoozed={snoozed ? "true" : undefined}
-      className={`group relative grid min-h-[46px] grid-cols-[10px_32px_minmax(0,1fr)_86px] items-start border-b border-default py-2.5 ps-1 transition-colors duration-150 ease-out hover:bg-surface-secondary focus-visible:outline-2 focus-visible:outline-brand-solid motion-reduce:transition-none last:border-0 ${archived ? "opacity-60" : ""} ${overdue ? "before:absolute before:inset-y-[9px] before:start-0 before:w-px before:bg-red-solid" : ""}`}
+      className={`group relative grid min-h-[57px] grid-cols-[17px_minmax(0,1fr)_auto] items-center gap-[10px] border-t border-default/50 px-[26px] py-3 transition-colors duration-150 ease-out hover:bg-surface-tertiary/30 focus-within:bg-surface-tertiary/30 focus-visible:outline-2 focus-visible:outline-brand-solid motion-reduce:transition-none ${archived ? "opacity-60" : ""}`}
     >
-      {/* Tracks include the existing spacing so reserving the gutter does not move row content. */}
-      <span
-        data-todo-unread-gutter
-        aria-hidden="true"
-        className="pointer-events-none mt-2 size-1.5"
-      >
-        {showDot && (
-          <span
-            data-todo-unread-dot
-            className={`block size-1.5 rounded-full bg-brand-solid transition-opacity duration-150 ease-out motion-reduce:transition-none ${unread ? "opacity-100" : "opacity-0"}`}
-          />
-        )}
-      </span>
+      {showRule && (
+        <span
+          data-todo-unread-rule
+          aria-hidden="true"
+          className={`pointer-events-none absolute -top-px bottom-0 start-0 w-[2px] bg-brand-solid transition-opacity duration-150 ease-out motion-reduce:transition-none ${unread ? "opacity-100" : "opacity-0"}`}
+        />
+      )}
       <button
         type="button"
         disabled={archived}
         onClick={() => onComplete(row)}
         aria-label={t(archived ? `todos.${row.status}` : "todos.complete")}
         title={row.status === "rejected" ? row.rejected_reason || undefined : undefined}
-        className={`mt-0.5 grid size-[17px] shrink-0 place-items-center rounded-full border ${statusClass}`}
+        className={`grid size-[17px] shrink-0 place-items-center rounded-full border ${statusClass}`}
       >
         {row.status === "completed" && <Check size={13} />}
         {row.status === "rejected" && <X size={13} />}
@@ -256,11 +256,11 @@ export default function TodoRow({
             </button>
           </form>
         ) : (
-          <div className="whitespace-pre-wrap break-words text-[13px] font-medium leading-[1.55] text-primary">
+          <div className="whitespace-pre-wrap break-words text-[13.5px] font-medium leading-4 text-primary">
             {renderTodoText(row.text)}
           </div>
         )}
-        <div className="mt-[3px] flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-secondary">
+        <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11.5px] leading-[14px] text-secondary">
           {row.person && (
             <span className="inline-flex items-center gap-1 rounded-full bg-surface-primary px-2 py-[3px] text-primary">
               <span
@@ -417,42 +417,64 @@ export default function TodoRow({
             “{row.quote}”
           </blockquote>
         )}
-        <div className="mt-[3px] flex flex-wrap items-center gap-x-3 gap-y-1">
-          <div
-            data-todo-actions
-            className={`flex flex-wrap items-center gap-x-3 gap-y-1 transition-opacity duration-[120ms] ease-out motion-reduce:transition-none ${isMenuOpen ? "opacity-100" : "opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 [@media(hover:none)]:opacity-100"}`}
+      </div>
+      <div data-todo-date-column className="grid items-center justify-items-end justify-self-end">
+        <span
+          data-todo-date
+          title={dateDescription}
+          aria-label={dateDescription}
+          className={`col-start-1 row-start-1 inline-flex items-center gap-1.5 whitespace-nowrap text-xs leading-[14px] tabular-nums ${actionsOpen ? "opacity-0 pointer-events-none" : "group-hover:opacity-0 group-hover:pointer-events-none group-focus-within:opacity-0 group-focus-within:pointer-events-none"} ${dateTone === "parked" ? "text-amber-solid dark:text-[color:color-mix(in_srgb,var(--color-amber-solid)_80%,var(--color-text-primary))]" : dateTone === "late" ? "text-red-solid dark:text-[color:color-mix(in_srgb,var(--color-red-solid)_80%,var(--color-text-primary))]" : dateTone === "soon" ? "text-brand" : row.due_date ? "text-secondary dark:text-primary/80" : "text-secondary"}`}
+        >
+          {row.due_date && (
+            <span
+              aria-hidden="true"
+              className={`size-1.5 rounded-full ${dateTone === "parked" ? "bg-amber-solid" : dateTone === "late" ? "bg-red-solid" : dateTone === "soon" ? "bg-brand-solid" : "bg-text-secondary/50"}`}
+            />
+          )}
+          {overdue ? lateLabel : dateLabel}
+        </span>
+        <div
+          data-todo-actions
+          role="group"
+          aria-label={t("todos.actions")}
+          className={`col-start-1 row-start-1 inline-flex items-center gap-0.5 rounded-lg border border-hover/60 bg-surface-tertiary/50 p-0.5 transition-opacity duration-[120ms] ease-out motion-reduce:transition-none ${actionsOpen ? "opacity-100" : "pointer-events-none opacity-0 group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100"}`}
+        >
+          {!archived && (
+            <button type="button" className={actionClass} onClick={() => onComplete(row)}>
+              <Check size={12} aria-hidden="true" />
+              {t("todos.complete")}
+            </button>
+          )}
+          {!archived && !snoozed && onSnooze && (
+            <TodoSnooze
+              lateLabel={overdue ? lateLabel : undefined}
+              onOpenChange={setSnoozeOpen}
+              onSnooze={(until) => onSnooze(row, until)}
+            />
+          )}
+          {!archived && (
+            <button type="button" className={actionClass} onClick={startReject}>
+              <X size={12} aria-hidden="true" />
+              {t("todos.reject")}
+            </button>
+          )}
+          <details
+            ref={detailsRef}
+            className="relative border-s border-hover/60 text-xs"
+            open={isMenuOpen}
           >
-            {!archived && (
-              <button
-                type="button"
-                className="text-xs text-secondary underline decoration-border-hover underline-offset-2 hover:text-primary"
-                onClick={() => onComplete(row)}
-              >
-                {t("todos.complete")}
-              </button>
-            )}
-            {!archived && (
-              <button
-                type="button"
-                className="text-xs text-secondary underline decoration-border-hover underline-offset-2 hover:text-primary"
-                onClick={startReject}
-              >
-                {t("todos.reject")}
-              </button>
-            )}
-          </div>
-          <details ref={detailsRef} className="relative text-xs" open={isMenuOpen}>
             <summary
+              tabIndex={0}
               onClick={(event) => {
                 event.preventDefault();
                 setMenuOpen(!isMenuOpen);
               }}
               aria-label={t("todos.actions")}
-              className="list-none cursor-pointer rounded text-secondary hover:text-primary focus-visible:outline-2 focus-visible:outline-brand-solid"
+              className="list-none cursor-pointer rounded-md px-2 py-1 text-secondary hover:bg-surface-tertiary focus-visible:outline-2 focus-visible:outline-brand-solid"
             >
-              <MoreHorizontal size={16} />
+              <MoreHorizontal size={12} aria-hidden="true" />
             </summary>
-            <div className="absolute start-0 z-20 mt-1 w-64 rounded-lg border border-default bg-surface-primary p-1 shadow-lg text-sm">
+            <div className="absolute end-0 z-20 mt-1 w-64 rounded-lg border border-default bg-surface-primary p-1 shadow-lg text-sm">
               {confirmingDelete ? (
                 <div className="space-y-2 p-2">
                   <p className="text-xs text-primary">{t("todos.deleteConfirm")}</p>
@@ -588,24 +610,6 @@ export default function TodoRow({
           </details>
         </div>
       </div>
-      <span
-        data-todo-date-column
-        className="col-start-4 row-start-1 flex w-[76px] justify-end text-right flex-col items-end gap-1 justify-self-end"
-      >
-        <span
-          title={dateDescription}
-          aria-label={dateDescription}
-          className={`inline-flex min-h-5 items-center justify-end whitespace-nowrap rounded-full px-1 py-px text-[11px] leading-4 tabular-nums ${dateTone === "parked" ? "bg-[color:color-mix(in_srgb,var(--color-amber-solid)_9%,var(--color-surface-primary))] text-amber-solid dark:text-[color:color-mix(in_srgb,var(--color-amber-solid)_80%,var(--color-text-primary))]" : dateTone === "late" ? "bg-[color:color-mix(in_srgb,var(--color-red-solid)_4%,var(--color-surface-primary))] text-red-solid dark:text-[color:color-mix(in_srgb,var(--color-red-solid)_80%,var(--color-text-primary))]" : dateTone === "soon" ? "bg-brand-surface text-brand" : row.due_date ? "bg-surface-tertiary text-secondary dark:text-primary/80" : "text-secondary"}`}
-        >
-          {dateLabel}
-        </span>
-        {overdue &&
-          (onSnooze ? (
-            <TodoSnooze lateLabel={lateLabel} onSnooze={(until) => onSnooze(row, until)} />
-          ) : (
-            <span className="text-[10px] text-red-solid">{lateLabel}</span>
-          ))}
-      </span>
     </article>
   );
 }

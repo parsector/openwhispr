@@ -7665,6 +7665,7 @@
     "completed": "Completed",
     "rejected": "Rejected",
     "noDate": "No date",
+    "setDate": "Назначить дату",
     "tomorrow": "Tomorrow",
     "saidCount_one": "said {{count}}×",
     "saidCount_few": "said {{count}}×",

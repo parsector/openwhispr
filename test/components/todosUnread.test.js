@@ -133,7 +133,7 @@ test("unread means exactly null seen_at and open, including snoozed, waiting and
   assert.equal(isUnread(todo("waiting", { direction: "waiting" })), true);
 });
 
-test("hover below 300 ms cancels; a fresh 300 ms dwell writes once and fades only the dot", async (t) => {
+test("hover below 300 ms cancels; a fresh 300 ms dwell writes once and fades only the rule", async (t) => {
   const { host, article, writes } = await setupRow(t);
   const initialClass = article.className;
   await pointer(article, true);
@@ -146,11 +146,11 @@ test("hover below 300 ms cancels; a fresh 300 ms dwell writes once and fades onl
   assert.equal(writes.length, 1);
   assert.deepEqual(Object.keys(writes[0][1]), ["seen_at"]);
   assert.equal(useTodosStore.getState().unreadCount, 0);
-  assert.match(host.querySelector("[data-todo-unread-dot]").className, /opacity-0/);
+  assert.match(host.querySelector("[data-todo-unread-rule]").className, /opacity-0/);
   assert.equal(article.className, initialClass);
   await tick(t, 150);
-  assert.equal(host.querySelector("[data-todo-unread-dot]"), null);
-  assert.ok(host.querySelector("[data-todo-unread-gutter]"));
+  assert.equal(host.querySelector("[data-todo-unread-rule]"), null);
+  assert.equal(host.querySelector("[data-todo-unread-gutter]"), null);
   await pointer(article, false);
   await pointer(article, true);
   await tick(t, 1000);
@@ -184,7 +184,7 @@ test("checkbox focus alone writes at 300 ms", async (t) => {
   assert.equal(writes.length, 1);
 });
 
-test("failed write logs, keeps the dot and count, and retries on next contact", async (t) => {
+test("failed write logs, keeps the rule and count, and retries on next contact", async (t) => {
   const { host, article } = await setupRow(t);
   const errors = t.mock.method(console, "error", () => {});
   let attempts = 0;
@@ -196,7 +196,7 @@ test("failed write logs, keeps the dot and count, and retries on next contact", 
   await tick(t, 300);
   assert.equal(errors.mock.callCount(), 1);
   assert.equal(useTodosStore.getState().unreadCount, 1);
-  assert.match(host.querySelector("[data-todo-unread-dot]").className, /opacity-100/);
+  assert.match(host.querySelector("[data-todo-unread-rule]").className, /opacity-100/);
   await pointer(article, false);
   await pointer(article, true);
   await tick(t, 300);
@@ -233,7 +233,7 @@ test("concurrent contacts share one in-flight write", async (t) => {
   assert.equal(attempts, 1);
   await React.act(async () => finish());
   await tick(t, 150);
-  assert.equal(host.querySelectorAll("[data-todo-unread-dot]").length, 0);
+  assert.equal(host.querySelectorAll("[data-todo-unread-rule]").length, 0);
   assert.equal(useTodosStore.getState().unreadCount, 0);
 });
 
@@ -246,7 +246,7 @@ test("unmount before dwell expires cancels the write", async (t) => {
   assert.equal(writes.length, 0);
 });
 
-test("read and unread rows reserve a real gutter and identical checkbox positions in both themes", async (t) => {
+test("read and unread rows have identical checkbox positions, a full-height rule and no gutter in both themes", async (t) => {
   const render = (seen_at) =>
     renderToStaticMarkup(
       React.createElement(TodoRow, {
@@ -263,13 +263,11 @@ test("read and unread rows reserve a real gutter and identical checkbox position
   };
   const a = parse(unread),
     b = parse(read);
-  assert.ok(a.querySelector("[data-todo-unread-dot]"));
-  assert.equal(b.querySelector("[data-todo-unread-dot]"), null);
+  assert.ok(a.querySelector("[data-todo-unread-rule]"));
+  assert.equal(b.querySelector("[data-todo-unread-rule]"), null);
   assert.equal(a.querySelector("article").className, b.querySelector("article").className);
-  assert.equal(
-    a.querySelector("[data-todo-unread-gutter]").className,
-    b.querySelector("[data-todo-unread-gutter]").className
-  );
+  assert.equal(a.querySelector("[data-todo-unread-gutter]"), null);
+  assert.equal(b.querySelector("[data-todo-unread-gutter]"), null);
   const { compile } = require("@tailwindcss/node");
   const compiler = await compile(
     fs.readFileSync(path.resolve(__dirname, "../../src/index.css"), "utf8"),
@@ -295,31 +293,35 @@ test("read and unread rows reserve a real gutter and identical checkbox position
     const positions = await page.evaluate(() =>
       ["unread", "read"].map((id) => {
         const row = document.querySelector(`#${id} article`);
-        const gutter = row.querySelector("[data-todo-unread-gutter]");
+        const rule = row.querySelector("[data-todo-unread-rule]");
         const box = (element) => {
           const { x, y, width, height } = element.getBoundingClientRect();
-          return { x: x - row.getBoundingClientRect().x, y, width, height };
+          return {
+            x: x - row.getBoundingClientRect().x,
+            y: y - row.getBoundingClientRect().y,
+            width,
+            height,
+          };
         };
         return {
           checkbox: box(row.querySelector(":scope > button")),
-          gutter: box(gutter),
-          gutterPosition: getComputedStyle(gutter).position,
-          dot: gutter.firstElementChild ? box(gutter.firstElementChild) : null,
+          rule: rule ? box(rule) : null,
+          rulePosition: rule ? getComputedStyle(rule).position : null,
+          rowHeight: row.getBoundingClientRect().height,
         };
       })
     );
     const [unreadPosition, readPosition] = positions;
     assert.equal(unreadPosition.checkbox.x, readPosition.checkbox.x, theme);
-    assert.equal(unreadPosition.checkbox.x, 14, `${theme}: preserve the checkbox offset`);
-    for (const { gutter, gutterPosition, checkbox } of positions) {
-      assert.equal(gutterPosition, "static", `${theme}: gutter participates in layout`);
-      assert.equal(gutter.width, 6);
-      assert.equal(gutter.height, 6, `${theme}: empty gutter keeps its dimensions`);
-      assert.ok(gutter.x + gutter.width < checkbox.x);
-    }
-    assert.equal(unreadPosition.gutter.x, readPosition.gutter.x);
-    assert.deepEqual(unreadPosition.dot, unreadPosition.gutter, `${theme}: dot fills the gutter`);
-    assert.equal(readPosition.dot, null);
+    assert.equal(unreadPosition.checkbox.x, 26, `${theme}: mock checkbox inset`);
+    assert.equal(unreadPosition.rulePosition, "absolute");
+    assert.deepEqual(unreadPosition.rule, {
+      x: 0,
+      y: 0,
+      width: 2,
+      height: unreadPosition.rowHeight,
+    });
+    assert.equal(readPosition.rule, null);
   }
 });
 
@@ -365,7 +367,7 @@ test("sidebar badges hide at zero, order unread before clock, and update under a
   }
 });
 
-test("header pill keeps overdue and snoozed segments with no unread segment", async (t) => {
+test("header pill shares the title flex row and keeps overdue and snoozed segments without unread", async (t) => {
   useTodosStore.setState({
     rows: [
       todo("late", { due_date: "2020-01-01" }),
@@ -379,6 +381,11 @@ test("header pill keeps overdue and snoozed segments with no unread segment", as
   );
   const pill = host.querySelector("h1").nextElementSibling;
   assert.match(pill.textContent, /1 overdue· 1 snoozed/);
+  const topline = host.querySelector("h1").parentElement;
+  assert.equal(pill.parentElement, topline);
+  assert.ok(topline.classList.contains("flex"));
+  assert.ok(topline.classList.contains("items-center"));
+  assert.ok(topline.classList.contains("justify-between"));
   assert.doesNotMatch(pill.textContent, /new|unread/i);
   assert.equal(pill.querySelector("[data-todo-unread-count]"), null);
 });
@@ -419,7 +426,7 @@ test("dwell receipt crosses the real IPC allowlist and SQLite boundary exactly o
   assert.equal(store.list().filter(isUnread).length, before - 1);
   assert.equal(useTodosStore.getState().unreadCount, before - 1);
   await tick(t, 150);
-  assert.equal(host.querySelector("[data-todo-unread-dot]"), null);
+  assert.equal(host.querySelector("[data-todo-unread-rule]"), null);
   const changes = db.prepare("SELECT total_changes() AS n").get().n;
   update(row.id, { seen_at: "2099-01-01T00:00:00.000Z" });
   update(row.id, { seen_at: null });
