@@ -32,13 +32,13 @@ export default function TodoSnooze({
         >
           <span
             aria-hidden="true"
-            className={`col-start-1 row-start-1 text-red-solid ${open ? "invisible" : "group-hover:invisible group-focus-visible/snooze:invisible"}`}
+            className={`col-start-1 row-start-1 text-red-solid ${open ? "invisible" : "group-hover:invisible group-focus-within:invisible group-focus-visible/snooze:invisible"}`}
           >
             {lateLabel}
           </span>
           <span
             aria-hidden="true"
-            className={`col-start-1 row-start-1 rounded-full bg-amber-solid/10 px-2 py-px text-amber-solid dark:text-[color:color-mix(in_srgb,var(--color-amber-solid)_80%,var(--color-text-primary))] ${open ? "visible" : "invisible group-hover:visible group-focus-visible/snooze:visible"}`}
+            className={`col-start-1 row-start-1 rounded-full bg-amber-solid/10 px-2 py-px text-amber-solid dark:text-[color:color-mix(in_srgb,var(--color-amber-solid)_80%,var(--color-text-primary))] ${open ? "visible" : "invisible group-hover:visible group-focus-within:visible group-focus-visible/snooze:visible"}`}
           >
             {t("todos.snooze")}
           </span>

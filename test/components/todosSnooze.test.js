@@ -138,9 +138,11 @@ test("only late open owed rows offer the tab-reachable hover and focus snooze co
   assert.equal(label.textContent, "2 days late");
   assert.doesNotMatch(label.className, /^invisible/);
   assert.match(label.className, /group-hover:invisible/);
+  assert.match(label.className, /group-focus-within:invisible/);
   assert.match(label.className, /group-focus-visible\/snooze:invisible/);
   assert.equal(pill.textContent, "Snooze");
   assert.match(pill.className, /invisible group-hover:visible/);
+  assert.match(pill.className, /group-focus-within:visible/);
   assert.match(pill.className, /group-focus-visible\/snooze:visible/);
   assert.equal(control.parentElement.getAttribute("data-todo-date-column"), "true");
   assert.match(control.parentElement.className, /w-\[76px\]/);
