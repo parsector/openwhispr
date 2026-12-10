@@ -60,12 +60,18 @@ test("legacy commitments gain columns and backfill seen_at once without changing
   const { CommitmentStore } = require("../../src/helpers/commitments/store.js");
   const first = new DatabaseManager();
   const row = new CommitmentStore(first).create({ text: "Existing meeting todo" });
+  const legacyNullDates = ["open", "proposed", "completed", "rejected"].map((status) => {
+    const legacy = new CommitmentStore(first).create({ text: `Undated legacy ${status}`, status });
+    first.db.prepare("UPDATE commitments SET created_at=NULL WHERE id=?").run(legacy.id);
+    return legacy.id;
+  });
   const before = first.db.pragma("user_version", { simple: true });
   const columns = first.db.prepare("PRAGMA table_info(commitments)").all()
     .map((column) => column.name).filter((name) => !["source", "source_agent", "agent_job_id", "snoozed_until", "seen_at"].includes(name));
   first.db.exec(`CREATE TABLE commitments_legacy AS SELECT ${columns.join(",")} FROM commitments;
     DROP TABLE commitments; ALTER TABLE commitments_legacy RENAME TO commitments;`);
   first.db.close();
+  const migrationStarted = Date.now();
   const second = new DatabaseManager();
   assert.equal(second.db.pragma("user_version", { simple: true }), before);
   assert.equal(new CommitmentStore(second).get(row.id).source, "meeting");
@@ -75,6 +81,14 @@ test("legacy commitments gain columns and backfill seen_at once without changing
   const { isUnread } = require("../../src/helpers/commitments/unread");
   assert.equal(new CommitmentStore(second).get(row.id).seen_at, row.created_at);
   assert.equal(isUnread(new CommitmentStore(second).get(row.id)), false);
+  for (const id of legacyNullDates) {
+    const migrated = new CommitmentStore(second).get(id);
+    assert.ok(migrated.seen_at, `legacy ${migrated.status} gains a read receipt`);
+    assert.ok(Date.parse(migrated.seen_at) >= migrationStarted);
+    assert.ok(Date.parse(migrated.seen_at) <= Date.now());
+    assert.equal(isUnread(migrated), false);
+  }
+  const backfilled = legacyNullDates.map((id) => new CommitmentStore(second).get(id).seen_at);
   const unseen = new CommitmentStore(second).create({ text: "New after migration" });
   assert.ok(second.db.prepare("PRAGMA table_info(commitments)").all().some((column) => column.name === "agent_job_id"));
   const linked = new CommitmentStore(second).setAgentJob(row.id, "job-123");
@@ -88,4 +102,5 @@ test("legacy commitments gain columns and backfill seen_at once without changing
   assert.equal(new CommitmentStore(third).get(row.id).seen_at, row.created_at);
   assert.equal(new CommitmentStore(third).get(unseen.id).seen_at, null);
   assert.equal(isUnread(new CommitmentStore(third).get(unseen.id)), true);
+  assert.deepEqual(legacyNullDates.map((id) => new CommitmentStore(third).get(id).seen_at), backfilled);
 });

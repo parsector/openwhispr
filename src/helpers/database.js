@@ -1564,7 +1564,9 @@ class DatabaseManager {
         const columns = this.db.prepare("PRAGMA table_info(commitments)").all();
         if (!columns.some((column) => column.name === "seen_at")) {
           this.db.exec("ALTER TABLE commitments ADD COLUMN seen_at TEXT");
-          this.db.exec("UPDATE commitments SET seen_at=created_at");
+          this.db
+            .prepare("UPDATE commitments SET seen_at=COALESCE(created_at, ?)")
+            .run(new Date().toISOString());
         }
       })();
 
