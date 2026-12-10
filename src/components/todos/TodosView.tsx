@@ -165,39 +165,39 @@ export default function TodosView({
     (row) => row.status === "open" && !row.archived_at && isSnoozed(row, now)
   ).length;
   return (
-    <div className="h-full overflow-y-auto px-5 pb-12 pt-8 sm:px-8">
-      <div className="mx-auto max-w-3xl">
-        <div className="mb-6 flex items-end justify-between gap-4">
-          <div>
-            <h1 className="text-2xl font-semibold tracking-tight">{t("todos.title")}</h1>
+    <div className="h-full overflow-y-auto px-[26px] pb-12 pt-5">
+      <div className="w-full">
+        <div className="mb-3">
+          <div className="flex items-center justify-between gap-4">
+            <h1 className="text-[21px]! font-semibold! leading-6! tracking-[-0.01em]! [font-family:inherit]!">
+              {t("todos.title")}
+            </h1>
             {(overdueCount > 0 || snoozedCount > 0) && (
-              <span className="mt-2 inline-flex items-center gap-1 rounded-full bg-surface-primary px-2 py-1 text-xs tabular-nums">
-                <Clock
-                  size={12}
-                  aria-hidden="true"
-                  className={overdueCount ? "text-red-solid" : "text-amber-solid"}
-                />
+              <span className="inline-flex shrink-0 items-center gap-[7px] rounded-full border border-default bg-surface-tertiary/50 px-3 py-1.5 text-xs font-medium leading-[14px] tabular-nums">
+                <Clock size={14} aria-hidden="true" className="text-secondary" />
                 <span className="text-red-solid dark:text-[color:color-mix(in_srgb,var(--color-red-solid)_80%,var(--color-text-primary))]">
                   {t("todos.overdueCount", { count: overdueCount })}
                 </span>
                 {snoozedCount > 0 && (
                   <span className="text-amber-solid dark:text-[color:color-mix(in_srgb,var(--color-amber-solid)_80%,var(--color-text-primary))]">
-                    · {t("todos.snoozedCount", { count: snoozedCount })}
+                    · {t("todos.parkedCount", { count: snoozedCount })}
                   </span>
                 )}
               </span>
             )}
-            <p className="mt-1 text-sm text-secondary">{t("todos.subtitle")}</p>
           </div>
-          <label className="flex shrink-0 items-center gap-2 text-xs text-secondary">
-            <input
-              dir="ltr"
-              type="checkbox"
-              checked={showArchived}
-              onChange={(event) => setShowArchived(event.target.checked)}
-            />
-            {t("todos.showArchived")}
-          </label>
+          <p className="mt-1.5 text-xs leading-[14px] text-secondary">{t("todos.subtitle")}</p>
+          <div className="mt-2.5 flex justify-end">
+            <label className="flex shrink-0 items-center gap-2 text-xs text-secondary">
+              <input
+                dir="ltr"
+                type="checkbox"
+                checked={showArchived}
+                onChange={(event) => setShowArchived(event.target.checked)}
+              />
+              {t("todos.showArchived")}
+            </label>
+          </div>
         </div>
         {filter && (
           <div className="mb-4 flex items-center gap-2 text-xs text-secondary">
@@ -214,7 +214,7 @@ export default function TodosView({
             </button>
           </div>
         )}
-        <div className="mb-4 rounded-xl border border-default bg-surface-primary shadow-[0_3px_13px_color-mix(in_srgb,var(--color-text-primary)_7%,transparent)] focus-within:ring-2 focus-within:ring-brand-solid/25">
+        <div className="mb-1 rounded-[10px] border border-default bg-surface-tertiary/30 focus-within:ring-2 focus-within:ring-brand-solid/25">
           <button
             ref={triggerRef}
             type="button"
@@ -223,12 +223,9 @@ export default function TodosView({
               setComposerOpen(true);
               requestAnimationFrame(() => draftRef.current?.focus());
             }}
-            className="flex min-h-[45px] w-full items-center gap-[11px] px-[13px] text-left text-sm text-secondary hover:text-primary"
+            className="flex min-h-[34px] w-full items-center gap-2 px-3 text-left text-[12.5px] text-secondary hover:text-primary"
           >
-            <span
-              aria-hidden="true"
-              className="grid size-[21px] place-items-center rounded-full border border-hover text-lg font-light leading-none text-primary"
-            >
+            <span aria-hidden="true" className="grid size-[12px] place-items-center">
               <Plus size={14} />
             </span>
             {t("todos.addPlaceholder")}
@@ -338,16 +335,12 @@ export default function TodosView({
             {showArchived ? t("todos.emptyArchive") : t("todos.empty")}
           </p>
         )}
-        <div className="mt-5 space-y-[26px]">
+        <div className="-mx-[26px]">
           {groups.map(({ key, rows: groupRows }) => (
-            <section
-              key={key}
-              aria-labelledby={`${key}-heading`}
-              className={`pt-2.5 ${key === "overdue" ? "-mx-[13px] rounded-lg bg-surface-primary px-[13px] pb-[3px]" : ""}`}
-            >
+            <section key={key} aria-labelledby={`${key}-heading`}>
               <h2
                 id={`${key}-heading`}
-                className={`flex items-baseline gap-[7px] text-[11px] font-bold leading-[1.4] tracking-[0.1em] [font-variant-caps:all-small-caps] ${key === "overdue" ? "text-primary" : "text-secondary"}`}
+                className={`flex items-baseline gap-2 px-[26px] pb-2 pt-3.5 text-[10.5px] font-semibold uppercase leading-[14px]! tracking-[0.11em]! [font-family:inherit]! ${key === "overdue" ? "text-red-solid dark:text-[color:color-mix(in_srgb,var(--color-red-solid)_80%,var(--color-text-primary))]" : "text-secondary"}`}
               >
                 {t(`todos.groups.${key}`)}{" "}
                 <span className="font-medium tracking-normal">

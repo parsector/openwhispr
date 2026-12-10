@@ -7433,6 +7433,7 @@
     "completed": "Completed",
     "rejected": "Rejected",
     "noDate": "No date",
+    "setDate": "Set date",
     "tomorrow": "Tomorrow",
     "saidCount_one": "said {{count}}×",
     "saidCount_other": "said {{count}}×",
@@ -7476,6 +7477,7 @@
     "snoozedUntil": "snoozed until {{time}}",
     "overdueCount": "{{count}} overdue",
     "snoozedCount": "{{count}} snoozed",
+    "parkedCount": "{{count}} parked",
     "snoozeError": "Could not snooze. Try again.",
     "snoozePresets": {
       "laterToday": "Later today",

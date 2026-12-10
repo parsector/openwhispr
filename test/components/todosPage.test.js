@@ -65,7 +65,7 @@ test("todo row renders status, date and hidden quote disclosure", () => {
   assert.match(html, /aria-expanded="false"/);
   assert.doesNotMatch(html, /<blockquote/);
   assert.match(html, /data-todo-date-column/);
-  assert.match(html, /w-\[76px\]/);
+  assert.match(html, /justify-items-end justify-self-end/);
 });
 
 test("handoff is hidden without projects and a cancelled linked job keeps its todo open", async () => {
@@ -183,7 +183,7 @@ test("rejected todo shows a visible X, status, and stored reason", async () => {
   assert.match(html, />Rejected<\/span>/);
 });
 
-test("open todo keeps its empty idle circle and overdue accent", () => {
+test("open todo keeps its empty idle circle without an overdue accent", () => {
   const html = renderToStaticMarkup(React.createElement(TodoRow, { row: row("late", "2020-01-01"),
     onComplete() {}, onReject() {}, onDue() {}, onPerson() {}, onOpenNote() {} }));
   const status = html.match(/<button([^>]*)>(.*?)<\/button>/s);
@@ -194,7 +194,8 @@ test("open todo keeps its empty idle circle and overdue accent", () => {
   assert.ok(!status[1].match(/class="([^"]+)"/)[1].split(" ").includes("text-primary"));
   assert.doesNotMatch(status[1], /text-red-solid/);
   assert.doesNotMatch(status[2], /data-icon=/);
-  assert.match(html, /data-overdue="true"[^>]*before:bg-red-solid/);
+  assert.match(html, /data-overdue="true"/);
+  assert.doesNotMatch(html, /before:bg-red-solid/);
 });
 
 test("todo date pills use short local labels and a full accessible date", async () => {
@@ -212,7 +213,7 @@ test("todo date pills use short local labels and a full accessible date", async 
     const html = renderToStaticMarkup(React.createElement(I18nextProvider, { i18n },
       React.createElement(TodoRow, { row: row("date", dueDate),
         onComplete() {}, onReject() {}, onDue() {}, onPerson() {}, onOpenNote() {} })));
-    const pill = html.match(/data-todo-date-column[^>]*><span([^>]*)>([^<]*)<\/span>/);
+    const pill = html.match(/<span data-todo-date(?:="[^"]*")?([^>]*)>(?:<span[^>]*><\/span>)?([^<]*)<\/span>/);
     assert.ok(pill, `date pill missing for ${dueDate}`);
     assert.doesNotMatch(pill[2], /^\d{4}-\d{2}-\d{2}$/);
     assert.ok([...pill[2]].length <= 12, `${dueDate}: ${pill[2]}`);
@@ -235,8 +236,9 @@ test("todo date pills use short local labels and a full accessible date", async 
     assert.equal(renderPill("2026-11-10").label, "10 Nov");
     assert.equal(renderPill("2027-10-31").label, "10/31");
     const overdue = renderPill("2026-10-27");
-    assert.match(overdue.html, /data-overdue="true"[^>]*before:bg-red-solid/);
-    assert.match(overdue.attributes, /Overdue/);
+    assert.doesNotMatch(overdue.html, /before:bg-red-solid/);
+    assert.equal(overdue.label, "1 day late");
+    assert.match(overdue.attributes, /1 day late/);
     assert.match(overdue.attributes, /text-red-solid/);
     await i18n.changeLanguage("ar");
     const arabic = renderPill("2027-10-31");
@@ -260,32 +262,33 @@ test("every todo date state keeps the fixed right-hand column", () => {
     const html = renderToStaticMarkup(React.createElement(TodoRow, { row: row(`date-${dueDate}`, dueDate),
       onComplete() {}, onReject() {}, onDue() {}, onPerson() {}, onOpenNote() {} }));
     assert.match(html, /data-todo-date-column/);
-    assert.match(html, /w-\[76px\] justify-end/);
+    assert.match(html, /grid items-center justify-items-end justify-self-end/);
   }
 });
 
 test("row actions reveal on hover and keyboard focus, with no visible links at rest", () => {
   const html = renderToStaticMarkup(React.createElement(TodoRow, { row: row("1", null),
     onComplete() {}, onReject() {}, onDue() {}, onPerson() {}, onOpenNote() {} }));
-  const actions = html.match(/<div data-todo-actions(?:="[^"]*")? class="([^"]+)"/)[1];
+  const actions = html.match(/<div data-todo-actions[^>]*class="([^"]+)"/)[1];
   assert.match(actions, /opacity-0/);
   assert.match(actions, /group-hover:opacity-100/);
   assert.match(actions, /group-focus-within:opacity-100/);
   assert.match(actions, /duration-\[120ms\]/);
   assert.match(actions, /motion-reduce:transition-none/);
   const visibleActions = html.match(/<div data-todo-actions[^>]*>(.*?)<\/div>/)[1];
-  assert.deepEqual([...visibleActions.matchAll(/<button[^>]*>([^<]+)<\/button>/g)].map((match) => match[1]),
+  assert.deepEqual([...visibleActions.matchAll(/<button[^>]*>(.*?)<\/button>/g)].slice(0, 2).map((match) => match[1].replace(/<svg.*?<\/svg>/g, "")),
     ["todos.complete", "todos.reject"]);
   assert.match(html, /<summary[^>]*aria-label="todos.actions"/);
   assert.equal((html.match(/aria-label="todos.pickDate"/g) || []).length, 1,
     "the menu date input is the only date picker entry");
 });
 
-test("only overdue rows receive the inset destructive accent", () => {
+test("no overdue row receives a leading destructive accent", () => {
   const render = (due_date) => renderToStaticMarkup(React.createElement(TodoRow, {
     row: row("1", due_date), onComplete() {}, onReject() {}, onDue() {}, onPerson() {}, onOpenNote() {},
   }));
-  assert.match(render("2020-01-01"), /data-overdue="true"[^>]*before:bg-red-solid/);
+  assert.match(render("2020-01-01"), /data-overdue="true"/);
+  assert.doesNotMatch(render("2020-01-01").match(/<article[^>]+>/)[0], /before:bg-red-solid|border-l|border-s/);
   assert.doesNotMatch(render(null), /data-overdue|before:bg-red-solid/);
 });
 
@@ -302,7 +305,7 @@ test("todos view renders manual input and archive filter", () => {
   const html = renderToStaticMarkup(React.createElement(TodosView, { onOpenNote() {} }));
   assert.match(html, /type="checkbox"/);
   assert.match(html, /aria-expanded="false"/);
-  assert.match(html, /shadow-\[0_3px_13px/);
+  assert.match(html, /rounded-\[10px\]/);
 });
 
 test("todo group headings have the same section top offset with and without overdue", async () => {
@@ -329,14 +332,14 @@ test("todo group headings have the same section top offset with and without over
     const offsets = sections.map((section) => {
       const heading = section.querySelector("h2");
       assert.equal(section.firstElementChild, heading);
-      const topPadding = [...section.classList].filter((name) => name.startsWith("pt-"));
-      assert.deepEqual(topPadding, ["pt-2.5"]);
+      const topPadding = [...heading.classList].filter((name) => name.startsWith("pt-"));
+      assert.deepEqual(topPadding, ["pt-3.5"]);
       return Number(topPadding[0].slice(3)) * 4; // Tailwind spacing units are 4px.
     });
     assert.ok(Math.max(...offsets) - Math.min(...offsets) <= 0.5);
     const overdue = host.querySelector('section[aria-labelledby="overdue-heading"]');
-    for (const className of ["-mx-[13px]", "px-[13px]", "bg-surface-primary"]) assert.ok(overdue.classList.contains(className));
-    assert.ok(host.querySelector(".space-y-\\[26px\\]"));
+    assert.equal(overdue.className, "");
+    assert.ok(overdue.querySelector("h2").classList.contains("text-red-solid"));
   } finally {
     await React.act(async () => root.unmount());
     useTodosStore.setState({ rows: originalRows });

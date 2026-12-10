@@ -7433,6 +7433,7 @@
     "completed": "Completed",
     "rejected": "Rejected",
     "noDate": "No date",
+    "setDate": "设置日期",
     "tomorrow": "Tomorrow",
     "saidCount_one": "said {{count}}×",
     "saidCount_other": "said {{count}}×",
@@ -7476,6 +7477,7 @@
     "snoozedUntil": "暂停至 {{time}}",
     "overdueCount": "{{count}} 项逾期",
     "snoozedCount": "{{count}} 项已暂停",
+    "parkedCount": "{{count}} 项已搁置",
     "snoozeError": "无法暂停提醒，请重试。",
     "snoozePresets": {
       "laterToday": "今天晚些时候",

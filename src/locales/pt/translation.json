@@ -7463,6 +7463,7 @@
     "completed": "Completed",
     "rejected": "Rejected",
     "noDate": "No date",
+    "setDate": "Definir data",
     "tomorrow": "Tomorrow",
     "saidCount_one": "said {{count}}×",
     "saidCount_other": "said {{count}}×",
@@ -7506,6 +7507,7 @@
     "snoozedUntil": "silenciado até {{time}}",
     "overdueCount": "{{count}} em atraso",
     "snoozedCount": "{{count}} silenciadas",
+    "parkedCount": "{{count}} em espera",
     "snoozeError": "Não foi possível silenciar. Tente novamente.",
     "snoozePresets": {
       "laterToday": "Mais tarde hoje",

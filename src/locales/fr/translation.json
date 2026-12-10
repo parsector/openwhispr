@@ -7463,6 +7463,7 @@
     "completed": "Completed",
     "rejected": "Rejected",
     "noDate": "No date",
+    "setDate": "Définir une date",
     "tomorrow": "Tomorrow",
     "saidCount_one": "said {{count}}×",
     "saidCount_other": "said {{count}}×",
@@ -7506,6 +7507,7 @@
     "snoozedUntil": "en veille jusqu’à {{time}}",
     "overdueCount": "{{count}} en retard",
     "snoozedCount": "{{count}} en veille",
+    "parkedCount": "{{count}} mises de côté",
     "snoozeError": "Impossible de mettre en veille. Réessayez.",
     "snoozePresets": {
       "laterToday": "Plus tard aujourd’hui",

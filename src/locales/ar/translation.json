@@ -7927,6 +7927,7 @@
     "completed": "Completed",
     "rejected": "Rejected",
     "noDate": "No date",
+    "setDate": "تحديد التاريخ",
     "tomorrow": "Tomorrow",
     "saidCount_zero": "said {{count}}×",
     "saidCount_one": "said {{count}}×",
@@ -7978,6 +7979,7 @@
     "snoozedUntil": "مؤجل حتى {{time}}",
     "overdueCount": "{{count}} متأخرة",
     "snoozedCount": "{{count}} مؤجلة",
+    "parkedCount": "{{count}} مركونة",
     "snoozeError": "تعذر تأجيل التنبيه. حاول مجددًا.",
     "snoozePresets": {
       "laterToday": "لاحقًا اليوم",

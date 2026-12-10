@@ -7665,6 +7665,7 @@
     "completed": "Completed",
     "rejected": "Rejected",
     "noDate": "No date",
+    "setDate": "Назначить дату",
     "tomorrow": "Tomorrow",
     "saidCount_one": "said {{count}}×",
     "saidCount_few": "said {{count}}×",
@@ -7712,6 +7713,7 @@
     "snoozedUntil": "без напоминаний до {{time}}",
     "overdueCount": "{{count}} просрочено",
     "snoozedCount": "{{count}} отложено",
+    "parkedCount": "{{count}} отложено",
     "snoozeError": "Не удалось отложить. Повторите попытку.",
     "snoozePresets": {
       "laterToday": "Сегодня вечером",

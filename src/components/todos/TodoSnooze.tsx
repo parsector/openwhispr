@@ -1,13 +1,16 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Popover, PopoverContent, PopoverTrigger } from "../ui/popover";
+import { Clock } from "../icons";
 import { snoozePresets } from "./snoozePresets";
 
 export default function TodoSnooze({
   lateLabel,
   onSnooze,
+  onOpenChange,
 }: {
-  lateLabel: string;
+  lateLabel?: string;
+  onOpenChange?: (open: boolean) => void;
   onSnooze: (until: string) => Promise<void>;
 }) {
   const { t, i18n } = useTranslation();
@@ -22,26 +25,19 @@ export default function TodoSnooze({
         setNow(new Date());
         setError(false);
         setOpen(value);
+        onOpenChange?.(value);
       }}
     >
       <PopoverTrigger asChild>
         <button
           type="button"
-          aria-label={t("todos.snoozeLabel", { lateness: lateLabel })}
-          className="group/snooze relative grid min-h-5 w-full items-center rounded-full text-[10px] focus-visible:outline-2 focus-visible:outline-brand-solid"
+          aria-label={
+            lateLabel ? t("todos.snoozeLabel", { lateness: lateLabel }) : t("todos.snooze")
+          }
+          className="inline-flex items-center gap-[5px] whitespace-nowrap rounded-md px-2 py-1 text-[11.5px] leading-3 text-secondary hover:bg-surface-tertiary focus-visible:outline-2 focus-visible:outline-brand-solid"
         >
-          <span
-            aria-hidden="true"
-            className={`col-start-1 row-start-1 text-red-solid ${open ? "invisible" : "group-hover:invisible group-focus-within:invisible group-focus-visible/snooze:invisible"}`}
-          >
-            {lateLabel}
-          </span>
-          <span
-            aria-hidden="true"
-            className={`col-start-1 row-start-1 rounded-full bg-amber-solid/10 px-2 py-px text-amber-solid dark:text-[color:color-mix(in_srgb,var(--color-amber-solid)_80%,var(--color-text-primary))] ${open ? "visible" : "invisible group-hover:visible group-focus-within:visible group-focus-visible/snooze:visible"}`}
-          >
-            {t("todos.snooze")}
-          </span>
+          <Clock size={12} aria-hidden="true" />
+          {t("todos.snooze")}
         </button>
       </PopoverTrigger>
       <PopoverContent align="end" className="min-w-0 w-60 p-1" aria-label={t("todos.snooze")}>
@@ -63,6 +59,7 @@ export default function TodoSnooze({
               try {
                 await onSnooze(current.until.toISOString());
                 setOpen(false);
+                onOpenChange?.(false);
               } catch {
                 setError(true);
               } finally {
