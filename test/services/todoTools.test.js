@@ -4,6 +4,9 @@ const { createTools } = require("../../src/services/mcp/server/tools");
 const { listTodos, getTodo } = require("../../src/helpers/commitments/toolRead");
 const { createToolRegistry: routineTools } = require("../../src/helpers/routines/routineToolRegistry");
 const { createToolRegistry: chatTools } = require("../../src/services/tools/index.ts");
+const { CommitmentStore } = require("../../src/helpers/commitments/store");
+const { isOverdue } = require("../../src/helpers/commitments/overdue");
+const { groupTodos } = require("../../src/components/todos/TodoGroups.ts");
 
 const now = new Date(2026, 9, 28, 12);
 const base = { account_id: "a", space_id: 1, status: "open", direction: "owe", person: "Alex", source_note_title: "Plan", source: "meeting", source_agent: null, mention_count: 2, archived_at: null, created_at: "2026-10-01" };
@@ -47,10 +50,33 @@ test("list filters, local date boundaries, UI ordering, archive and account-spac
   assert.ok(listTodos(db, { status: "all", include_archived: true }, now).data.some((item) => item.id === "archived"));
   assert.equal(listTodos(db, {}, now).data[0].overdue, true);
   assert.equal(listTodos(db, { direction: "waiting" }, now).data[0].overdue, false);
-  assert.deepEqual(Object.keys(listTodos(db, {}, now).data[0]), ["id", "text", "person", "direction", "due_date", "status", "overdue", "source_meeting_title", "source", "source_agent", "mention_count"]);
+  assert.deepEqual(Object.keys(listTodos(db, {}, now).data[0]), ["id", "text", "person", "direction", "due_date", "snoozed_until", "status", "overdue", "source_meeting_title", "source", "source_agent", "mention_count"]);
   const midnight = new Date(2026, 9, 28, 0, 0);
   assert.deepEqual(listTodos(db, { due: "overdue" }, midnight).data.map((item) => item.id), ["overdue"]);
   assert.deepEqual(listTodos(db, { due: "overdue" }, new Date(2026, 9, 28, 0, 1)).data.map((item) => item.id), ["overdue"]);
+});
+
+test("grouped list, sidebar count and tool flags agree while snoozed rows keep their date position", () => {
+  const wake = new Date(2026, 9, 29, 9);
+  const rows = [row("late", { due_date: "2026-10-26" }),
+    row("muted", { due_date: "2026-10-27", snoozed_until: wake.toISOString() }),
+    row("future", { due_date: "2026-11-01" })];
+  const db = mockDb(rows);
+  const store = new CommitmentStore(db);
+  for (const time of [now, wake, new Date(wake.getTime() + 1)]) {
+    const grouped = groupTodos(rows, time);
+    const groupedLate = grouped.filter((group) => group.key === "overdue")
+      .flatMap((group) => group.rows.filter((item) => isOverdue(item, time)).map((item) => item.id));
+    const tool = listTodos(db, {}, time);
+    const toolLate = tool.data.filter((item) => item.overdue).map((item) => item.id);
+    assert.deepEqual(groupedLate, time < wake ? ["late"] : ["late", "muted"]);
+    assert.deepEqual(toolLate, groupedLate);
+    assert.equal(store.overdueCount(time), groupedLate.length);
+    assert.deepEqual(listTodos(db, { due: "overdue" }, time).data.map((item) => item.id), groupedLate);
+    assert.deepEqual(grouped.flatMap((group) => group.rows.map((item) => item.id)), ["late", "muted", "future"]);
+    assert.deepEqual(tool.data.map((item) => item.id), ["late", "muted", "future"]);
+    assert.equal(tool.data.find((item) => item.id === "muted").snoozed_until, wake.toISOString());
+  }
 });
 
 test("list and detail expose readable mention names without markdown identifiers", () => {

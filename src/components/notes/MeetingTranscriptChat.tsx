@@ -8,11 +8,12 @@ import { Toggle } from "../ui/toggle";
 import { cn } from "../lib/utils";
 import { MAX_SPEAKER_COUNT } from "../../constants/speakerDetection.json";
 import type { TranscriptSegment } from "../../stores/meetingRecordingStore";
+import { useTodosStore } from "../../stores/todosStore";
 import { latestCorrection } from "../../utils/transcriptCorrections";
 import { projectSpeakerActions } from "../../utils/speakerActionProjection";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../ui/select";
 import type { Commitment } from "../../types/electron";
-import { groupFor } from "../todos/TodoGroups";
+import { isOverdue } from "../../helpers/commitments/overdue";
 import { sourceChipsByIndex } from "../todos/sourceChips";
 import {
   MeetingAudioPlayback,
@@ -1182,11 +1183,11 @@ const SegmentRow = memo(function SegmentRow({
             type="button"
             title={row.text}
             onClick={onOpenSourceTodos}
-            className={`mt-1 flex max-w-full items-center gap-1.5 rounded-full border border-default/70 bg-surface-secondary/50 px-2 py-0.5 text-start text-[11px] hover:bg-surface-secondary ${groupFor(row) === "overdue" ? "text-red-solid" : "text-secondary"}`}
+            className={`mt-1 flex max-w-full items-center gap-1.5 rounded-full border border-default/70 bg-surface-secondary/50 px-2 py-0.5 text-start text-[11px] hover:bg-surface-secondary ${isOverdue(row) ? "text-red-solid" : "text-secondary"}`}
           >
             <span
               aria-hidden="true"
-              className={`size-1.5 shrink-0 rounded-full ${groupFor(row) === "overdue" ? "bg-red-solid" : "bg-brand-solid"}`}
+              className={`size-1.5 shrink-0 rounded-full ${isOverdue(row) ? "bg-red-solid" : "bg-brand-solid"}`}
             />
             <span className="min-w-0 truncate">{row.text}</span>
           </button>
@@ -1464,9 +1465,14 @@ export function MeetingTranscriptChat({
       typeof window !== "undefined"
         ? window.electronAPI?.onCommitmentsUpdated?.(refresh)
         : undefined;
+    // Scheduled mute expiry refreshes the store without emitting an IPC update.
+    const offStore = useTodosStore.subscribe((state, previous) => {
+      if (state.rows !== previous.rows) refresh();
+    });
     return () => {
       active = false;
       off?.();
+      offStore();
     };
   }, [noteId]);
   const chipsByIndex = useMemo(

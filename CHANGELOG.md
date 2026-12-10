@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.17.0] - 2026-12-10
+
+This release makes Todo urgency clearer, with snooze controls, unread state and consistent date colours.
+
+### Added
+
+- **Snooze an overdue Todo** until later today, tomorrow, the weekend or next week. Snoozing mutes its overdue state without changing the due date; it wakes at the chosen time and refreshes the row, transcript chips and sidebar counter.
+- **Unread dots on Todos**, with a separate unread counter in the sidebar. Hovering over or focusing a row for 300 ms marks it read; snoozed, waiting and undated Todos can still be unread.
+
+### Changed
+
+- **Four date tones** in Todo rows: red for late, amber for snoozed, primary blue for approaching dates, and secondary text for later or undated Todos.
+
+### Fixed
+
+- **The overdue boundary agrees everywhere.** The list, transcript chips and sidebar counter use the same local-day rule: a Todo due today is not overdue, and a snooze stops muting lateness at its exact wake time.
+
 ## [1.16.0] - 2026-12-08
 
 This release brings upstream's December work into the fork — 229 commits, from `434e20600` to `d43415f35` — with the fork's privacy and local-first behaviour kept intact.

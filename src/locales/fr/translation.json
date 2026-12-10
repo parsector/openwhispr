@@ -7500,7 +7500,21 @@
       "waiting": "Waiting on"
     },
     "editText": "Modifier la tâche",
-    "archiveLabel": "Archivé"
+    "archiveLabel": "Archivé",
+    "snooze": "Mettre en veille",
+    "snoozeLabel": "Mettre en veille, {{lateness}}",
+    "snoozedUntil": "en veille jusqu’à {{time}}",
+    "overdueCount": "{{count}} en retard",
+    "snoozedCount": "{{count}} en veille",
+    "snoozeError": "Impossible de mettre en veille. Réessayez.",
+    "snoozePresets": {
+      "laterToday": "Plus tard aujourd’hui",
+      "tomorrow": "Demain",
+      "weekend": "Week-end",
+      "nextWeek": "La semaine prochaine"
+    },
+    "daysLate_one": "{{count}} jour de retard",
+    "daysLate_other": "{{count}} jours de retard"
   },
   "people": {
     "historyPage": "Historique",

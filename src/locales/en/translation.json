@@ -7470,7 +7470,21 @@
       "waiting": "Waiting on"
     },
     "editText": "Edit todo",
-    "archiveLabel": "Archived"
+    "archiveLabel": "Archived",
+    "snooze": "Snooze",
+    "snoozeLabel": "Snooze, {{lateness}}",
+    "snoozedUntil": "snoozed until {{time}}",
+    "overdueCount": "{{count}} overdue",
+    "snoozedCount": "{{count}} snoozed",
+    "snoozeError": "Could not snooze. Try again.",
+    "snoozePresets": {
+      "laterToday": "Later today",
+      "tomorrow": "Tomorrow",
+      "weekend": "Weekend",
+      "nextWeek": "Next week"
+    },
+    "daysLate_one": "{{count}} day late",
+    "daysLate_other": "{{count}} days late"
   },
   "people": {
     "historyPage": "History",

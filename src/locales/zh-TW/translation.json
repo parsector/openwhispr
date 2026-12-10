@@ -7470,7 +7470,21 @@
       "waiting": "Waiting on"
     },
     "editText": "編輯待辦事項",
-    "archiveLabel": "已封存"
+    "archiveLabel": "已封存",
+    "snooze": "暫停提醒",
+    "snoozeLabel": "暫停提醒，{{lateness}}",
+    "snoozedUntil": "暫停至 {{time}}",
+    "overdueCount": "{{count}} 項逾期",
+    "snoozedCount": "{{count}} 項已暫停",
+    "snoozeError": "無法暫停提醒，請重試。",
+    "snoozePresets": {
+      "laterToday": "今天稍晚",
+      "tomorrow": "明天",
+      "weekend": "週末",
+      "nextWeek": "下週"
+    },
+    "daysLate_one": "逾期 {{count}} 天",
+    "daysLate_other": "逾期 {{count}} 天"
   },
   "people": {
     "historyPage": "歷史",

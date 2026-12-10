@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Plus } from "../icons";
+import { Clock, Plus } from "../icons";
 import type { Commitment } from "../../types/electron";
 import { useTodosStore } from "../../stores/todosStore";
 import { groupTodos } from "./TodoGroups";
@@ -11,6 +11,7 @@ import ProposalsBanner from "./ProposalsBanner";
 import { filterTodos } from "./todoFilters";
 import TodoMentionInput from "./TodoMentionInput";
 import { plainTodoText } from "./todoMentionDisplay";
+import { isOverdue, isSnoozed } from "../../helpers/commitments/overdue";
 
 export default function TodosView({
   onOpenNote,
@@ -157,13 +158,35 @@ export default function TodosView({
     }
   };
   const visibleRows = filterTodos(rows, filter);
-  const groups = groupTodos(visibleRows);
+  const now = new Date();
+  const groups = groupTodos(visibleRows, now);
+  const overdueCount = visibleRows.filter((row) => isOverdue(row, now)).length;
+  const snoozedCount = visibleRows.filter(
+    (row) => row.status === "open" && !row.archived_at && isSnoozed(row, now)
+  ).length;
   return (
     <div className="h-full overflow-y-auto px-5 pb-12 pt-8 sm:px-8">
       <div className="mx-auto max-w-3xl">
         <div className="mb-6 flex items-end justify-between gap-4">
           <div>
             <h1 className="text-2xl font-semibold tracking-tight">{t("todos.title")}</h1>
+            {(overdueCount > 0 || snoozedCount > 0) && (
+              <span className="mt-2 inline-flex items-center gap-1 rounded-full bg-surface-primary px-2 py-1 text-xs tabular-nums">
+                <Clock
+                  size={12}
+                  aria-hidden="true"
+                  className={overdueCount ? "text-red-solid" : "text-amber-solid"}
+                />
+                <span className="text-red-solid dark:text-[color:color-mix(in_srgb,var(--color-red-solid)_80%,var(--color-text-primary))]">
+                  {t("todos.overdueCount", { count: overdueCount })}
+                </span>
+                {snoozedCount > 0 && (
+                  <span className="text-amber-solid dark:text-[color:color-mix(in_srgb,var(--color-amber-solid)_80%,var(--color-text-primary))]">
+                    · {t("todos.snoozedCount", { count: snoozedCount })}
+                  </span>
+                )}
+              </span>
+            )}
             <p className="mt-1 text-sm text-secondary">{t("todos.subtitle")}</p>
           </div>
           <label className="flex shrink-0 items-center gap-2 text-xs text-secondary">
@@ -327,7 +350,11 @@ export default function TodosView({
                 className={`flex items-baseline gap-[7px] text-[11px] font-bold leading-[1.4] tracking-[0.1em] [font-variant-caps:all-small-caps] ${key === "overdue" ? "text-primary" : "text-secondary"}`}
               >
                 {t(`todos.groups.${key}`)}{" "}
-                <span className="font-medium tracking-normal">{groupRows.length}</span>
+                <span className="font-medium tracking-normal">
+                  {key === "overdue"
+                    ? groupRows.filter((row) => isOverdue(row, now)).length
+                    : groupRows.length}
+                </span>
               </h2>
               {groupRows.map((row) => (
                 <TodoRow
@@ -348,6 +375,13 @@ export default function TodosView({
                   onDue={(item, input) =>
                     void window.electronAPI.commitmentsSetDue(item.id, input).then(() => refresh())
                   }
+                  onSnooze={async (item, until) => {
+                    const updated = await window.electronAPI.commitmentsUpdate(item.id, {
+                      snoozed_until: until,
+                    });
+                    if (!updated) throw new Error("Todo unavailable");
+                    await refresh();
+                  }}
                   onText={(item, text) =>
                     void window.electronAPI
                       .commitmentsUpdate(item.id, { text })

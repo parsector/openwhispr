@@ -7500,7 +7500,21 @@
       "waiting": "Waiting on"
     },
     "editText": "Editar tarefa",
-    "archiveLabel": "Arquivado"
+    "archiveLabel": "Arquivado",
+    "snooze": "Silenciar",
+    "snoozeLabel": "Silenciar, {{lateness}}",
+    "snoozedUntil": "silenciado até {{time}}",
+    "overdueCount": "{{count}} em atraso",
+    "snoozedCount": "{{count}} silenciadas",
+    "snoozeError": "Não foi possível silenciar. Tente novamente.",
+    "snoozePresets": {
+      "laterToday": "Mais tarde hoje",
+      "tomorrow": "Amanhã",
+      "weekend": "Fim de semana",
+      "nextWeek": "Próxima semana"
+    },
+    "daysLate_one": "{{count}} dia de atraso",
+    "daysLate_other": "{{count}} dias de atraso"
   },
   "people": {
     "historyPage": "Histórico",

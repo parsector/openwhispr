@@ -7706,7 +7706,23 @@
       "waiting": "Waiting on"
     },
     "editText": "Изменить задачу",
-    "archiveLabel": "В архиве"
+    "archiveLabel": "В архиве",
+    "snooze": "Отложить",
+    "snoozeLabel": "Отложить, {{lateness}}",
+    "snoozedUntil": "без напоминаний до {{time}}",
+    "overdueCount": "{{count}} просрочено",
+    "snoozedCount": "{{count}} отложено",
+    "snoozeError": "Не удалось отложить. Повторите попытку.",
+    "snoozePresets": {
+      "laterToday": "Сегодня вечером",
+      "tomorrow": "Завтра",
+      "weekend": "Выходные",
+      "nextWeek": "На следующей неделе"
+    },
+    "daysLate_one": "Просрочено на {{count}} день",
+    "daysLate_few": "Просрочено на {{count}} дня",
+    "daysLate_many": "Просрочено на {{count}} дней",
+    "daysLate_other": "Просрочено на {{count}} дня"
   },
   "people": {
     "historyPage": "История",

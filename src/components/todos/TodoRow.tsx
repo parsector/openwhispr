@@ -2,13 +2,18 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Check, MoreHorizontal, X } from "../icons";
 import type { Commitment } from "../../types/electron";
-import { groupFor, localDate } from "./TodoGroups";
+import { localDate } from "./TodoGroups";
+import { isOverdue, isSnoozed } from "../../helpers/commitments/overdue";
+import TodoSnooze from "./TodoSnooze";
 import TodoPersonPicker from "./TodoPersonPicker";
 import { boundedDateLabel } from "./todoDateLabel";
+import { todoDateTone } from "./todoDateTone";
 import { LocalApprovalCard } from "../chat/LocalApprovalCard";
 import { useLocalApprovalStore } from "../../stores/localApprovalStore";
 import TodoMentionInput from "./TodoMentionInput";
 import { renderTodoText } from "./todoMentionDisplay";
+import { isUnread } from "../../helpers/commitments/unread";
+import { useTodoSeen } from "./useTodoSeen";
 
 function peopleLabel(person: string | null): string {
   if (!person) return "";
@@ -26,6 +31,7 @@ export default function TodoRow({
   onComplete,
   onReject,
   onDue,
+  onSnooze,
   onPerson,
   onText,
   onOpenNote,
@@ -43,6 +49,7 @@ export default function TodoRow({
   onComplete: (row: Commitment) => void;
   onReject: (row: Commitment, reason: string | null) => void;
   onDue: (row: Commitment, input: { action: "push" | "pick" | "clear"; date?: string }) => void;
+  onSnooze?: (row: Commitment, until: string) => Promise<void>;
   onPerson: (row: Commitment, person: string | null) => void;
   onText?: (row: Commitment, text: string) => void;
   onOpenNote: (id: number) => void;
@@ -57,6 +64,17 @@ export default function TodoRow({
   onMenuChange?: (open: boolean) => void;
 }) {
   const { t, i18n } = useTranslation();
+  const contactHandlers = useTodoSeen(row);
+  const unread = isUnread(row);
+  const [showDot, setShowDot] = useState(unread);
+  useEffect(() => {
+    if (unread) {
+      setShowDot(true);
+      return;
+    }
+    const timer = setTimeout(() => setShowDot(false), 150);
+    return () => clearTimeout(timer);
+  }, [unread]);
   const [expanded, setExpanded] = useState(false);
   const [editingPerson, setEditingPerson] = useState(false);
   const [editingText, setEditingText] = useState(false);
@@ -120,10 +138,28 @@ export default function TodoRow({
     setMenuOpen(false);
   };
   const now = new Date();
-  const overdue = groupFor(row, now) === "overdue";
+  const overdue = isOverdue(row, now);
+  const snoozed = isSnoozed(row, now);
+  const dateTone = todoDateTone(row, now);
   const today = row.due_date === localDate(now) && !overdue;
   const due = row.due_date ? new Date(`${row.due_date}T12:00:00`) : null;
   const locale = i18n.language;
+  const wakeTime = snoozed
+    ? new Intl.DateTimeFormat(locale, {
+        weekday: "short",
+        hour: "2-digit",
+        minute: "2-digit",
+        hourCycle: "h23",
+      }).format(new Date(row.snoozed_until!))
+    : null;
+  // Compare calendar days, so daylight saving changes cannot lose a late day.
+  const lateDays = due
+    ? Math.round(
+        (Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()) -
+          Date.UTC(due.getFullYear(), due.getMonth(), due.getDate())) / 86400000
+      )
+    : 0;
+  const lateLabel = t("todos.daysLate", { count: lateDays });
   const fullDate = due
     ? new Intl.DateTimeFormat(locale, { dateStyle: "full" }).format(due)
     : undefined;
@@ -163,9 +199,25 @@ export default function TodoRow({
         : "border-hover bg-surface-primary text-transparent hover:border-brand-solid hover:text-primary focus-visible:outline-2 focus-visible:outline-brand-solid";
   return (
     <article
+      {...contactHandlers}
+      tabIndex={0}
       data-overdue={overdue ? "true" : undefined}
-      className={`group relative grid min-h-[46px] grid-cols-[22px_minmax(0,1fr)_76px] items-start gap-x-2.5 border-b border-default py-2.5 transition-colors duration-150 ease-out hover:bg-surface-secondary motion-reduce:transition-none last:border-0 ${archived ? "opacity-60" : ""} ${overdue ? "ps-[9px] before:absolute before:inset-y-[9px] before:start-0 before:w-px before:bg-red-solid" : ""}`}
+      data-snoozed={snoozed ? "true" : undefined}
+      className={`group relative grid min-h-[46px] grid-cols-[10px_32px_minmax(0,1fr)_86px] items-start border-b border-default py-2.5 ps-1 transition-colors duration-150 ease-out hover:bg-surface-secondary focus-visible:outline-2 focus-visible:outline-brand-solid motion-reduce:transition-none last:border-0 ${archived ? "opacity-60" : ""} ${overdue ? "before:absolute before:inset-y-[9px] before:start-0 before:w-px before:bg-red-solid" : ""}`}
     >
+      {/* Tracks include the existing spacing so reserving the gutter does not move row content. */}
+      <span
+        data-todo-unread-gutter
+        aria-hidden="true"
+        className="pointer-events-none mt-2 size-1.5"
+      >
+        {showDot && (
+          <span
+            data-todo-unread-dot
+            className={`block size-1.5 rounded-full bg-brand-solid transition-opacity duration-150 ease-out motion-reduce:transition-none ${unread ? "opacity-100" : "opacity-0"}`}
+          />
+        )}
+      </span>
       <button
         type="button"
         disabled={archived}
@@ -283,6 +335,7 @@ export default function TodoRow({
               </button>
             )
           )}
+          {snoozed && <span>· {t("todos.snoozedUntil", { time: wakeTime })}</span>}
         </div>
         {editingPerson && (
           <form
@@ -537,15 +590,21 @@ export default function TodoRow({
       </div>
       <span
         data-todo-date-column
-        className="col-start-3 row-start-1 flex w-[76px] justify-end text-right"
+        className="col-start-4 row-start-1 flex w-[76px] justify-end text-right flex-col items-end gap-1 justify-self-end"
       >
         <span
           title={dateDescription}
           aria-label={dateDescription}
-          className={`inline-flex min-h-5 items-center justify-end whitespace-nowrap rounded-full px-1 py-px text-[11px] leading-4 tabular-nums ${overdue ? "bg-[color:color-mix(in_srgb,var(--color-red-solid)_4%,var(--color-surface-primary))] text-red-solid dark:text-[color:color-mix(in_srgb,var(--color-red-solid)_80%,var(--color-text-primary))]" : today ? "bg-[color:color-mix(in_srgb,var(--color-amber-solid)_9%,var(--color-surface-primary))] text-primary" : row.due_date ? "bg-surface-tertiary text-secondary dark:text-primary/80" : "text-secondary"}`}
+          className={`inline-flex min-h-5 items-center justify-end whitespace-nowrap rounded-full px-1 py-px text-[11px] leading-4 tabular-nums ${dateTone === "parked" ? "bg-[color:color-mix(in_srgb,var(--color-amber-solid)_9%,var(--color-surface-primary))] text-amber-solid dark:text-[color:color-mix(in_srgb,var(--color-amber-solid)_80%,var(--color-text-primary))]" : dateTone === "late" ? "bg-[color:color-mix(in_srgb,var(--color-red-solid)_4%,var(--color-surface-primary))] text-red-solid dark:text-[color:color-mix(in_srgb,var(--color-red-solid)_80%,var(--color-text-primary))]" : dateTone === "soon" ? "bg-brand-surface text-brand" : row.due_date ? "bg-surface-tertiary text-secondary dark:text-primary/80" : "text-secondary"}`}
         >
           {dateLabel}
         </span>
+        {overdue &&
+          (onSnooze ? (
+            <TodoSnooze lateLabel={lateLabel} onSnooze={(until) => onSnooze(row, until)} />
+          ) : (
+            <span className="text-[10px] text-red-solid">{lateLabel}</span>
+          ))}
       </span>
     </article>
   );

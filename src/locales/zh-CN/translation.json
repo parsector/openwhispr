@@ -7470,7 +7470,21 @@
       "waiting": "Waiting on"
     },
     "editText": "编辑待办事项",
-    "archiveLabel": "已归档"
+    "archiveLabel": "已归档",
+    "snooze": "暂停提醒",
+    "snoozeLabel": "暂停提醒，{{lateness}}",
+    "snoozedUntil": "暂停至 {{time}}",
+    "overdueCount": "{{count}} 项逾期",
+    "snoozedCount": "{{count}} 项已暂停",
+    "snoozeError": "无法暂停提醒，请重试。",
+    "snoozePresets": {
+      "laterToday": "今天晚些时候",
+      "tomorrow": "明天",
+      "weekend": "周末",
+      "nextWeek": "下周"
+    },
+    "daysLate_one": "逾期 {{count}} 天",
+    "daysLate_other": "逾期 {{count}} 天"
   },
   "people": {
     "historyPage": "历史",

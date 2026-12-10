@@ -1,7 +1,16 @@
 const { randomUUID } = require("node:crypto");
 const { isOverdue, localToday } = require("./overdue");
 
-const EDITABLE = new Set(["text", "person", "due_date", "due_raw", "status", "rejected_reason"]);
+const EDITABLE = new Set([
+  "text",
+  "person",
+  "due_date",
+  "due_raw",
+  "status",
+  "rejected_reason",
+  "snoozed_until",
+  "seen_at",
+]);
 const STATUSES = new Set(["open", "proposed", "completed", "rejected"]);
 
 function pinned(row) {
@@ -123,6 +132,11 @@ class CommitmentStore {
     const values = {};
     for (const [key, value] of Object.entries(patch)) {
       if (!EDITABLE.has(key) || (!user && existingPins.has(key))) continue;
+      if (key === "seen_at") {
+        if (current.seen_at != null || current.status !== "open" || value == null) continue;
+        values.seen_at = new Date().toISOString();
+        continue;
+      }
       values[key] = key === "person" && Array.isArray(value) ? JSON.stringify(value) : value;
       if (user) existingPins.add(key);
     }
@@ -131,10 +145,12 @@ class CommitmentStore {
     if (values.status === "completed") {
       values.completed_at = now;
       values.archived_at = now;
+      values.snoozed_until = null;
     }
     if (values.status === "rejected") {
       values.rejected_at = now;
       values.archived_at = now;
+      values.snoozed_until = null;
     }
     if (values.status === "open" || values.status === "proposed") {
       values.completed_at = null;
@@ -146,7 +162,7 @@ class CommitmentStore {
     this.db
       .prepare(
         `UPDATE commitments SET ${Object.keys(values)
-          .map((key) => `${key}=?`)
+          .map((key) => (key === "seen_at" ? "seen_at=COALESCE(seen_at,?)" : `${key}=?`))
           .join(",")} WHERE id=?`
       )
       .run(...Object.values(values), id);

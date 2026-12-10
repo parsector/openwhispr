@@ -7494,7 +7494,21 @@
       "waiting": "Waiting on"
     },
     "editText": "Editar tarea",
-    "archiveLabel": "Archivado"
+    "archiveLabel": "Archivado",
+    "snooze": "Silenciar",
+    "snoozeLabel": "Silenciar, {{lateness}}",
+    "snoozedUntil": "silenciado hasta {{time}}",
+    "overdueCount": "{{count}} vencidas",
+    "snoozedCount": "{{count}} silenciadas",
+    "snoozeError": "No se pudo silenciar. Inténtalo de nuevo.",
+    "snoozePresets": {
+      "laterToday": "Más tarde hoy",
+      "tomorrow": "Mañana",
+      "weekend": "Fin de semana",
+      "nextWeek": "La próxima semana"
+    },
+    "daysLate_one": "{{count}} día de retraso",
+    "daysLate_other": "{{count}} días de retraso"
   },
   "people": {
     "historyPage": "Historial",

@@ -7470,7 +7470,21 @@
       "waiting": "Waiting on"
     },
     "editText": "Aufgabe bearbeiten",
-    "archiveLabel": "Archiviert"
+    "archiveLabel": "Archiviert",
+    "snooze": "Schlummern",
+    "snoozeLabel": "Schlummern, {{lateness}}",
+    "snoozedUntil": "stumm bis {{time}}",
+    "overdueCount": "{{count}} überfällig",
+    "snoozedCount": "{{count}} stumm",
+    "snoozeError": "Stummschalten fehlgeschlagen. Erneut versuchen.",
+    "snoozePresets": {
+      "laterToday": "Heute Abend",
+      "tomorrow": "Morgen",
+      "weekend": "Wochenende",
+      "nextWeek": "Nächste Woche"
+    },
+    "daysLate_one": "{{count}} Tag überfällig",
+    "daysLate_other": "{{count}} Tage überfällig"
   },
   "people": {
     "historyPage": "Verlauf",

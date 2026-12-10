@@ -28,6 +28,24 @@ test("store handles edits, archive, history and proposals on a temp DB", (t) => 
   const store = new CommitmentStore(db);
   const todo = store.create({ text: "Send the deck to Alex", person: "Alex", due_date: "2026-10-28" });
   assert.equal(store.list().length, 1);
+  assert.equal(todo.seen_at, null);
+  const seen = store.update(todo.id, { seen_at: new Date().toISOString() }, { user: true });
+  assert.equal(new Date(seen.seen_at).toISOString(), seen.seen_at);
+  assert.ok(!JSON.parse(seen.pinned_fields).includes("seen_at"));
+  const changesAfterSeen = db.db.prepare("SELECT total_changes() AS n").get().n;
+  assert.equal(store.update(todo.id, { seen_at: "2099-01-01T00:00:00.000Z" }, { user: true }).seen_at, seen.seen_at);
+  assert.equal(store.update(todo.id, { seen_at: null }, { user: true }).seen_at, seen.seen_at);
+  assert.equal(new CommitmentStore(db).get(todo.id).seen_at, seen.seen_at);
+  assert.equal(db.db.prepare("SELECT total_changes() AS n").get().n, changesAfterSeen, "later contacts do not write at all");
+  const wake = "2026-10-29T09:00:00.000Z";
+  const snoozed = store.update(todo.id, { snoozed_until: wake, unknown_field: "ignored" }, { user: true });
+  assert.equal(snoozed.snoozed_until, wake);
+  assert.equal(snoozed.due_date, "2026-10-28");
+  assert.equal(snoozed.unknown_field, undefined);
+  assert.ok(JSON.parse(snoozed.pinned_fields).includes("snoozed_until"));
+  assert.deepEqual(store.update(todo.id, { unknown_field: "still ignored" }, { user: true }), snoozed);
+  assert.equal(new CommitmentStore(db).get(todo.id).snoozed_until, wake);
+  assert.equal(store.mentions(todo.id).length, 0, "muting does not move the due date or add a date-moved mention");
   store.setDue(todo.id, "2026-10-30");
   assert.equal(store.mentions(todo.id)[0].kind, "date_moved");
   assert.equal(store.update(todo.id, { due_date: "2026-11-01" }).due_date, "2026-10-30");
@@ -54,6 +72,12 @@ test("store handles edits, archive, history and proposals on a temp DB", (t) => 
   assert.deepEqual(store.list().map((item) => item.id), [pending.id]);
   assert.deepEqual(store.list(true).map((item) => item.id), [pending.id, todo.id]);
   assert.equal(store.update(todo.id, { status: "open" }).status, "completed");
+  for (const options of [{}, { user: true }, { agent: "assistant" }]) {
+    const fresh = store.create({ text: "New from any source" }, options);
+    assert.equal(fresh.seen_at, null);
+    const archived = store.update(fresh.id, { status: "completed" }, { user: true });
+    assert.equal(store.update(archived.id, { seen_at: new Date().toISOString() }, { user: true }).seen_at, null);
+  }
 });
 
 test("overdue starts at midnight the next local day and excludes waiting", () => {

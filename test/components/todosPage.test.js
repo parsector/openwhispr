@@ -153,7 +153,7 @@ test("completed todo shows a visible check and completion status", async () => {
   const html = renderToStaticMarkup(React.createElement(I18nextProvider, { i18n },
     React.createElement(TodoRow, { row: { ...row("done", null), status: "completed" },
       onComplete() {}, onReject() {}, onDue() {}, onPerson() {}, onOpenNote() {} })));
-  const status = html.match(/<article[^>]*>\s*<button([^>]*)>(.*?)<\/button>/s);
+  const status = html.match(/<button([^>]*)>(.*?)<\/button>/s);
   assert.ok(status);
   assert.match(status[1], /disabled=""/);
   assert.match(status[1], /aria-label="Completed"/);
@@ -170,7 +170,7 @@ test("rejected todo shows a visible X, status, and stored reason", async () => {
   const html = renderToStaticMarkup(React.createElement(I18nextProvider, { i18n },
     React.createElement(TodoRow, { row: { ...row("rejected", null), status: "rejected", rejected_reason: "Already handled" },
       onComplete() {}, onReject() {}, onDue() {}, onPerson() {}, onOpenNote() {} })));
-  const status = html.match(/<article[^>]*>\s*<button([^>]*)>(.*?)<\/button>/s);
+  const status = html.match(/<button([^>]*)>(.*?)<\/button>/s);
   assert.ok(status);
   assert.match(status[1], /disabled=""/);
   assert.match(status[1], /aria-label="Rejected"/);
@@ -186,7 +186,7 @@ test("rejected todo shows a visible X, status, and stored reason", async () => {
 test("open todo keeps its empty idle circle and overdue accent", () => {
   const html = renderToStaticMarkup(React.createElement(TodoRow, { row: row("late", "2020-01-01"),
     onComplete() {}, onReject() {}, onDue() {}, onPerson() {}, onOpenNote() {} }));
-  const status = html.match(/<article[^>]*>\s*<button([^>]*)>(.*?)<\/button>/s);
+  const status = html.match(/<button([^>]*)>(.*?)<\/button>/s);
   assert.ok(status);
   assert.match(status[1], /aria-label="todos.complete"/);
   assert.doesNotMatch(status[1], /disabled=""/);
@@ -348,7 +348,7 @@ test("todo group headings have the same section top offset with and without over
 });
 
 test("Todo components contain no literal hex colors", () => {
-  for (const filename of ["todos/TodosView.tsx", "todos/TodoRow.tsx", "todos/TodoGroups.ts", "todos/ProposalsBanner.tsx", "MeetingNotificationOverlay.tsx", "ControlPanelSidebar.tsx"]) {
+  for (const filename of ["todos/TodosView.tsx", "todos/TodoRow.tsx", "todos/TodoSnooze.tsx", "todos/TodoGroups.ts", "todos/ProposalsBanner.tsx", "MeetingNotificationOverlay.tsx", "ControlPanelSidebar.tsx"]) {
     const source = fs.readFileSync(path.join(__dirname, "../../src/components", filename), "utf8");
     assert.doesNotMatch(source, /#[\da-fA-F]{3,8}\b/, filename);
   }

@@ -7972,7 +7972,25 @@
       "waiting": "Waiting on"
     },
     "editText": "تعديل المهمة",
-    "archiveLabel": "مؤرشف"
+    "archiveLabel": "مؤرشف",
+    "snooze": "تأجيل التنبيه",
+    "snoozeLabel": "تأجيل التنبيه، {{lateness}}",
+    "snoozedUntil": "مؤجل حتى {{time}}",
+    "overdueCount": "{{count}} متأخرة",
+    "snoozedCount": "{{count}} مؤجلة",
+    "snoozeError": "تعذر تأجيل التنبيه. حاول مجددًا.",
+    "snoozePresets": {
+      "laterToday": "لاحقًا اليوم",
+      "tomorrow": "غدًا",
+      "weekend": "نهاية الأسبوع",
+      "nextWeek": "الأسبوع القادم"
+    },
+    "daysLate_zero": "متأخر {{count}} يوم",
+    "daysLate_one": "متأخر {{count}} يوم",
+    "daysLate_two": "متأخر {{count}} يومين",
+    "daysLate_few": "متأخر {{count}} أيام",
+    "daysLate_many": "متأخر {{count}} يومًا",
+    "daysLate_other": "متأخر {{count}} يوم"
   },
   "people": {
     "historyPage": "السجل",
