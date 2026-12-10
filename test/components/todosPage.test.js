@@ -273,8 +273,7 @@ test("row actions reveal on hover and keyboard focus, with no visible links at r
   assert.match(actions, /opacity-0/);
   assert.match(actions, /group-hover:opacity-100/);
   assert.match(actions, /group-focus-within:opacity-100/);
-  assert.match(actions, /duration-\[120ms\]/);
-  assert.match(actions, /motion-reduce:transition-none/);
+  assert.doesNotMatch(actions, /transition-opacity|duration-/);
   const visibleActions = html.match(/<div data-todo-actions[^>]*>(.*?)<\/div>/)[1];
   assert.deepEqual([...visibleActions.matchAll(/<button[^>]*>(.*?)<\/button>/g)].slice(0, 2).map((match) => match[1].replace(/<svg.*?<\/svg>/g, "")),
     ["todos.complete", "todos.reject"]);
