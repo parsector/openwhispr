@@ -9,6 +9,7 @@ import {
   backlinksTo,
   loadNotes,
   onNotesIndexChange,
+  noteIndexStatus,
   openNote,
   type IndexedNote,
 } from "./noteLinkIndex";
@@ -22,38 +23,44 @@ export function NoteBacklinks({
   title: string;
   className?: string;
 }) {
-  useTranslation(); // re-render on UI language change
+  const { t } = useTranslation();
   const [links, setLinks] = useState<IndexedNote[]>([]);
+  const [status, setStatus] = useState(noteIndexStatus);
 
   useEffect(() => {
-    let alive = true;
-    const refresh = () => alive && setLinks(backlinksTo(title || "", noteId));
-    // Reuse the cached list (≤15 s old) rather than re-reading every note, with
-    // its transcript, on each note switch.
-    void loadNotes().then(refresh);
-    const unsubscribe = onNotesIndexChange(refresh);
-    return () => {
-      alive = false;
-      unsubscribe();
+    const refresh = () => {
+      setStatus(noteIndexStatus());
+      setLinks(backlinksTo(title || "", noteId));
     };
+    const unsubscribe = onNotesIndexChange(refresh);
+    void loadNotes();
+    refresh();
+    return unsubscribe;
   }, [noteId, title]);
 
-  if (!links.length) return null;
+  if (status === "ready" && !links.length) return null;
   return (
     <div className={className}>
       <div className="rte-backlinks">
         <span className="rte-backlinks-label">{tb("backlinks.label")}</span>
-        {links.slice(0, 12).map((note) => (
-          <button
-            key={note.id}
-            type="button"
-            className="rte-backlink"
-            onClick={() => openNote(note.id)}
-          >
-            {note.title || tb("backlinks.untitled")}
+        {status === "loading" && <span role="status">{t("notes.folderMore.loading")}</span>}
+        {status === "failed" && (
+          <button type="button" className="rte-backlink" onClick={() => void loadNotes(0)}>
+            {t("notes.folderMore.retry")}
           </button>
-        ))}
-        {links.length > 12 && (
+        )}
+        {status === "ready" &&
+          links.slice(0, 12).map((note) => (
+            <button
+              key={note.id}
+              type="button"
+              className="rte-backlink"
+              onClick={() => openNote(note.id)}
+            >
+              {note.title || tb("backlinks.untitled")}
+            </button>
+          ))}
+        {status === "ready" && links.length > 12 && (
           <span className="rte-backlinks-label">
             {tb("backlinks.more", { count: links.length - 12 })}
           </span>

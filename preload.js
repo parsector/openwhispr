@@ -1,5 +1,43 @@
 const { contextBridge, ipcRenderer, webUtils } = require("electron");
 
+// Keep full editor snapshots intact even when one note needs several
+// bounded IPC replies. Only expose the completed result to the renderer.
+async function readNoteReply(channel, ...args) {
+  const reply = await ipcRenderer.invoke(channel, ...args);
+  if (!reply?.noteTransfer) return reply;
+  const rows = [];
+  let fields = {};
+  let text = "";
+  for (;;) {
+    const part = await ipcRenderer.invoke("db-get-note-chunk", reply.noteTransfer);
+    if (!part) break;
+    if (part.batch) {
+      Object.assign(part.batch[0], fields);
+      rows.push(...part.batch);
+      fields = {};
+    } else {
+      text += part.text;
+      if (part.end) {
+        fields[part.key] = part.json ? JSON.parse(text) : text;
+        text = "";
+      }
+    }
+  }
+  return reply.list ? rows : rows[0];
+}
+
+async function pendingNoteRows(channel, ...args) {
+  const rows = [];
+  let cursor = 0;
+  for (;;) {
+    const page = await readNoteReply(channel, ...args, cursor);
+    rows.push(...page.rows);
+    if (!page.hasMore) return rows;
+    if (!(page.cursor > cursor)) throw new Error("Pending notes cursor did not advance");
+    cursor = page.cursor;
+  }
+}
+
 // BYOK API-key bridges, built once instead of hand-listed per key. Sandboxed
 // preloads can't require local modules, so the {base, get, save} tuples are
 // inlined here; keep them in sync with the BYOK_API_KEYS manifest in
@@ -393,10 +431,11 @@ contextBridge.exposeInMainWorld("electronAPI", {
       transcript,
       writeGuard
     ),
-  getNote: (id) => ipcRenderer.invoke("db-get-note", id),
+  getNoteIndexPage: (folderId, cursor) => readNoteReply("db-get-note-index", folderId, cursor),
+  getNote: (id) => readNoteReply("db-get-note", id),
   getNotes: (noteType, limit, folderId, spaceId, spaceIds) =>
-    ipcRenderer.invoke("db-get-notes", noteType, limit, folderId, spaceId, spaceIds),
-  getSpaceNotes: (spaceId, limit) => ipcRenderer.invoke("db-get-space-notes", spaceId, limit),
+    readNoteReply("db-get-notes", noteType, limit, folderId, spaceId, spaceIds),
+  getSpaceNotes: (spaceId, limit) => readNoteReply("db-get-space-notes", spaceId, limit),
   updateNote: (id, updates, options) => ipcRenderer.invoke("db-update-note", id, updates, options),
   getNoteUndos: () => ipcRenderer.invoke("db-get-note-undos"),
   claimNoteUndo: (token) => ipcRenderer.invoke("db-claim-note-undo", token),
@@ -1469,8 +1508,8 @@ contextBridge.exposeInMainWorld("electronAPI", {
     ipcRenderer.invoke("db-semantic-search-conversations", query, limit, spaceIds),
 
   // Sync operations
-  getPendingNotes: (spaceKind) => ipcRenderer.invoke("db-get-pending-notes", spaceKind),
-  getPendingNoteDeletes: () => ipcRenderer.invoke("db-get-pending-note-deletes"),
+  getPendingNotes: (spaceKind) => pendingNoteRows("db-get-pending-notes", spaceKind),
+  getPendingNoteDeletes: () => pendingNoteRows("db-get-pending-note-deletes"),
   getNoteByClientId: (clientNoteId) => ipcRenderer.invoke("db-get-note-by-client-id", clientNoteId),
   upsertNoteFromCloud: (cloudNote, localFolderId, localSpaceId, expectedAuthGeneration, options) =>
     ipcRenderer.invoke(

@@ -9,6 +9,8 @@ function Database(filename, options) {
 }
 const { CALENDAR_LOOKBACK_MS } = require("./calendarCacheWindow");
 const { CALENDAR_SCHEMA, migrateCalendarCache } = require("./calendarCacheSchema");
+const { PAGE_ROWS, notePage } = require("./noteIpc");
+const { noteLinkTargets } = require("./noteLinks");
 const { dictionaryWordKey } = require("../utils/dictionaryWordKey");
 const {
   NOTE_TEXT_FIELDS,
@@ -6700,6 +6702,45 @@ class DatabaseManager {
     }
   }
 
+  // The folder picker needs titles only. For links, scan one body at a time
+  // here so even a link at the end of a huge summary survives projection.
+  *noteIndexRows(folderId, cursor) {
+    const scope = this._accountScopeCondition("notes");
+    const conditions = ["deleted_at IS NULL", scope.sql];
+    const params = [...scope.params];
+    if (folderId != null) {
+      conditions.push("folder_id = ?");
+      params.push(folderId);
+    }
+    if (cursor?.updated_at != null) {
+      conditions.push("((updated_at, id) < (?, ?) OR updated_at IS NULL)");
+      params.push(cursor.updated_at, cursor.id);
+    } else if (cursor) {
+      conditions.push("updated_at IS NULL AND id < ?");
+      params.push(cursor.id);
+    }
+    const bodies = folderId == null ? ", content, enhanced_content" : "";
+    const stmt = this.db.prepare(
+      `SELECT id, title, updated_at${bodies} FROM notes
+       WHERE ${conditions.join(" AND ")} ORDER BY updated_at DESC, id DESC LIMIT ?`
+    );
+    for (const row of stmt.iterate(...params, PAGE_ROWS + 1)) {
+      if (folderId != null) yield row;
+      else {
+        const { id, title, updated_at, content, enhanced_content } = row;
+        yield { id, title, updated_at, targets: noteLinkTargets(content, enhanced_content) };
+      }
+    }
+  }
+
+  getNoteIndexPage(folderId, cursor) {
+    return notePage(
+      "db-get-note-index",
+      this.noteIndexRows(folderId, cursor),
+      ({ id, updated_at }) => ({ id, updated_at })
+    );
+  }
+
   getNotes(noteType = null, limit = 100, folderId = null, spaceId = null, spaceIds = null) {
     try {
       if (!this.db) {
@@ -12520,60 +12561,59 @@ class DatabaseManager {
       : null;
   }
 
-  getPendingNotes(spaceKind = null) {
-    try {
-      if (!this.db) throw new Error("Database not initialized");
-      const accountScope = this._accountScopeCondition("n");
-      if (spaceKind != null) {
-        const syncScope = spaceKind === "team" || spaceKind === "syncable";
-        const leftTeam = syncScope ? " OR (n.left_team = 1 AND n.cloud_id IS NOT NULL)" : "";
-        const shared = spaceKind === "syncable" ? ` OR ${LEGACY_SHARED_PRIVATE_NOTE_SQL}` : "";
-        return this.db
-          .prepare(
-            `SELECT n.* FROM notes n JOIN spaces s ON s.id = n.space_id
-             WHERE n.sync_status IN ('pending', 'error') AND n.deleted_at IS NULL
-               AND ${accountScope.sql} AND (s.kind = ?${leftTeam}${shared})
-             ORDER BY n.id`
-          )
-          .all(...accountScope.params, syncScope ? "team" : spaceKind)
-          .map((note) => this._withSpeakerDisplayNames(note));
-      }
-      // 'error' rows retry too: a transient failure (e.g. one offline pass)
-      // must not strand a note until its next local edit.
+  // Main-only callers can still read full rows. IPC always passes a cursor
+  // (zero on the first page) and only needs the fields for queue decisions.
+  getPendingNotes(spaceKind = null, afterId = null) {
+    const account = this._accountScopeCondition("n");
+    const params = [...account.params];
+    const scoped = spaceKind != null;
+    const syncScope = spaceKind === "team" || spaceKind === "syncable";
+    const leftTeam = syncScope ? " OR (n.left_team = 1 AND n.cloud_id IS NOT NULL)" : "";
+    const shared = spaceKind === "syncable" ? ` OR ${LEGACY_SHARED_PRIVATE_NOTE_SQL}` : "";
+    if (scoped) params.push(syncScope ? "team" : spaceKind);
+    const from = `FROM notes n ${scoped ? "JOIN spaces s ON s.id = n.space_id" : ""}
+      WHERE n.sync_status IN ('pending', 'error'${scoped ? "" : `, '${FOLDER_LINK_PENDING}'`})
+        AND n.deleted_at IS NULL AND ${account.sql}
+        ${scoped ? `AND (s.kind = ?${leftTeam}${shared})` : ""}`;
+    if (afterId == null) {
       return this.db
-        .prepare(
-          `SELECT n.* FROM notes n
-           WHERE n.sync_status IN ('pending', 'error', '${FOLDER_LINK_PENDING}') AND n.deleted_at IS NULL
-             AND ${accountScope.sql}`
-        )
-        .all(...accountScope.params)
+        .prepare(`SELECT n.* ${from} ${scoped ? "ORDER BY n.id" : ""}`)
+        .all(...params)
         .map((note) => this._withSpeakerDisplayNames(note));
-    } catch (error) {
-      debugLogger.error("Error getting pending notes", { error: error.message }, "database");
-      throw error;
     }
+    // The pending receipt contains the full submitted snapshot. Sync only
+    // tests its presence until it re-reads one note under its push lock.
+    const stmt = this.db.prepare(
+      `SELECT n.id, n.client_note_id, n.cloud_id, n.cloud_revision,
+        n.cloud_create_pending IS NOT NULL AS cloud_create_pending,
+        n.cloud_create_rejected, n.content_sync_operation, n.enhanced_content_sync_operation,
+        n.sync_status, n.deleted_at, n.folder_id, n.space_id, n.left_team, n.is_shared
+        ${from} AND n.id > ? ORDER BY n.id LIMIT ?`
+    );
+    return notePage(
+      "db-get-pending-notes",
+      stmt.iterate(...params, afterId, PAGE_ROWS + 1),
+      (row) => row.id
+    );
   }
 
-  getPendingNoteDeletes() {
-    try {
-      if (!this.db) throw new Error("Database not initialized");
-      const accountScope = this._accountScopeCondition("n");
-      return this.db
-        .prepare(
-          `SELECT * FROM notes n
-           WHERE deleted_at IS NOT NULL AND cloud_id IS NOT NULL
-             AND sync_status = 'pending'
-             AND ${accountScope.sql}
-             AND NOT EXISTS (
-               SELECT 1 FROM optimistic_folder_delete_rows r
-               WHERE r.entity_type = 'note' AND r.entity_id = n.id
-             )`
-        )
-        .all(...accountScope.params);
-    } catch (error) {
-      debugLogger.error("Error getting pending note deletes", { error: error.message }, "database");
-      throw error;
-    }
+  getPendingNoteDeletes(afterId = null) {
+    const account = this._accountScopeCondition("n");
+    const from = `FROM notes n WHERE deleted_at IS NOT NULL AND cloud_id IS NOT NULL
+      AND sync_status = 'pending' AND ${account.sql}
+      AND NOT EXISTS (
+        SELECT 1 FROM optimistic_folder_delete_rows r
+        WHERE r.entity_type = 'note' AND r.entity_id = n.id
+      )`;
+    if (afterId == null) return this.db.prepare(`SELECT * ${from}`).all(...account.params);
+    const stmt = this.db.prepare(
+      `SELECT id, client_note_id, cloud_id, title ${from} AND n.id > ? ORDER BY n.id LIMIT ?`
+    );
+    return notePage(
+      "db-get-pending-note-deletes",
+      stmt.iterate(...account.params, afterId, PAGE_ROWS + 1),
+      (row) => row.id
+    );
   }
 
   getNoteByClientId(clientNoteId) {

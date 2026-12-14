@@ -7,6 +7,8 @@ import {
 import type {
   DictionaryEntryItem,
   NoteDeleteExpectation,
+  PendingNote,
+  PendingNoteDelete,
   NoteItem,
   FolderItem,
   FolderPushSnapshot,
@@ -3111,7 +3113,7 @@ export class SyncService {
   // pending scope change; team rows without a cloud scope must stay local.
   private resolvePushScope(
     kind: "folder" | "note",
-    row: FolderItem | NoteItem,
+    row: FolderItem | NoteItem | PendingNote,
     ctx: SpaceSyncContext,
     sharingPrivateNote = false
   ): PushScopeFields | null {
@@ -3311,7 +3313,7 @@ export class SyncService {
   // the local row in place (preserving chat/speaker identity) and let the
   // caller snapshot-pull the authoritative server note over it. A row written
   // after its delete comes back pending with that write, pushed on a re-run.
-  private async handleDeniedNoteDelete(note: NoteItem): Promise<void> {
+  private async handleDeniedNoteDelete(note: PendingNoteDelete): Promise<void> {
     const restored = await window.electronAPI.restoreNoteAfterDeniedDelete?.(note.id);
     this.clear404(NOTE_UPDATE_404_KEY, note.client_note_id);
     this.emitSyncUiEvent("note-delete-denied", { title: note.title });
@@ -3430,7 +3432,7 @@ export class SyncService {
   // Settles a conflict the note's own base already covers (isStaleNoteConflict),
   // which also frees notes earlier releases parked after racing themselves.
   // Returns whether the note may push.
-  private async settleOwnNoteConflict(note: NoteItem): Promise<boolean> {
+  private async settleOwnNoteConflict(note: NoteItem | PendingNote): Promise<boolean> {
     const conflict = readNoteConflicts()[note.client_note_id];
     if (!conflict) return true;
     if (!isStaleNoteConflict(note, conflict)) return false;
@@ -4353,6 +4355,9 @@ export class SyncService {
     const pushable = pending.filter((note) =>
       this.stillPushable(note, note.cloud_id, folderWait, ctx)
     );
+    // Full Backup historically traverses idx_notes_live_space. Keep that
+    // batch order after paging by immutable ID (a pending note can move).
+    if (!teamOnly) pushable.sort((a, b) => a.space_id - b.space_id || a.id - b.id);
 
     const migration = pushable.filter((note) => note.cloud_id);
     const fresh = pushable.filter((note) => !note.cloud_id);
@@ -4494,7 +4499,7 @@ export class SyncService {
   // lock, or null once this push no longer applies: sent meanwhile, deleted,
   // parked behind a conflict or create, or still behind its folder's own change.
   private stillPushable(
-    note: NoteItem,
+    note: NoteItem | PendingNote,
     queuedCloudId: string | null,
     folderWait: LocalToCloudFolderMap & { releasedFolderIds: Set<number> },
     ctx: SpaceSyncContext
@@ -6553,7 +6558,7 @@ export class SyncService {
   // it stays visible to teammates until its retraction lands, so it goes unfiled
   // (pushedFolderId) and its folder link follows.
   private noteWaitsForFolder(
-    note: NoteItem,
+    note: NoteItem | PendingNote,
     { localToCloud, blockedFolderIds }: LocalToCloudFolderMap,
     releasedFolderIds: Set<number>
   ): boolean {

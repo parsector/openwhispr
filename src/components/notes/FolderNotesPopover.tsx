@@ -6,7 +6,8 @@ import { Button } from "../ui/button";
 import { FileText, FolderOpen, MoreHorizontal, Search, X } from "../icons";
 import { defaultFolderDisplayName } from "./shared";
 import { formatRelativeTime, normalizeDbDate } from "../../utils/dateFormatting";
-import { folderContainerKey, loadContainerNotes } from "../../stores/noteStore";
+import { ensureNoteLoaded, getNoteFromStore } from "../../stores/noteStore";
+import { readNoteIndex } from "../ui/editorBlocks/noteLinkIndex";
 import { cn } from "../lib/utils";
 import { UnreadDot, UNREAD_TITLE_CLASS } from "./UnreadDot";
 import type { FolderItem, NoteItem } from "../../types/electron";
@@ -57,6 +58,7 @@ export function FolderNotesPopover({
   const listRef = useRef<HTMLDivElement>(null);
   const keyboardRef = useRef(false);
   const pickedNoteRef = useRef(false);
+  const pendingPick = useRef<symbol | null>(null);
   const titleId = useId();
   const name = defaultFolderDisplayName(folder, t);
   const folderIdsKey = folderIds.join(",");
@@ -71,12 +73,7 @@ export function FolderNotesPopover({
     let stale = false;
     setLoadedNotes(null);
     setFailed(false);
-    // SQLite LIMIT -1 removes the normal 50-note container cap.
-    Promise.all(
-      folderIdsKey
-        .split(",")
-        .map((id) => loadContainerNotes(folderContainerKey(Number(id)), null, -1))
-    )
+    Promise.all(folderIdsKey.split(",").map((id) => readNoteIndex(Number(id), () => stale)))
       .then((lists) => {
         if (stale) return;
         const items = lists.flat();
@@ -93,6 +90,7 @@ export function FolderNotesPopover({
       });
     return () => {
       stale = true;
+      pendingPick.current = null;
     };
   }, [open, folderIdsKey, reload, heldNotes]);
 
@@ -117,7 +115,22 @@ export function FolderNotesPopover({
       </>
     );
   };
-  const pick = (note: PopoverNote, keyboard = true) => {
+  const pick = async (note: PopoverNote, keyboard = true) => {
+    if (!heldNotes) {
+      const current = Symbol();
+      pendingPick.current = current;
+      try {
+        await ensureNoteLoaded(note.id);
+        if (current !== pendingPick.current) return;
+        if (!getNoteFromStore(note.id)) {
+          setFailed(true);
+          return;
+        }
+      } catch {
+        if (current === pendingPick.current) setFailed(true);
+        return;
+      }
+    }
     pickedNoteRef.current = true;
     onPick(note, keyboard);
     onOpenChange(false);
@@ -194,8 +207,14 @@ export function FolderNotesPopover({
             ref={inputRef}
             value={query}
             onChange={(event) => setQuery(event.target.value)}
-            aria-label={t("notes.folderMore.search", { count: total, folder: name })}
-            placeholder={t("notes.folderMore.search", { count: total, folder: name })}
+            aria-label={t("notes.folderMore.search", {
+              count: allNotes?.length ?? total,
+              folder: name,
+            })}
+            placeholder={t("notes.folderMore.search", {
+              count: allNotes?.length ?? total,
+              folder: name,
+            })}
             className="input-inline h-8 rounded-full bg-text-primary/5 ps-9 pe-8 text-xs"
             onKeyDown={(event) => {
               if (event.nativeEvent.isComposing) return;
@@ -224,8 +243,8 @@ export function FolderNotesPopover({
           )}
         </div>
         <p id={titleId} className="px-2 py-2 text-[11px] text-secondary">
-          {query.trim()
-            ? t("notes.folderMore.results", { count: filtered.length, total })
+          {query.trim() && allNotes && !failed
+            ? t("notes.folderMore.results", { count: filtered.length, total: allNotes.length })
             : t("notes.folderMore.newest")}
         </p>
         <div

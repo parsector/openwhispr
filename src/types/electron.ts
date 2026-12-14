@@ -658,6 +658,26 @@ export interface NoteItem {
   left_team?: number;
 }
 
+export type NoteIndexCursor = Pick<NoteItem, "id" | "updated_at">;
+export type NoteIndexRow = NoteIndexCursor & Pick<NoteItem, "title"> & { targets?: string[] };
+export type PendingNote = Pick<
+  NoteItem,
+  | "id"
+  | "client_note_id"
+  | "cloud_id"
+  | "cloud_revision"
+  | "cloud_create_rejected"
+  | "content_sync_operation"
+  | "enhanced_content_sync_operation"
+  | "sync_status"
+  | "deleted_at"
+  | "folder_id"
+  | "space_id"
+  | "left_team"
+  | "is_shared"
+> & { cloud_create_pending: 0 | 1 };
+export type PendingNoteDelete = Pick<NoteItem, "id" | "client_note_id" | "cloud_id" | "title">;
+
 // Immutable view of every local field that affects a note push. The main
 // process compares this atomically when the cloud response returns, so an
 // in-flight create/PATCH cannot settle a newer edit or a purged identity.
@@ -2705,6 +2725,10 @@ declare global {
         transcript?: string | null,
         writeGuard?: NoteWriteGuard
       ) => Promise<{ success: boolean; note?: NoteItem; error?: string }>;
+      getNoteIndexPage: (
+        folderId: number | null,
+        cursor: NoteIndexCursor | null
+      ) => Promise<{ rows: NoteIndexRow[]; hasMore: boolean; cursor: NoteIndexCursor | null }>;
       getNote: (id: number) => Promise<NoteItem | null>;
       getNotes: (
         noteType?: string | null,
@@ -5400,8 +5424,8 @@ declare global {
       // Sync operations
       // A sync pass's upload queue: team rows (and rows that left a team), plus
       // shared private notes for "syncable". An omitted scope includes personal Backup.
-      getPendingNotes?: (scope?: "private" | "team" | "syncable" | null) => Promise<NoteItem[]>;
-      getPendingNoteDeletes?: () => Promise<NoteItem[]>;
+      getPendingNotes?: (scope?: "private" | "team" | "syncable" | null) => Promise<PendingNote[]>;
+      getPendingNoteDeletes?: () => Promise<PendingNoteDelete[]>;
       getNoteByClientId?: (clientNoteId: string) => Promise<NoteItem | null>;
       getNoteForCloudRow?: (
         clientNoteId: string | null | undefined,

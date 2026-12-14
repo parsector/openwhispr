@@ -126,6 +126,19 @@ function inertAnalyticsApi() {
   };
 }
 
+// Exercise the same metadata-only queue as preload. Full notes are read
+// separately when SyncService holds the relevant push locks.
+function pendingNoteRows(readPage) {
+  const rows = [];
+  let cursor = 0;
+  for (;;) {
+    const page = readPage(cursor);
+    rows.push(...page.rows);
+    if (!page.hasMore) return rows;
+    cursor = page.cursor;
+  }
+}
+
 function createElectronApi(db, options = {}) {
   if (!db) throw new TypeError("createElectronApi requires a DatabaseManager");
   const cloud = options.cloud;
@@ -208,8 +221,8 @@ function createElectronApi(db, options = {}) {
     getNote: async (id) => db.getNote(id),
     updateNote: async (id, updates) => db.updateNote(id, updates),
     updateNoteShareState: async (id, state) => db.updateNoteShareState(id, state),
-    getPendingNotes: async (scope) => db.getPendingNotes(scope),
-    getPendingNoteDeletes: async () => db.getPendingNoteDeletes(),
+    getPendingNotes: async (scope) => pendingNoteRows((cursor) => db.getPendingNotes(scope, cursor)),
+    getPendingNoteDeletes: async () => pendingNoteRows((cursor) => db.getPendingNoteDeletes(cursor)),
     getNoteByClientId: async (clientNoteId) => db.getNoteByClientId(clientNoteId),
     getNoteForCloudRow: async (clientNoteId, cloudId) =>
       db.getNoteForCloudRow(clientNoteId, cloudId),

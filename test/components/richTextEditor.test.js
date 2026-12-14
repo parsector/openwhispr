@@ -1288,15 +1288,11 @@ test("typing [[ links a note, saved as [[Title]], and clicking it opens the note
   const opened = [];
   happyWindow.electronAPI = {
     ...happyWindow.electronAPI,
-    getNotes: async () => [
-      {
-        id: 7,
-        title: "[Team] Weekly sync",
-        content: "",
-        enhanced_content: "",
-        updated_at: "2026-11-04",
-      },
-    ],
+    getNoteIndexPage: async () => ({
+      rows: [{ id: 7, title: "[Team] Weekly sync", targets: [], updated_at: "2026-11-04" }],
+      hasMore: false,
+      cursor: null,
+    }),
     agentOpenNote: async (id) => opened.push(id),
   };
   const notes = await mountNotes(t, "Start");
@@ -1310,7 +1306,10 @@ test("typing [[ links a note, saved as [[Title]], and clicking it opens the note
 });
 
 test("Enter after a closed [[ in the text is a new line, not a note link", async (t) => {
-  happyWindow.electronAPI = { ...happyWindow.electronAPI, getNotes: async () => [] };
+  happyWindow.electronAPI = {
+    ...happyWindow.electronAPI,
+    getNoteIndexPage: async () => ({ rows: [], hasMore: false, cursor: null }),
+  };
   const notes = await mountNotes(t, "matrix [[1, 2], [3, 4]] in numpy");
   await notes.act(
     () => notes.editor().commands.setTextSelection(notes.editor().state.doc.content.size - 1),
@@ -1334,9 +1333,11 @@ test("Mod-, is left to the app's Settings shortcut, not subscript", () => {
 test("[[ and / in a code block stay code: Enter is a new line", async (t) => {
   happyWindow.electronAPI = {
     ...happyWindow.electronAPI,
-    getNotes: async () => [
-      { id: 7, title: "Weekly sync", content: "", enhanced_content: "", updated_at: "2026-11-04" },
-    ],
+    getNoteIndexPage: async () => ({
+      rows: [{ id: 7, title: "Weekly sync", targets: [], updated_at: "2026-11-04" }],
+      hasMore: false,
+      cursor: null,
+    }),
   };
   const notes = await mountNotes(t, "```\ncode\n```");
   await notes.act(() => notes.editor().commands.setTextSelection(5));
@@ -1350,9 +1351,11 @@ test("[[ and / in a code block stay code: Enter is a new line", async (t) => {
 test("a toggle title stays plain text: emoji, [[ and / add no nodes, Enter moves into the body", async (t) => {
   happyWindow.electronAPI = {
     ...happyWindow.electronAPI,
-    getNotes: async () => [
-      { id: 7, title: "Weekly sync", content: "", enhanced_content: "", updated_at: "2026-11-04" },
-    ],
+    getNoteIndexPage: async () => ({
+      rows: [{ id: 7, title: "Weekly sync", targets: [], updated_at: "2026-11-04" }],
+      hasMore: false,
+      cursor: null,
+    }),
   };
   const notes = await mountNotes(t, ":::toggle Title\n\nBody\n\n:::");
   // The end of "Title": inside the toggle (1) and its title (2).
@@ -1464,4 +1467,67 @@ test("find counts matches, and clicking its fields keeps focus out of the note",
   });
   assert.equal(happyWindow.document.activeElement, replace);
   assert.deepEqual(notes.errors, []);
+});
+
+test("backlinks wait for every page, show retry on failure and match a small index", async (t) => {
+  globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+  const React = require("react");
+  const { createRoot } = require("react-dom/client");
+  const vite = await createRendererServer(t);
+  const { NoteBacklinks } = await vite.ssrLoadModule(
+    "/components/ui/editorBlocks/NoteBacklinks.tsx"
+  );
+  const index = await vite.ssrLoadModule("/components/ui/editorBlocks/noteLinkIndex.ts");
+  const host = happyWindow.document.createElement("div");
+  const root = createRoot(host);
+  const saved = happyWindow.electronAPI;
+  t.after(async () => {
+    await React.act(async () => root.unmount());
+    happyWindow.electronAPI = saved;
+  });
+  const rows = Array.from({ length: 14 }, (_, id) => ({
+    id: id + 1,
+    title: "Source " + (id + 1),
+    updated_at: "2026-01-01",
+    targets: ["target"],
+  }));
+  const pending = Promise.withResolvers();
+  let changedAccount;
+  happyWindow.electronAPI = {
+    onDatabaseAccountScopeChanged: (callback) => (changedAccount = callback),
+    getNoteIndexPage: async (_, cursor) =>
+      cursor ? pending.promise : { rows: rows.slice(0, 3), hasMore: true, cursor: rows[2] },
+  };
+  await React.act(async () =>
+    root.render(React.createElement(NoteBacklinks, { title: "Target", noteId: 1 }))
+  );
+  assert.ok(host.querySelector('[role="status"]'));
+  assert.equal(host.querySelectorAll("button").length, 0);
+  await React.act(async () => pending.resolve({ rows: rows.slice(3), hasMore: false }));
+  const labels = () => [...host.querySelectorAll("button")].map((button) => button.textContent);
+  assert.deepEqual(
+    labels(),
+    rows.slice(1, 13).map((row) => row.title)
+  );
+  assert.equal(index.backlinksTo("Target", 1).length, 13);
+  assert.equal(index.resolveTitle("Source 14").id, 14);
+  const paged = host.textContent;
+  happyWindow.electronAPI.getNoteIndexPage = async () => ({ rows, hasMore: false });
+  await React.act(async () => {
+    await index.loadNotes(0);
+  });
+  assert.equal(host.textContent, paged);
+  happyWindow.electronAPI.getNoteIndexPage = async () => ({
+    rows: rows.slice(0, 2),
+    hasMore: true,
+  });
+  await React.act(async () => {
+    await index.loadNotes(0);
+  });
+  assert.deepEqual(labels(), ["notes.folderMore.retry"]);
+  await React.act(async () => changedAccount());
+  assert.equal(index.resolveTitle("Source 14"), null);
+  happyWindow.electronAPI.getNoteIndexPage = async () => ({ rows: [], hasMore: false });
+  await React.act(async () => host.querySelector("button").click());
+  assert.equal(host.textContent, "");
 });
