@@ -406,14 +406,14 @@ test("full Backup queues include personal notes and folders only for the active 
   db.setActiveAccountId("account-a");
   const folder = db.createFolder("Backup folder", db.getDefaultPrivateSpaceId()).folder;
   const note = db.saveNote("Private", "Backup content", "personal", null, null, folder.id).note;
-  assert.ok((await invoke("db-get-pending-notes")).some((row) => row.id === note.id));
+  assert.ok((await invoke("db-get-pending-notes")).rows.some((row) => row.id === note.id));
   assert.ok((await invoke("db-get-pending-folders")).some((row) => row.id === folder.id));
-  assert.deepEqual(await invoke("db-get-pending-notes", "syncable"), []);
+  assert.deepEqual((await invoke("db-get-pending-notes", "syncable")).rows, []);
   assert.deepEqual(await invoke("db-get-pending-folders", "team"), []);
 
   db.setActiveAccountId("account-b");
   assert.equal(
-    (await invoke("db-get-pending-notes")).some((row) => row.id === note.id),
+    (await invoke("db-get-pending-notes")).rows.some((row) => row.id === note.id),
     false
   );
   assert.equal(
