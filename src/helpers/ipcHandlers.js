@@ -4635,20 +4635,43 @@ class IPCHandlers {
     );
 
     ipcMain.handle("db-get-note", async (event, id) => {
-      return require("./speakerRendererPayload").speakerRendererPayload(
+      const note = require("./speakerRendererPayload").speakerRendererPayload(
         this.databaseManager.getNote(id)
       );
+      return require("./noteIpc").noteReply(event, this.databaseManager, "db-get-note", note);
+    });
+
+    ipcMain.handle("db-get-note-chunk", (event, token) => {
+      return require("./noteIpc").readNoteChunk(event, this.databaseManager, token);
+    });
+
+    ipcMain.handle("db-get-note-index", (event, folderId, cursor) => {
+      const page = this.databaseManager.getNoteIndexPage(folderId, cursor);
+      return require("./noteIpc").noteReply(event, this.databaseManager, "db-get-note-index", page);
     });
 
     ipcMain.handle("db-get-notes", async (event, noteType, limit, folderId, spaceId, spaceIds) => {
-      return require("./speakerRendererPayload").speakerRendererPayload(
-        this.databaseManager.getNotes(noteType, limit, folderId, spaceId, spaceIds)
+      const notes = require("./speakerRendererPayload").speakerRendererPayload(
+        this.databaseManager.getNotes(
+          noteType,
+          limit < 0 ? 100 : limit,
+          folderId,
+          spaceId,
+          spaceIds
+        )
       );
+      return require("./noteIpc").noteReply(event, this.databaseManager, "db-get-notes", notes);
     });
 
     ipcMain.handle("db-get-space-notes", async (event, spaceId, limit) => {
-      return require("./speakerRendererPayload").speakerRendererPayload(
-        this.databaseManager.getNotesForSpace(spaceId, limit)
+      const notes = require("./speakerRendererPayload").speakerRendererPayload(
+        this.databaseManager.getNotesForSpace(spaceId, limit < 0 ? 50 : limit)
+      );
+      return require("./noteIpc").noteReply(
+        event,
+        this.databaseManager,
+        "db-get-space-notes",
+        notes
       );
     });
 
@@ -5821,12 +5844,25 @@ class IPCHandlers {
 
     // Notes sync
     // Full Backup reads personal rows too; SyncService applies the current consent.
-    ipcMain.handle("db-get-pending-notes", (_, scope) =>
-      SYNC_NOTE_QUEUES.has(scope) ? this.databaseManager.getPendingNotes(scope) : []
-    );
-    ipcMain.handle("db-get-pending-note-deletes", () =>
-      this.databaseManager.getPendingNoteDeletes()
-    );
+    ipcMain.handle("db-get-pending-notes", (event, scope, afterId) => {
+      if (!SYNC_NOTE_QUEUES.has(scope)) return { rows: [], hasMore: false, cursor: null };
+      const page = this.databaseManager.getPendingNotes(scope, afterId ?? 0);
+      return require("./noteIpc").noteReply(
+        event,
+        this.databaseManager,
+        "db-get-pending-notes",
+        page
+      );
+    });
+    ipcMain.handle("db-get-pending-note-deletes", (event, afterId) => {
+      const page = this.databaseManager.getPendingNoteDeletes(afterId ?? 0);
+      return require("./noteIpc").noteReply(
+        event,
+        this.databaseManager,
+        "db-get-pending-note-deletes",
+        page
+      );
+    });
     ipcMain.handle("db-get-note-by-client-id", (_, clientNoteId) =>
       this.databaseManager.getNoteByClientId(clientNoteId)
     );

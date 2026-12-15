@@ -3,53 +3,95 @@
  * resolving a title to a note, the [[ picker, and backlinks. Reads through the
  * renderer's existing note IPC (signed-out and signed-in scopes alike).
  */
-import { unescapeMd } from "./markdownSyntax";
+import { normalizeNoteTitle as norm } from "../../../helpers/noteLinks.js";
+import type { NoteIndexRow, NoteIndexCursor } from "../../../types/electron";
 
 export interface IndexedNote {
   id: number;
   title: string;
-  content: string;
-  enhanced: string;
+  targets: string[];
   updatedAt: string;
 }
 
 let notes: IndexedNote[] = [];
 let loadedAt = 0;
 let inflight: Promise<IndexedNote[]> | null = null;
+let generation = 0;
+let watching = false;
+let status: "loading" | "ready" | "failed" = "loading";
 const listeners = new Set<() => void>();
 
-const api = () => (window as any).electronAPI;
-// Brackets dropped as cleanTitle drops them from saved links.
-const norm = (s: string) => s.replace(/[[\]]/g, " ").trim().replace(/\s+/g, " ").toLowerCase();
+export function noteIndexStatus() {
+  return status;
+}
 
 export function onNotesIndexChange(listener: () => void): () => void {
   listeners.add(listener);
   return () => listeners.delete(listener);
 }
 
-/** Loads (or reuses, if under maxAgeMs old) the note list. */
+function notify() {
+  listeners.forEach((listener) => listener());
+}
+
+// Publish only a complete index. A broken continuation must never look like
+// an empty folder or a note with no incoming links.
+export async function readNoteIndex(folderId: number | null, cancelled = () => false) {
+  if (!watching && window.electronAPI.onDatabaseAccountScopeChanged) {
+    watching = true;
+    window.electronAPI.onDatabaseAccountScopeChanged(() => {
+      generation++;
+      notes = [];
+      loadedAt = 0;
+      inflight = null;
+      status = "failed";
+      notify();
+    });
+  }
+  const scope = generation;
+  const rows = new Map<number, NoteIndexRow>();
+  let cursor: NoteIndexCursor | null = null;
+  for (;;) {
+    const page = await window.electronAPI.getNoteIndexPage(folderId, cursor);
+    if (cancelled() || scope !== generation) throw new Error("Note index cancelled");
+    for (const row of page.rows) rows.set(row.id, row);
+    if (!page.hasMore) return [...rows.values()];
+    if (!page.cursor || !page.rows.length || page.cursor.id === cursor?.id) {
+      throw new Error("Note index cursor did not advance");
+    }
+    cursor = page.cursor;
+  }
+}
+
 export function loadNotes(maxAgeMs = 15000): Promise<IndexedNote[]> {
-  if (Date.now() - loadedAt < maxAgeMs) return Promise.resolve(notes);
   if (inflight) return inflight;
-  inflight = (async () => {
-    try {
-      const rows: any[] = await api().getNotes(null, 2000);
+  if (status === "ready" && Date.now() - loadedAt < maxAgeMs) return Promise.resolve(notes);
+  const scope = generation;
+  status = "loading";
+  inflight = readNoteIndex(null)
+    .then((rows) => {
+      if (scope !== generation) return notes;
       notes = rows.map((r) => ({
         id: r.id,
         title: (r.title || "").trim(),
-        content: r.content || "",
-        enhanced: r.enhanced_content || "",
+        targets: r.targets,
         updatedAt: r.updated_at || "",
       }));
       loadedAt = Date.now();
-      listeners.forEach((l) => l());
-    } catch {
-      // keep the previous list
-    } finally {
-      inflight = null;
-    }
-    return notes;
-  })();
+      status = "ready";
+      return notes;
+    })
+    .catch(() => {
+      if (scope === generation) status = "failed";
+      return notes;
+    })
+    .finally(() => {
+      if (scope === generation) {
+        inflight = null;
+        notify();
+      }
+    });
+  notify();
   return inflight;
 }
 
@@ -84,18 +126,9 @@ export function searchTitles(query: string): IndexedNote[] {
 export function backlinksTo(title: string, selfId: number | null): IndexedNote[] {
   const key = norm(title);
   if (!key) return [];
-  const pattern = /\\?\[\\?\[((?:\\.|[^\]\\\n])+?)\\?\]\\?\](?!\(http)/g;
-  return notes.filter((n) => {
-    if (n.id === selfId) return false;
-    for (const text of [n.content, n.enhanced]) {
-      for (const m of text.matchAll(pattern)) {
-        if (norm(unescapeMd(m[1])) === key) return true;
-      }
-    }
-    return false;
-  });
+  return notes.filter((n) => n.id !== selfId && n.targets.includes(key));
 }
 
 export function openNote(id: number) {
-  void api()?.agentOpenNote?.(id);
+  void window.electronAPI.agentOpenNote?.(id);
 }

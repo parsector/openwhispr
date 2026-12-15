@@ -25,9 +25,8 @@
 // values are written in this escaped form and unescaped on read, so the stored
 // text is identical whichever editor saved it. That editor also writes < and >
 // as &lt; and &gt;.
-const ESCAPED = /\\([`*\\~[\]_])/g;
-export const unescapeMd = (s: string) =>
-  s.replace(ESCAPED, "$1").replace(/&lt;/g, "<").replace(/&gt;/g, ">");
+import { unescapeMd } from "../../../helpers/noteLinks.js";
+export { unescapeMd };
 export const escapeMd = (s: string) => s.replace(/[`*\\~[\]_]/g, (c) => `\\${c}`);
 
 const escapeHtml = (s: string) =>

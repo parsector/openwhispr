@@ -49,7 +49,7 @@ test("active notes in the top five or another folder are not duplicated or pinne
   );
 });
 
-test("loading the full folder makes an older note available to the editor's shared store", async (t) => {
+test("folder projections stay out of the editor store until an older note is picked", async (t) => {
   const { createRendererServer, installBrowserGlobals } = require("../lib/rendererTestHarness");
   const allNotes = Array.from({ length: 57 }, (_, index) => ({
     id: index + 1,
@@ -63,7 +63,17 @@ test("loading the full folder makes an older note available to the editor's shar
       electronAPI: {
         getNotes: async (type, limit, folderId) => {
           calls.push({ type, limit, folderId });
-          return limit < 0 ? allNotes : allNotes.slice(0, limit);
+          return allNotes.slice(0, limit);
+        },
+        getNoteIndexPage: async (folderId, cursor) => {
+          assert.equal(folderId, 7);
+          const rows = allNotes
+            .slice(cursor ? 50 : 0, cursor ? 57 : 50)
+            .map(({ id, title }) => ({ id, title }));
+          return { rows, hasMore: !cursor, cursor: cursor ? null : { id: 50 } };
+        },
+        getNote: async (id) => {
+          return { ...allNotes[id - 1], content: "editable" };
         },
       },
     },
@@ -77,8 +87,12 @@ test("loading the full folder makes an older note available to the editor's shar
   const store = await vite.ssrLoadModule("/stores/noteStore.ts");
   await store.loadContainerNotes("f:7");
   assert.equal(store.getNoteFromStore(57), null);
-  await store.loadContainerNotes("f:7", null, -1);
+  const index = await vite.ssrLoadModule("/components/ui/editorBlocks/noteLinkIndex.ts");
+  const items = await index.readNoteIndex(7);
+  assert.equal(items.length, 57);
+  assert.equal(store.getNoteFromStore(57), null);
+  await store.ensureNoteLoaded(items.at(-1).id);
   store.setActiveNoteId(57);
-  assert.equal(store.getNoteFromStore(57)?.id, 57);
-  assert.deepEqual(calls.at(-1), { type: null, limit: -1, folderId: 7 });
+  assert.equal(store.getNoteFromStore(57)?.content, "editable");
+  assert.deepEqual(calls, [{ type: null, limit: 50, folderId: 7 }]);
 });
