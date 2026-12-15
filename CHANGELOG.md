@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.17.3] - 2026-12-15
+
+### Fixed
+
+- **Opening a note in a large library no longer crashes the app.** The editor used to fetch 2,000 full notes just to work out which notes link to the one you opened. It now reads a bounded page of link targets, so a big library or a long transcript can no longer overflow the channel between the window and the app.
+- **Backlinks cover the whole library.** Incoming links are found across every note, not just the first 2,000.
+
 ## [1.17.2] - 2026-12-10
 
 ### Fixed
