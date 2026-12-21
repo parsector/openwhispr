@@ -2,9 +2,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const Module = require("node:module");
 
-// open-settings-section takes the agent's open_settings destinations, every
-// provider error target, such as Note Formatting from a note run's error
-// toast, and Upgrade's Plan & Billing.
+// Only agent settings and provider error destinations such as Note Formatting are allowed.
 const handlersModulePath = require.resolve("../../src/helpers/ipcHandlers");
 const REAL_MODULES = new Set(["./settingsTargets", "./providerHttpErrors"]);
 const originalLoad = Module._load;
@@ -112,20 +110,23 @@ test("open-settings-section opens agent and provider error destinations only", a
   assert.deepEqual(opened, []);
 });
 
-test("Upgrade's Plan & Billing is a section the renderer may ask for", async () => {
+test("main refuses billing links and the dictation upgrade dialog", async () => {
   const open = handlers.get("open-settings-section");
   opened.length = 0;
-
-  assert.deepEqual(await open({}, "plansBilling"), { success: true });
-  assert.deepEqual(opened, ["plansBilling"]);
+  for (const section of [
+    "plansBilling",
+    "plansBilling:workspace:3f2b8c1e-9a4d-4e6f-8b1a-2c3d4e5f6a7b",
+    "upgradePrompt",
+  ]) {
+    assert.deepEqual(await open({}, section), { success: false }, section);
+    assert.deepEqual(opened, []);
+  }
 });
 
-test("the dictation pill's Upgrade asks for the limit dialog the same way", async () => {
-  const open = handlers.get("open-settings-section");
-  opened.length = 0;
-
-  assert.deepEqual(await open({}, "upgradePrompt"), { success: true });
-  assert.deepEqual(opened, ["upgradePrompt"]);
+test("no referral handlers are registered", () => {
+  for (const channel of ["get-referral-stats", "get-referral-invites", "send-referral-invite"]) {
+    assert.equal(handlers.has(channel), false, channel);
+  }
 });
 
 test("the provider targets still open, and nothing else does", async () => {

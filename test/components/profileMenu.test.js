@@ -79,10 +79,10 @@ test("the menu holds the account's own actions, ending with Sign out", async (t)
 
   assert.deepEqual(labels, [
     "settingsModal.sections.account.label",
-    "sidebar.referral",
     "settingsPage.account.signOut.signOut",
   ]);
-  assert.deepEqual(opened, ["account", "referrals", "sign out"]);
+  assert.equal(globalThis.__menuItems.has("sidebar.referral"), false);
+  assert.deepEqual(opened, ["account", "sign out"]);
 });
 
 test("the header shows account identity without a plan badge", async (t) => {

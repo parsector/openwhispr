@@ -159,7 +159,6 @@ const platform = getCachedPlatform();
 
 const SIDEBAR_WIDTH_PX = 192;
 
-const ReferralModal = React.lazy(() => import("./ReferralModal"));
 const PersonalNotesView = React.lazy(() => import("./notes/PersonalNotesView"));
 const RoutinesView = React.lazy(() => import("./routines/RoutinesView"));
 const TodosView = React.lazy(() => import("./todos/TodosView"));
@@ -204,7 +203,6 @@ export default function ControlPanel({
   const [aiCTADismissed, setAiCTADismissed] = useState(
     () => localStorage.getItem("aiCTADismissed") === "true"
   );
-  const [showReferrals, setShowReferrals] = useState(false);
   const [invitationToken, setInvitationToken] = useState<string | null>(null);
   const [showSearch, setShowSearch] = useState(false);
   const showDiscarded = useShowDiscarded();
@@ -534,7 +532,6 @@ export default function ControlPanel({
   const closeOverlays = useCallback(() => {
     settingsNavigation.getState().setSettingsOpen(false);
     setShowSearch(false);
-    setShowReferrals(false);
   }, [settingsNavigation]);
   const meetingNoteSession = useMeetingNoteSession(activeView, activeNoteId);
   const recordingIdentityRef = useRef({ user, t });
@@ -1361,12 +1358,6 @@ export default function ControlPanel({
         </WhenSettingsClosed>
       )}
 
-      {showReferrals && (
-        <Suspense fallback={null}>
-          <ReferralModal open={showReferrals} onOpenChange={setShowReferrals} />
-        </Suspense>
-      )}
-
       <AcceptInvitationModal
         token={invitationToken}
         onClose={() => setInvitationToken(null)}
@@ -1447,7 +1438,6 @@ export default function ControlPanel({
             onViewChange={setActiveView}
             onOpenSettings={() => openSettings()}
             onOpenHelp={() => openSettings("help")}
-            onOpenReferrals={() => setShowReferrals(true)}
             isOverLimit={usage?.isOverLimit ?? false}
             isSignedIn={isSignedIn}
             settingsNavigation={settingsNavigation}
@@ -1506,11 +1496,7 @@ export default function ControlPanel({
                         : undefined
                     }
                   />
-                  <ProfileMenu
-                    onOpenSettings={openSettings}
-                    onOpenReferrals={() => setShowReferrals(true)}
-                    onSignOut={requestSignOut}
-                  />
+                  <ProfileMenu onOpenSettings={openSettings} onSignOut={requestSignOut} />
                 </div>
               }
             />

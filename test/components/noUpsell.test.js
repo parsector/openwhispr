@@ -23,6 +23,22 @@ test("Settings has no billing section or route", () => {
   assert.doesNotMatch(source("src/components/SettingsPage.tsx"), /EnterpriseCheckoutDialog/);
 });
 
+test("no referral UI, provider attribution, or referral bridge remains", () => {
+  for (const file of ["ReferralDashboard.tsx", "ReferralModal.tsx", "referral-cards"]) {
+    assert.equal(fs.existsSync(path.join(root, "src/components", file)), false, file);
+  }
+  for (const file of [
+    ...filesUnder("src/components"),
+    "src/types/electron.ts",
+    "src/helpers/settingsTargets.js",
+    "src/helpers/ipcHandlers.js",
+    "main.js",
+    "preload.js",
+  ]) {
+    assert.doesNotMatch(source(file), /referral|plansBilling|upgradePrompt/i, file);
+  }
+});
+
 test("renderer and main contain no checkout, portal, or plan-switch call site", () => {
   const paths = [
     ...filesUnder("src/components"),
