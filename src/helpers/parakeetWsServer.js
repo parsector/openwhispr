@@ -9,6 +9,8 @@ const fs = require("fs");
 const path = require("path");
 const WebSocket = require("ws");
 const debugLogger = require("./debugLogger");
+const { lowerWindowsInferencePriority } = require("./windowsInferencePriority");
+const { windowsPowerShellEnv } = require("./windowsPowerShell");
 const {
   findAvailablePort,
   resolveBinaryPath,
@@ -24,7 +26,7 @@ const {
 const { getSafeTempDir } = require("./safeTempDir");
 const { createAbortError } = require("./abortError");
 const sidecarPidFile = require("./sidecarPidFile");
-const { parseOfflineMessage, createOnlineAccumulator } = require("./parakeetWsResult");
+const { parseOfflineResult, createOnlineAccumulator } = require("./parakeetWsResult");
 const { getModelType, getSherpaModelType } = require("./parakeetModelInfo");
 const { decoderArgs } = require("./qwen3AsrBundle");
 const { pcm16ToFloat32 } = require("../utils/audioUtils");
@@ -129,7 +131,7 @@ function writeWindowsHotwordsFile(file, content) {
         "-EncodedCommand",
         Buffer.from(WINDOWS_HOTWORDS_SCRIPT, "utf16le").toString("base64"),
       ],
-      { windowsHide: true, timeout: 10000, env: { ...process.env, OW_HOTWORDS_FILE: file } },
+      { windowsHide: true, timeout: 10000, env: windowsPowerShellEnv({ OW_HOTWORDS_FILE: file }) },
       (error) =>
         error ? reject(new Error("Could not create private Windows hotwords file")) : resolve()
     );
@@ -382,6 +384,7 @@ class ParakeetWsServer {
         cwd: getSafeTempDir(),
         detached: process.platform !== "win32",
       });
+      lowerWindowsInferencePriority(child.pid);
       this.process = child;
       sidecarPidFile.write("parakeet", child.pid);
 
@@ -702,7 +705,8 @@ class ParakeetWsServer {
           resultPreview: result.slice(0, 200),
         });
 
-        resolve({ text: parseOfflineMessage(result, modelType), elapsed });
+        const parsedResult = parseOfflineResult(result, modelType);
+        resolve({ ...parsedResult, elapsed });
       });
 
       ws.on("error", (error) => {

@@ -32,6 +32,8 @@ const MODELS = [...RANKING].reverse().map((value) => ({
     ? "search match"
     : "",
 }));
+// A model row wraps its ModelCard; a header row holds the provider name and count.
+const isCardRow = (row) => Boolean(row.props.children?.props?.model);
 const GROUPED = [
   "anthropic (4)",
   "anthropic/z-fast",
@@ -110,15 +112,15 @@ async function mountList(t, overrides = {}) {
     if (!node || typeof node !== "object") return null;
     return predicate(node) ? node : find(node.props?.children, predicate);
   };
-  const input = () => find(tree, (node) => node.props?.role === "combobox");
+  const input = () => find(tree, (node) => node.props?.type === "search");
   const rows = () =>
-    find(tree, (node) => node.props?.role === "listbox")
-      ? find(tree, (node) => node.props?.role === "listbox").props.children.map(
+    find(tree, (node) => node.props?.role === "group")
+      ? find(tree, (node) => node.props?.role === "group").props.children.map(
           (row) => row.props.children
         )
       : [];
   return {
-    notice: () => find(tree, (node) => node.props?.role === "status")?.props.children,
+    notice: () => find(tree, (node) => node.props?.role === "status" && node.type === "p")?.props.children,
     selected,
     rows,
     setProps: (patch) => {
@@ -127,7 +129,7 @@ async function mountList(t, overrides = {}) {
     },
     order: () =>
       rows().map((row) =>
-        row.props.role === "option"
+        isCardRow(row)
           ? row.props.children.props.model.value
           : `${row.props.children[0].props.children} (${row.props.children[1].props.children})`
       ),
@@ -148,8 +150,8 @@ test("a missing saved ID remains visible without being replaced by a recommendat
 test("larger providers lead, ties use provider name, and small providers share Other", async (t) => {
   const list = await mountList(t, { selectedModel: RANKING[1] });
   assert.deepEqual(list.order(), GROUPED);
-  const cards = list.rows().filter((row) => row.props.role === "option");
-  assert.equal(cards.filter((row) => row.props["aria-selected"]).length, 1);
+  const cards = list.rows().filter(isCardRow);
+  assert.equal(cards.filter((row) => row.props.children.props.isSelected).length, 1);
   assert.equal(
     cards[0].props.children.props.model.label,
     "z-fast",

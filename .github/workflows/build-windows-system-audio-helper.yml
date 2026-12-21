@@ -16,7 +16,7 @@ on:
         type: string
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   build:
@@ -68,6 +68,7 @@ jobs:
           path: windows-system-audio-helper-win32-x64.zip
 
       - name: Create or update release
+        if: false # Helper releases are disabled in the fork.
         uses: softprops/action-gh-release@v3
         with:
           tag_name: windows-system-audio-helper-v${{ inputs.version || '1.2.0' }}

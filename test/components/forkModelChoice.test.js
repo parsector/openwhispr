@@ -20,6 +20,6 @@ test("missing saved models remain visible and lifecycle flags do not disable sel
  assert.deepEqual(choices, []);
  const card = ModelCard({ model, isSelected: false, onSelect: id => choices.push(id) });
  assert.equal(card.props["aria-disabled"], undefined);
- card.props.onClick();
+ find(card, node => node.type === "button" && "aria-pressed" in node.props).props.onClick();
  assert.deepEqual(choices, ["old-entry"]);
 });

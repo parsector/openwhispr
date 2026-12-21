@@ -20,6 +20,8 @@ const RENDERER_STREAMING_PROVIDERS = [
   "deepgram",
   "assemblyai",
   "openai-realtime",
+  "hosted-stt",
+  "elevenlabs-realtime",
   "gemini",
   "sarvam",
   "corti",
@@ -28,7 +30,7 @@ const RENDERER_STREAMING_PROVIDERS = [
 
 // Providers that share the dictation-realtime-* IPC channels and therefore
 // need a fetchRealtimeToken entry under exactly their renderer name.
-const SHARED_CHANNEL_PROVIDERS = ["openai-realtime", "tinfoil-realtime"];
+const SHARED_CHANNEL_PROVIDERS = ["openai-realtime", "elevenlabs-realtime", "tinfoil-realtime"];
 
 const SETTINGS_DEFAULTS = {
   cloudTranscriptionProvider: "openai",
@@ -90,11 +92,85 @@ const RESOLUTION_MATRIX = [
     "gemini",
   ],
   [
+    "gemini-transcribe-live-1 routes to gemini in managed mode",
+    {
+      settings: settingsWith({
+        cloudTranscriptionProvider: "gemini",
+        cloudTranscriptionModel: "gemini-transcribe-live-1",
+      }),
+    },
+    "gemini",
+  ],
+  [
+    "gemini-transcribe-live-1 routes to gemini in BYOK mode",
+    {
+      settings: settingsWith({
+        cloudTranscriptionMode: "byok",
+        cloudTranscriptionProvider: "gemini",
+        cloudTranscriptionModel: "gemini-transcribe-live-1",
+      }),
+    },
+    "gemini",
+  ],
+  [
     "gemini's batch model keeps the dictation default (HTTP, not streaming)",
     {
       settings: settingsWith({
         cloudTranscriptionProvider: "gemini",
         cloudTranscriptionModel: "gemini-3.5-transcribe",
+      }),
+    },
+    "openai-realtime",
+  ],
+  [
+    "gemini-transcribe-1 batch model stays off gemini streaming in managed mode",
+    {
+      settings: settingsWith({
+        cloudTranscriptionProvider: "gemini",
+        cloudTranscriptionModel: "gemini-transcribe-1",
+      }),
+    },
+    "openai-realtime",
+  ],
+  [
+    "gemini-transcribe-1 batch model stays off gemini streaming in BYOK mode",
+    {
+      settings: settingsWith({
+        cloudTranscriptionMode: "byok",
+        cloudTranscriptionProvider: "gemini",
+        cloudTranscriptionModel: "gemini-transcribe-1",
+      }),
+    },
+    "openai-realtime",
+  ],
+  [
+    "elevenlabs Scribe v3 Live in BYOK mode streams over elevenlabs-realtime",
+    {
+      settings: settingsWith({
+        cloudTranscriptionMode: "byok",
+        cloudTranscriptionProvider: "elevenlabs",
+        cloudTranscriptionModel: "scribe_v3_live",
+      }),
+    },
+    "elevenlabs-realtime",
+  ],
+  [
+    "elevenlabs batch Scribe v3 stays off elevenlabs-realtime",
+    {
+      settings: settingsWith({
+        cloudTranscriptionMode: "byok",
+        cloudTranscriptionProvider: "elevenlabs",
+        cloudTranscriptionModel: "scribe_v3",
+      }),
+    },
+    "openai-realtime",
+  ],
+  [
+    "elevenlabs Scribe v3 Live on OpenWhispr Cloud stays on the managed path",
+    {
+      settings: settingsWith({
+        cloudTranscriptionProvider: "elevenlabs",
+        cloudTranscriptionModel: "scribe_v3_live",
       }),
     },
     "openai-realtime",
@@ -241,9 +317,9 @@ const METERING_MATRIX = [
     false,
   ],
   [
-    "managed orukeet",
-    { sttConfig: { dictation: { mode: "streaming" }, streamingProvider: "orukeet" } },
-    "orukeet",
+    "managed hosted-stt",
+    { sttConfig: { dictation: { mode: "streaming" }, streamingProvider: "hosted-stt" } },
+    "hosted-stt",
     true,
   ],
   [
@@ -253,7 +329,7 @@ const METERING_MATRIX = [
     true,
   ],
   [
-    "self-hosted orukeet",
+    "self-hosted hosted-stt",
     {
       settings: settingsWith({
         cloudTranscriptionMode: "byok",
@@ -262,7 +338,7 @@ const METERING_MATRIX = [
         cloudTranscriptionBaseUrl: "http://localhost:9000",
       }),
     },
-    "orukeet",
+    "hosted-stt",
     false,
   ],
 ];
@@ -405,8 +481,9 @@ test("closure: every personal meeting provider has a token entry", async () => {
   const { REALTIME_TOKEN_PROVIDERS } = await loadTokens();
   const { ALLOWED_MEETING_PROVIDERS } = await loadMeeting();
   for (const provider of ALLOWED_MEETING_PROVIDERS) {
-    // Enterprise uses the profile's socket factory, covered by enterpriseAudioTransport.test.js.
-    if (provider === "local" || provider === "enterprise-realtime") continue;
+    // Local, self-hosted HTTP batch, and enterprise profiles open no token-minted socket.
+    if (provider === "local" || provider === "self-hosted" || provider === "enterprise-realtime")
+      continue;
     assert.equal(
       typeof REALTIME_TOKEN_PROVIDERS[provider],
       "function",
@@ -415,7 +492,7 @@ test("closure: every personal meeting provider has a token entry", async () => {
   }
 });
 
-test("Orukeet options mark only a configured Self-Hosted route for custom headers", async () => {
+test("Hosted STT options mark only a configured Self-Hosted route for custom headers", async () => {
   const { buildStreamingSessionOptions } = await loadRouting();
   const settings = {
     cloudTranscriptionMode: "byok",
@@ -425,7 +502,7 @@ test("Orukeet options mark only a configured Self-Hosted route for custom header
   };
   for (const transcriptionMode of ["providers", "self-hosted"]) {
     const options = buildStreamingSessionOptions({
-      providerName: "orukeet",
+      providerName: "hosted-stt",
       settings: { ...settings, transcriptionMode },
       language: "auto",
     });
@@ -436,7 +513,7 @@ test("Orukeet options mark only a configured Self-Hosted route for custom header
     );
   }
   const options = buildStreamingSessionOptions({
-    providerName: "orukeet",
+    providerName: "hosted-stt",
     settings: {
       ...settings,
       transcriptionMode: "self-hosted",
@@ -492,4 +569,84 @@ test("options: managed gemini forwards pipelineOptions while BYOK gemini omits t
     pipelineOptions,
   });
   assert.equal(byok.pipelineOptions, undefined);
+});
+
+test("options: BYOK gemini forwards geminiMode for dictation and forces verbatim for assistant, translation, and managed", async () => {
+  const { buildStreamingSessionOptions } = await loadRouting();
+  const smartSettings = settingsWith({
+    cloudTranscriptionMode: "byok",
+    cloudTranscriptionProvider: "gemini",
+    cloudTranscriptionModel: "gemini-transcribe-live-1",
+    geminiTranscriptionMode: "smart",
+  });
+
+  const normal = buildStreamingSessionOptions({
+    providerName: "gemini",
+    settings: smartSettings,
+    language: "zh",
+  });
+  assert.equal(normal.geminiMode, "smart");
+
+  const assistant = buildStreamingSessionOptions({
+    providerName: "gemini",
+    settings: smartSettings,
+    language: "zh",
+    voiceAgentRequested: true,
+  });
+  assert.equal(assistant.geminiMode, "verbatim");
+
+  const translation = buildStreamingSessionOptions({
+    providerName: "gemini",
+    settings: smartSettings,
+    language: "zh",
+    translationRequested: true,
+  });
+  assert.equal(translation.geminiMode, "verbatim");
+
+  const managed = buildStreamingSessionOptions({
+    providerName: "gemini",
+    settings: settingsWith({
+      cloudTranscriptionMode: "openwhispr",
+      geminiTranscriptionMode: "smart",
+    }),
+    language: "zh",
+  });
+  assert.equal(managed.geminiMode, undefined);
+
+  const policyBlocked = buildStreamingSessionOptions({
+    providerName: "gemini",
+    settings: smartSettings,
+    language: "zh",
+    geminiSmartAllowed: false,
+  });
+  assert.equal(policyBlocked.geminiMode, "verbatim");
+
+  const customCleanup = buildStreamingSessionOptions({
+    providerName: "gemini",
+    settings: {
+      ...smartSettings,
+      useCleanupModel: true,
+      customPrompts: { cleanup: "Bullet points only." },
+    },
+    language: "zh",
+    cleanupReachable: true,
+  });
+  assert.equal(customCleanup.geminiMode, "verbatim");
+
+  const toneCleanup = buildStreamingSessionOptions({
+    providerName: "gemini",
+    settings: { ...smartSettings, useCleanupModel: true, toneStyleEnabled: true },
+    language: "zh",
+    cleanupReachable: true,
+  });
+  assert.equal(toneCleanup.geminiMode, "verbatim");
+
+  // When no separate cleanup model is reachable, Smart mode still runs even with Tone & Style toggled.
+  const unreachableOwnCleanup = buildStreamingSessionOptions({
+    providerName: "gemini",
+    settings: { ...smartSettings, useCleanupModel: true, toneStyleEnabled: true },
+    language: "zh",
+    cleanupReachable: false,
+  });
+  assert.equal(unreachableOwnCleanup.geminiMode, "smart");
 });

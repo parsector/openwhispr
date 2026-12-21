@@ -23,7 +23,7 @@ jobs:
   update-winget:
     # winget-releaser handles stable releases only, so skip prereleases here
     # rather than letting the version guard below fail the run.
-    if: github.event_name != 'release' || !github.event.release.prerelease
+    if: false # This fork does not publish to WinGet.
     runs-on: ubuntu-latest
     steps:
       - name: Get release version

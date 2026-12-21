@@ -1469,6 +1469,12 @@ class DatabaseManager {
       } catch (err) {
         if (!err.message.includes("duplicate column")) throw err;
       }
+      // The app rule a dictation ran with, for the same reason. Local only.
+      try {
+        this.db.exec("ALTER TABLE transcriptions ADD COLUMN app_rule_id TEXT");
+      } catch (err) {
+        if (!err.message.includes("duplicate column")) throw err;
+      }
 
       this.db.exec(`
         CREATE TABLE IF NOT EXISTS custom_dictionary (
@@ -2386,6 +2392,9 @@ class DatabaseManager {
           snapshot TEXT NOT NULL
         );
       `);
+      this.db.exec(
+        "CREATE INDEX IF NOT EXISTS idx_speaker_profiles_email_lower ON speaker_profiles(lower(email))"
+      );
 
       this.db.exec(`
         CREATE TABLE IF NOT EXISTS speaker_mappings (
@@ -3540,6 +3549,7 @@ class DatabaseManager {
       errorMessage = null,
       errorCode = null,
       routeKind = null,
+      appRuleId = null,
       clientTranscriptionId = randomUUID(),
       analyticsOccurredAt = null,
     } = {}
@@ -3559,9 +3569,9 @@ class DatabaseManager {
       const spokenUnder = this._accountSpokenUnder(analyticsOccurredAt);
       const stmt = this.db.prepare(
         `INSERT INTO transcriptions (
-           text, raw_text, status, error_message, error_code, route_kind,
+           text, raw_text, status, error_message, error_code, route_kind, app_rule_id,
            client_transcription_id, timestamp, account_id
-         ) VALUES (?, ?, ?, ?, ?, ?, ?, COALESCE(?, CURRENT_TIMESTAMP), ?)`
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, COALESCE(?, CURRENT_TIMESTAMP), ?)`
       );
       const result = stmt.run(
         text,
@@ -3570,6 +3580,7 @@ class DatabaseManager {
         errorMessage,
         errorCode,
         routeKind,
+        appRuleId,
         clientTranscriptionId,
         occurredAt,
         spokenUnder
@@ -11952,13 +11963,25 @@ class DatabaseManager {
   }
 
   _findSpeakerProfile(name, email, profileId) {
-    return (
-      (profileId &&
-        this.db.prepare("SELECT * FROM speaker_profiles WHERE id = ?").get(profileId)) ||
-      this._findProfileByEmail(email) ||
-      this.db.prepare("SELECT * FROM speaker_profiles WHERE display_name = ?").get(name) ||
-      null
-    );
+    if (profileId != null) {
+      const row = this.db.prepare("SELECT * FROM speaker_profiles WHERE id = ?").get(profileId);
+      if (!row) throw new Error("Speaker profile unavailable");
+      return row;
+    }
+    const normalized = this._normalizeEmail(email);
+    if (normalized) {
+      const matches = this.db
+        .prepare("SELECT * FROM speaker_profiles WHERE lower(email) = ?")
+        .all(normalized);
+      if (matches.length > 1) throw new Error("Ambiguous speaker email");
+      if (matches.length) return matches[0];
+    }
+    const matches = this.db
+      .prepare("SELECT * FROM speaker_profiles WHERE display_name = ?")
+      .all(name);
+    const withoutEmail = matches.filter((row) => !row.email);
+    if (withoutEmail.length === 1) return withoutEmail[0];
+    return !normalized && matches.length === 1 ? matches[0] : null;
   }
 
   // A label with no voice to learn from (the note predates the current
@@ -11987,7 +12010,14 @@ class DatabaseManager {
     try {
       if (!this.db) throw new Error("Database not initialized");
       const normalizedEmail = this._normalizeEmail(email);
+      name = String(name || "").trim();
       const existing = this._findSpeakerProfile(name, normalizedEmail, profileId);
+      const { bufferToFloat32, normalizeEmbedding } = require("./speakerEmbeddings");
+      const incoming = normalizeEmbedding(bufferToFloat32(embeddingBuffer));
+      if (!incoming) {
+        if (existing) return existing;
+        throw new Error("Invalid speaker embedding");
+      }
       if (existing) {
         if (normalizedEmail) {
           const collision = this.db
@@ -11995,25 +12025,26 @@ class DatabaseManager {
             .get(normalizedEmail, existing.id);
           if (collision) throw new Error("A different speaker already has this email");
         }
-        const stored = new Float32Array(
-          existing.embedding.buffer,
-          existing.embedding.byteOffset,
-          existing.embedding.byteLength / 4
-        );
-        const incoming = new Float32Array(
-          embeddingBuffer.buffer,
-          embeddingBuffer.byteOffset,
-          embeddingBuffer.byteLength / 4
-        );
+        const stored = existing.embedding?.length
+          ? normalizeEmbedding(bufferToFloat32(existing.embedding))
+          : null;
         const sameSpace =
           existing.embedding_version === EMBEDDING_VERSION &&
-          stored.length === incoming.length &&
-          incoming.length === EMBEDDING_DIM;
+          stored &&
+          stored.length === incoming.length;
         const sampleCountExpr = sameSpace ? "sample_count + 1" : "1";
-        const updated = sameSpace ? new Float32Array(stored.length) : incoming;
-        if (sameSpace)
-          for (let i = 0; i < stored.length; i++) updated[i] = 0.3 * incoming[i] + 0.7 * stored[i];
-        const updatedBuf = Buffer.from(updated.buffer, updated.byteOffset, updated.byteLength);
+        let updated = incoming;
+        if (sameSpace) {
+          const samples = Math.max(1, existing.sample_count || 1);
+          const similarity = stored.reduce((sum, value, i) => sum + value * incoming[i], 0);
+          if (samples >= 2 && similarity < 0.45) return existing;
+          const weight = Math.max(0.08, 1 / (samples + 1));
+          updated = normalizeEmbedding(
+            stored.map((value, i) => weight * incoming[i] + (1 - weight) * value)
+          );
+          if (!updated) return existing;
+        }
+        const updatedBuf = Buffer.from(updated.buffer);
         const finalEmail = normalizedEmail || existing.email || null;
         this.db
           .prepare(
@@ -12029,7 +12060,7 @@ class DatabaseManager {
         .prepare(
           "INSERT INTO speaker_profiles (display_name, email, embedding, embedding_version) VALUES (?, ?, ?, ?)"
         )
-        .run(name, normalizedEmail, embeddingBuffer, EMBEDDING_VERSION);
+        .run(name, normalizedEmail, Buffer.from(incoming.buffer), EMBEDDING_VERSION);
       return this.db
         .prepare("SELECT * FROM speaker_profiles WHERE id = ?")
         .get(result.lastInsertRowid);

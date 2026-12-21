@@ -90,6 +90,21 @@ async function speakerLoad({ modelPath, expectedFingerprint }) {
   };
 }
 
+function l2Normalize(vec) {
+  let sumSq = 0;
+  for (let i = 0; i < vec.length; i++) {
+    sumSq += vec[i] * vec[i];
+  }
+  const norm = Math.sqrt(sumSq);
+  if (!(norm > 0 && Number.isFinite(norm))) {
+    return null;
+  }
+  for (let i = 0; i < vec.length; i++) {
+    vec[i] /= norm;
+  }
+  return vec;
+}
+
 async function speakerExtract({ samplesBuffer, expectedModel }) {
   if (!speakerSession) throw new Error("speaker session not loaded");
 
@@ -109,17 +124,25 @@ async function speakerExtract({ samplesBuffer, expectedModel }) {
       throw new Error("Calibration model generation changed");
     fbank = computeFbank(samples);
     if (!fbank) return { embeddingBuffer: null };
-    const feeds = {
-      [speakerInputName]: new ort.Tensor("float32", fbank.features, [
-        1,
-        fbank.numFrames,
-        FBANK_NUM_MELS,
-      ]),
-    };
-    const results = await speakerSession.run(feeds);
-    const output = results[Object.keys(results)[0]];
-    const data = new Float32Array(output.data);
-    return { embeddingBuffer: data.buffer };
+    const inputTensor = new ort.Tensor("float32", fbank.features, [
+      1,
+      fbank.numFrames,
+      FBANK_NUM_MELS,
+    ]);
+    let results = null;
+    try {
+      results = await speakerSession.run({ [speakerInputName]: inputTensor });
+      const output = results[Object.keys(results)[0]];
+      const data = l2Normalize(new Float32Array(output.data));
+      return { embeddingBuffer: data ? data.buffer : null };
+    } finally {
+      inputTensor.dispose?.();
+      if (results) {
+        for (const tensor of Object.values(results)) {
+          tensor?.dispose?.();
+        }
+      }
+    }
   } finally {
     allSamples.fill(0);
     fbank?.features.fill(0);
@@ -251,10 +274,22 @@ async function textEmbed({ text }) {
     attention_mask: new ort.Tensor("int64", attentionMask, [1, length]),
     token_type_ids: new ort.Tensor("int64", tokenTypeIds, [1, length]),
   };
-  const results = await textSession.run(feeds);
-  const output = results.last_hidden_state ?? results.output_0;
-  const embedding = meanPoolAndNormalize(output.data, length, TEXT_EMBED_DIM);
-  return { embeddingBuffer: embedding.buffer };
+  let results = null;
+  try {
+    results = await textSession.run(feeds);
+    const output = results.last_hidden_state ?? results.output_0;
+    const embedding = meanPoolAndNormalize(output.data, length, TEXT_EMBED_DIM);
+    return { embeddingBuffer: embedding.buffer };
+  } finally {
+    for (const tensor of Object.values(feeds)) {
+      tensor?.dispose?.();
+    }
+    if (results) {
+      for (const tensor of Object.values(results)) {
+        tensor?.dispose?.();
+      }
+    }
+  }
 }
 
 async function textUnload() {

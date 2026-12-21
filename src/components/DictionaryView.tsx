@@ -4,10 +4,9 @@ import { MAX_SHERPA_HOTWORDS } from "../utils/sherpaHotwords";
 import { getParakeetModelInfo } from "../models/ModelRegistry";
 import { selectPolicyEffectiveSettings } from "../stores/settingsStore";
 import { useSettingsStore } from "../stores/settingsStore";
-import { usePolicySnapshot } from "../hooks/usePolicy";
-import { useManagedScopeResolution } from "../stores/enterpriseIdentityStore";
-import { resolveTranscriptionRoute } from "../helpers/transcriptionRoute";
 import {
+  Suspense,
+  lazy,
   useCallback,
   useEffect,
   useMemo,
@@ -25,7 +24,9 @@ import {
   PanelRight,
   Plus,
   Sparkles,
+  SquareSparkle,
   Upload,
+  Wand2,
 } from "./icons";
 import { Textarea } from "./ui/textarea";
 import { Button } from "./ui/button";
@@ -91,6 +92,13 @@ import { dictionaryWordKey, getDictionaryHintTiers } from "../utils/snippets";
 import { formatDictionaryPrompt, WHISPER_DECODER_PROMPT_CHARS } from "../utils/dictionaryPromptCap";
 
 import { workspaceCan } from "../lib/capabilities";
+import { usePolicySnapshot } from "../hooks/usePolicy";
+import { useManagedScopeResolution } from "../stores/enterpriseIdentityStore";
+import { isOpenRouterEndpoint, resolveTranscriptionRoute } from "../helpers/transcriptionRoute";
+import { MAX_CUSTOM_TRANSFORMS } from "../helpers/transforms";
+
+const TransformsView = lazy(() => import("./TransformsView"));
+const ToneStyleSection = lazy(() => import("./settings/ToneStyleSection"));
 
 interface DragonImportScope {
   workspaceId: string | null;
@@ -171,16 +179,45 @@ const isSharedList = (list: ListKey): boolean => list !== "all" && list !== "per
 const sameWord = (left: string, right: string): boolean =>
   dictionaryWordKey(left) === dictionaryWordKey(right);
 
-export default function DictionaryView(): ReactElement {
-  const listsOwner = useListsOwnerRevision();
-  return <DictionaryPage key={listsOwner} listsOwner={listsOwner} />;
+export type WritingTab = "dictionary" | "snippets" | "transforms" | "toneStyle";
+
+interface DictionaryViewProps {
+  onOpenCleanupSettings?: () => void;
+  requestedTab?: { id: number; tab: WritingTab } | null;
+  onRequestedTabHandled?: () => void;
 }
 
-function DictionaryPage({ listsOwner }: { listsOwner: number }): ReactElement {
+// Remounted when the personal lists start belonging to another account, which
+// closes any open editor or selection; an edit from the old instance carries
+// its owner and is refused.
+export default function DictionaryView({
+  onOpenCleanupSettings,
+  requestedTab,
+  onRequestedTabHandled,
+}: DictionaryViewProps): ReactElement {
+  const listsOwner = useListsOwnerRevision();
+  return (
+    <DictionaryPage
+      key={listsOwner}
+      listsOwner={listsOwner}
+      onOpenCleanupSettings={onOpenCleanupSettings}
+      requestedTab={requestedTab}
+      onRequestedTabHandled={onRequestedTabHandled}
+    />
+  );
+}
+
+function DictionaryPage({
+  onOpenCleanupSettings,
+  requestedTab,
+  onRequestedTabHandled,
+  listsOwner,
+}: DictionaryViewProps & { listsOwner: number }): ReactElement {
   const { t, i18n } = useTranslation();
   const customDictionary = useSettingsStore((settings) => settings.customDictionary);
   const updateStoredDictionary = useSettingsStore((settings) => settings.updateCustomDictionary);
   const snippets = useSettingsStore((settings) => settings.snippets);
+  const customTransformCount = useSettingsStore((settings) => settings.customTransforms.length);
   const updateCustomDictionary = useCallback(
     (changes: { add?: string[]; remove?: string[] }): void =>
       updateStoredDictionary(changes, listsOwner),
@@ -206,11 +243,12 @@ function DictionaryPage({ listsOwner }: { listsOwner: number }): ReactElement {
   const lastSyncedAt = useSharedDictionaryStore((state) => state.lastSyncedAt);
   const requestedList = useSharedDictionaryStore((state) => state.requestedList);
 
-  const [tab, setTab] = useState("dictionary");
+  const [tab, setTab] = useState<string>(requestedTab?.tab ?? "dictionary");
   const [list, setList] = useState<ListKey>(requestedList ?? "all");
   const [search, setSearch] = useState("");
   const [snippetSearch, setSnippetSearch] = useState("");
   const [createSnippetRequest, setCreateSnippetRequest] = useState(0);
+  const [createTransformRequest, setCreateTransformRequest] = useState(0);
   const [sort, setSort] = useState<SortKey>(readSort);
   const [rememberedTarget, setRememberedTarget] = useState<RememberedTarget | undefined>(
     readRememberedTarget
@@ -297,6 +335,12 @@ function DictionaryPage({ listsOwner }: { listsOwner: number }): ReactElement {
     useSharedDictionaryStore.getState().setRequestedList(null);
   }, [requestedList]);
 
+  useEffect(() => {
+    if (!requestedTab) return;
+    setTab(requestedTab.tab);
+    onRequestedTabHandled?.();
+  }, [requestedTab, onRequestedTabHandled]);
+
   const access = resolveSharedAccessState({
     status,
     signedIn: isSignedIn,
@@ -317,16 +361,25 @@ function DictionaryPage({ listsOwner }: { listsOwner: number }): ReactElement {
   );
   const personalDictation =
     useManagedScopeResolution("transcription", enterpriseTranscriptionSetupMode).kind === "manual";
-  const dictationEndpoint = useSettingsStore((settings) => {
+  const remoteIgnoredTarget = useSettingsStore((settings) => {
     const s = selectPolicyEffectiveSettings(settings, policyState);
     if (s.useLocalWhisper || s.cloudTranscriptionMode === "openwhispr") return null;
     const route = resolveTranscriptionRoute({ settings: s });
-    return route.transport === "http-batch" ? route.endpoint : null;
+    if (route.transport !== "http-batch") return null;
+    if (dictionaryReachesTranscriptionModel(route.endpoint, { model: route.model ?? "" })) {
+      return null;
+    }
+    if (isOpenRouterEndpoint(route.endpoint)) return "openrouter";
+    return route.model ? `model:${route.model}` : null;
   });
-  const dictionaryIgnored =
-    personalDictation &&
-    dictationEndpoint !== null &&
-    !dictionaryReachesTranscriptionModel(dictationEndpoint);
+  const remoteIgnoredNotice =
+    personalDictation && remoteIgnoredTarget
+      ? remoteIgnoredTarget === "openrouter"
+        ? t("dictionary.openRouterIgnoredNotice")
+        : t("dictionary.localModelIgnoredNotice", {
+            model: remoteIgnoredTarget.slice("model:".length),
+          })
+      : null;
   // The local sherpa model dictation runs, the way audioManager picks it.
   const localSherpaModel = useSettingsStore((settings) => {
     const s = selectPolicyEffectiveSettings(settings, policyState);
@@ -884,17 +937,28 @@ function DictionaryPage({ listsOwner }: { listsOwner: number }): ReactElement {
       <div
         className={cn(
           PAGE_CONTENT_WIDTH_CLASS,
-          "flex flex-col items-stretch justify-between gap-3 px-6 pt-6 @[640px]/dictionary:flex-row @[640px]/dictionary:items-center"
+          "flex flex-col items-stretch justify-between gap-3 px-6 pt-6 @[880px]/dictionary:flex-row @[880px]/dictionary:flex-wrap @[880px]/dictionary:items-center"
         )}
       >
-        <TabsList variant="pill" className="shrink-0 self-start">
-          <TabsTrigger value="dictionary" variant="pill">
-            <NotebookPen size={17} />
+        <TabsList
+          variant="pill"
+          className="shrink-0 self-start justify-start overflow-x-auto max-w-full"
+        >
+          <TabsTrigger value="dictionary" variant="pill" className="shrink-0">
+            <NotebookPen size={16} />
             {t("dictionary.tabDictionary")}
           </TabsTrigger>
-          <TabsTrigger value="snippets" variant="pill">
-            <PanelRight size={17} />
+          <TabsTrigger value="snippets" variant="pill" className="shrink-0">
+            <PanelRight size={16} />
             {t("dictionary.tabSnippets")}
+          </TabsTrigger>
+          <TabsTrigger value="transforms" variant="pill" className="shrink-0">
+            <Wand2 size={16} />
+            {t("writing.tabs.transforms")}
+          </TabsTrigger>
+          <TabsTrigger value="toneStyle" variant="pill" className="shrink-0">
+            <SquareSparkle size={16} />
+            {t("writing.tabs.toneStyle")}
           </TabsTrigger>
         </TabsList>
         {tab === "dictionary" && (
@@ -928,6 +992,20 @@ function DictionaryPage({ listsOwner }: { listsOwner: number }): ReactElement {
             onNewSnippet={() => setCreateSnippetRequest((count) => count + 1)}
           />
         )}
+        {tab === "transforms" &&
+          customTransformCount > 0 &&
+          customTransformCount < MAX_CUSTOM_TRANSFORMS && (
+            <div className="flex min-w-0 items-center justify-end">
+              <Button
+                size="sm"
+                onClick={() => setCreateTransformRequest((count) => count + 1)}
+                className="h-8 gap-1.5 px-3.5 text-xs"
+              >
+                <Plus size={14} />
+                {t("transforms.newTransform")}
+              </Button>
+            </div>
+          )}
       </div>
 
       <TabsContent
@@ -1086,10 +1164,8 @@ function DictionaryPage({ listsOwner }: { listsOwner: number }): ReactElement {
             )}
 
             {/* ─── Provider notices ─── */}
-            {dictionaryIgnored ? (
-              <p className="text-xs text-primary/45 leading-relaxed">
-                {t("dictionary.openRouterIgnoredNotice")}
-              </p>
+            {remoteIgnoredNotice ? (
+              <p className="text-xs text-primary/45 leading-relaxed">{remoteIgnoredNotice}</p>
             ) : localSherpaNotice ? (
               <p className="text-xs text-primary/45 leading-relaxed">{localSherpaNotice}</p>
             ) : (
@@ -1105,6 +1181,28 @@ function DictionaryPage({ listsOwner }: { listsOwner: number }): ReactElement {
 
       <TabsContent value="snippets" className="flex-1 min-h-0 mt-0 overflow-y-auto">
         <SnippetsView search={snippetSearch} createRequest={createSnippetRequest} />
+      </TabsContent>
+
+      <TabsContent value="transforms" className="flex-1 min-h-0 mt-0 overflow-y-auto">
+        {tab === "transforms" && (
+          <Suspense fallback={null}>
+            <TransformsView
+              onOpenCleanupSettings={() => onOpenCleanupSettings?.()}
+              createRequest={createTransformRequest}
+              onCreateRequestHandled={() => setCreateTransformRequest(0)}
+            />
+          </Suspense>
+        )}
+      </TabsContent>
+
+      <TabsContent value="toneStyle" className="flex-1 min-h-0 mt-0 overflow-y-auto">
+        {tab === "toneStyle" && (
+          <Suspense fallback={null}>
+            <div className={cn(PAGE_CONTENT_WIDTH_CLASS, "px-6 py-5")}>
+              <ToneStyleSection onOpenCleanupSettings={() => onOpenCleanupSettings?.()} />
+            </div>
+          </Suspense>
+        )}
       </TabsContent>
     </Tabs>
   );

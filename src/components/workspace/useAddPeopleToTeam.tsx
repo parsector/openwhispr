@@ -308,7 +308,7 @@ export interface PeopleAddMenuProps {
   teamspace: AddToTeamspace;
   /** Whichever button opened a menu, which the teamspace controller hands focus back to. */
   openerRef: RefObject<HTMLElement | null>;
-  /** Create team with selected, which opens the form or the paywall; the page decides which. */
+  /** Ask the page to open the form for the selected people. */
   onCreateTeam: () => void;
 }
 

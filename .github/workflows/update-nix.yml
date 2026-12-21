@@ -6,11 +6,12 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
-  pull-requests: write
+  contents: read
+  pull-requests: read
 
 jobs:
   update-nix:
+    if: false # No fork publishing job for this target.
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7

@@ -79,7 +79,7 @@ test("current-version cache alone cannot enroll a voice for matching", (t) => {
   );
 });
 
-test("labeling a stale profile replaces its voice in place, then blends as before", (t) => {
+test("labeling a stale profile replaces its voice in place and rejects invalid updates", (t) => {
   const db = createDb(t);
   if (!db) return;
   const id = insertProfile(db, "Alice", { email: "alice@example.com", samples: 12 });
@@ -89,12 +89,14 @@ test("labeling a stale profile replaces its voice in place, then blends as befor
   assert.equal(enrolled.email, "alice@example.com");
   assert.equal(enrolled.embedding_version, EMBEDDING_VERSION);
   assert.equal(enrolled.sample_count, 1);
-  assert.deepEqual([...new Set(valuesOf(enrolled))], [1]);
-
-  const blended = db.upsertSpeakerProfile("Alice", null, voice(EMBEDDING_DIM, 0));
+  assert.ok(Math.abs(Math.hypot(...valuesOf(enrolled)) - 1) < 1e-6);
+  const rejected = db.upsertSpeakerProfile("Alice", null, voice(EMBEDDING_DIM, 0));
+  assert.equal(rejected.sample_count, 1);
+  assert.deepEqual(rejected.embedding, enrolled.embedding);
+  const blended = db.upsertSpeakerProfile("Alice", null, voice(EMBEDDING_DIM, 2));
   assert.equal(blended.sample_count, 2);
   assert.equal(valuesOf(blended).length, EMBEDDING_DIM);
-  assert.ok(Math.abs(valuesOf(blended)[0] - 0.7) < 1e-6);
+  assert.ok(Math.abs(valuesOf(blended)[0] - 1 / Math.sqrt(EMBEDDING_DIM)) < 1e-6);
 });
 
 // Explicit cache maintenance is separate from human identity and enrollment.

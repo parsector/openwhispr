@@ -1214,11 +1214,7 @@ describe('runChatTurn', () => {
       ].join('\n'),
     );
     const getCandidateNotes = jest.fn(
-      (): ChatCandidateNotes => ({
-        notes: [meeting, PRICING],
-        total: 2,
-        transcriptMatchIds: [3],
-      }),
+      (): ChatCandidateNotes => ({ notes: [meeting, PRICING], total: 2, transcriptMatchIds: [3] }),
     );
     const deps = makeDeps({ getCandidateNotes, getNoteTranscript });
 

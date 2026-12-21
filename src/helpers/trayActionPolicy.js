@@ -1,3 +1,4 @@
+import { meetingAttendeeRefusalKey } from "./meetingAttendeePolicy.js";
 // The pill's command menu hides Ask assistant when it cannot run; the tray always
 // shows it, and only this renderer can open the panel. This decides what it does
 // with the request, and the message it explains a refusal with. Keys resolve
@@ -21,10 +22,12 @@ const policyRefusal = (policyResolved, restrictedKey) =>
 
 /** A meeting start the main process refused under policy, by its refusal code. */
 export const meetingStartRefusalKey = (code) =>
-  code === "POLICY_UNRESOLVABLE"
-    ? TRAY_REFUSAL_KEYS.policyUnresolved
-    : TRAY_REFUSAL_KEYS.meetingRecordingDisabled;
-
+  meetingAttendeeRefusalKey(code) ??
+  (code === "POLICY_PARTICIPANT_NOTIFICATION_REQUIRED"
+    ? "notes.meeting.participantNoticeRefused"
+    : code === "POLICY_UNRESOLVABLE"
+      ? "common.policyUnresolved"
+      : "notes.meeting.recordingDisabledByOrg");
 /** The pill menu hides Ask Assistant without the agent, and while a panel owns the pill. */
 export function resolveTrayAssistantAction({
   agentAllowed,

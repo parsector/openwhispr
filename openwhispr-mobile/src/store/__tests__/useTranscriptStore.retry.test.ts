@@ -85,6 +85,10 @@ jest.mock('@/store/useAuthStore', () => ({
   useAuthStore: { getState: () => ({ user: null }) },
 }));
 
+jest.mock('@/lib/appsflyer', () => ({
+  logTranscriptionCompleted: mockLogTranscriptionCompleted,
+}));
+
 jest.mock('../../../modules/audio-tools/src', () => ({
   AudioTools: {
     isAvailable: jest.fn(() => true),
@@ -232,7 +236,10 @@ describe('useTranscriptStore retry support', () => {
       }),
     );
     expect(useTranscriptStore.getState().transcripts).toHaveLength(1);
-    expect(mockLogTranscriptionCompleted).not.toHaveBeenCalled();
+    expect(mockLogTranscriptionCompleted).toHaveBeenCalledWith({
+      source: 'keyboard',
+      provider: 'cloud',
+    });
   });
 
   it('keeps the translation target on a failed keyboard row', async () => {
@@ -409,17 +416,20 @@ describe('useTranscriptStore retry support', () => {
       }),
     );
     expect(mockAudioToolsCleanup).toHaveBeenCalledWith(['file://tmp/retry.wav']);
-    expect(mockLogTranscriptionCompleted).not.toHaveBeenCalled();
+    expect(mockLogTranscriptionCompleted).toHaveBeenCalledWith({
+      source: 'file',
+      provider: 'local',
+    });
   });
 });
 
-describe('useTranscriptStore first-pass transcription never emits product events', () => {
+describe('useTranscriptStore first-pass AppsFlyer events', () => {
   it.each([
     { source: 'keyboard' as const, provider: 'cloud' as const },
     { source: 'recording' as const, provider: 'local' as const },
     { source: 'file' as const, provider: 'cloud' as const },
   ])(
-    'persists without reporting a $source transcription completed by $provider',
+    'logs a persisted $source transcription completed by $provider',
     async ({ source, provider }) => {
       await useTranscriptStore.getState().addTranscript({
         id: `${source}-${provider}`,
@@ -429,7 +439,7 @@ describe('useTranscriptStore first-pass transcription never emits product events
       });
 
       expect(mockSaveTranscripts).toHaveBeenCalledTimes(1);
-      expect(mockLogTranscriptionCompleted).not.toHaveBeenCalled();
+      expect(mockLogTranscriptionCompleted).toHaveBeenCalledWith({ source, provider });
     },
   );
 

@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Writing now groups dictionary entries, snippets, rewrites and per-app rules. Ukrainian is available as a desktop language.
+- Meeting recording adds participant notices, shared microphones, self-hosted transcription and queued summaries.
+
+### Fixed
+
+- Desktop sign-in callbacks verify the initiating session. Model pickers refresh local inventories while preserving saved choices.
+- Removed the remaining desktop referrals and billing targets.
+
 ## [1.17.3] - 2026-12-15
 
 ### Fixed

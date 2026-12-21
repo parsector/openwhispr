@@ -149,7 +149,9 @@ export function mergeSessionDiarization(params: {
           incoming,
           params.unknownNumberHighWater,
           true,
-          params.noteScope
+          params.noteScope,
+          params.splitLiveSpeakers,
+          params.reconciledLiveSpeakerIds
         ),
         ...sessionRows.slice(1),
         ...laterRows,
@@ -163,7 +165,9 @@ export function mergeSessionDiarization(params: {
     incoming,
     params.unknownNumberHighWater,
     true,
-    params.noteScope
+    params.noteScope,
+    params.splitLiveSpeakers,
+    params.reconciledLiveSpeakerIds
   );
   return {
     segments: complete([...existing.slice(0, seededCount), ...mergedRows, ...laterRows]),

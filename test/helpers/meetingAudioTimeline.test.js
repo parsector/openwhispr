@@ -15,6 +15,9 @@ const createWatchdog = require("../../src/helpers/meetingSystemAudioWatchdog");
 const createMeetingSystemAudioHandover = require("../../src/helpers/meetingSystemAudioHandover");
 
 const micGate = require("../../src/helpers/meetingMicGate");
+const { createSustainedSystemAudioDetector } = require("../../src/helpers/meetingDiarizationInput");
+const { sendMeetingStreamingAudio } = require("../../src/helpers/meetingStreamingProviders");
+const { localBufferEntry } = require("../../src/helpers/meetingLocalChunk");
 
 // Execute the real IPC closures with only their native/network boundaries replaced.
 const ipcPath = path.join(__dirname, "../../src/helpers/ipcHandlers.js");
@@ -103,9 +106,10 @@ function harness({ native = true, local = false } = {}) {
     fs: {
       createWriteStream: (spoolPath, options) => {
         spools.push({ spoolPath, options });
+        const isMicSpool = path.basename(spoolPath).startsWith("ow-diarize-raw-mic-");
         const stream = new Writable({
           write(buffer, _encoding, done) {
-            pcm.push(buffer);
+            if (!isMicSpool) pcm.push(buffer);
             done();
           },
         });
@@ -114,6 +118,14 @@ function harness({ native = true, local = false } = {}) {
       },
     },
     meetingSystemAudioHeard: false,
+    meetingAnySystemAudioHeard: false,
+    meetingSustainedSystemAudio: createSustainedSystemAudioDetector(),
+    _meetingHallucinationGuard: { recordAudioActivity() {} },
+    MEETING_PCM_BYTES_PER_MS: 48,
+    silenceWarningsCancelled: 0,
+    clearMeetingSystemAudioSilenceTimer() {
+      context.silenceWarningsCancelled += 1;
+    },
     dropMeetingMicDiarizationCapture() {},
     ...micGate,
     sendMeetingStreamingAudio,
@@ -451,12 +463,6 @@ test("a meeting restriction drops native audio before transcription, speaker ana
 
 const { Writable } = require("node:stream");
 
-const {
-  sendMeetingStreamingAudio,
-} = require("../../src/helpers/meetingStreamingProviders");
-
-const { localBufferEntry } = require("../../src/helpers/meetingLocalChunk");
-
 const privateTemp = path.resolve("private-temp");
 
 // The spool holds the remote side of every recorded meeting; on Linux the system
@@ -468,7 +474,7 @@ test("the raw system audio spool is written to the private temp dir, readable by
   run.chunk(100);
   assert.equal(run.spools.length, 1);
   assert.equal(path.dirname(run.spools[0].spoolPath), privateTemp);
-  assert.match(path.basename(run.spools[0].spoolPath), /^ow-diarize-raw-\d+\.pcm$/);
+  assert.match(path.basename(run.spools[0].spoolPath), /^ow-diarize-raw-\d+-[a-z0-9]+\.pcm$/);
   assert.equal(run.spools[0].options?.mode, 0o600);
 });
 
@@ -483,6 +489,7 @@ test("a spool error preserves live audio, discards the partial file and resets a
     meetingMicDiarizationStream: null,
     meetingDiarizationSegments: [],
     meetingRetractedMicSegments: [],
+    saveOneOnOneVoiceprint() {},
   });
   const stop = vm.runInContext(
     `${section("const finishMeetingPcm =", "const attachMeetingStreamingHandlers =")}
@@ -539,6 +546,7 @@ test("a late chunk arriving while finishMeetingPcm is ending does not error or d
     meetingMicDiarizationStream: null,
     meetingDiarizationSegments: [],
     meetingRetractedMicSegments: [],
+    saveOneOnOneVoiceprint() {},
   });
   const stop = vm.runInContext(
     `${section("const finishMeetingPcm =", "const attachMeetingStreamingHandlers =")}
@@ -618,6 +626,54 @@ test("Sarvam keeps native, buffered renderer and replay audio on the local speak
   assert.equal(bytes(run.live), 2200 * 48);
 });
 
+test("captureClock tracks gaps for all meeting providers, not just Sarvam", async () => {
+  const run = harness({ native: false });
+  await run.start();
+  run.context.meetingConnectionOptions = { provider: "openai-realtime" };
+  run.at(1000);
+  run.chunk(100);
+  run.at(11100); // 10 s gap
+  run.chunk(100);
+  const clock = run.context.meetingClockByPcm.get(run.context.meetingDiarizationStream);
+  assert.ok(clock, "non-Sarvam providers must also populate captureClock");
+  assert.equal(clock.elapsedMs(100, true), 100);
+  assert.equal(clock.elapsedMs(100), 10100);
+});
+
+test("a transient Slack ping during an in-person meeting does not discard mic diarization capture", async () => {
+  let droppedMic = false;
+  const run = harness({ native: false });
+  run.context.dropMeetingMicDiarizationCapture = () => {
+    droppedMic = true;
+  };
+  await run.start();
+  run.at(1000);
+  // 500 ms of audible system audio (e.g., notification ping) is below the 2 s threshold.
+  const loudChunk = Buffer.alloc(48000);
+  for (let i = 0; i < loudChunk.length; i += 2) loudChunk.writeInt16LE(4000, i);
+  run.context.meetingConnectionOptions = { provider: "openai-realtime" };
+  run.rendererSend(loudChunk, "system", 1500);
+  assert.equal(run.context.meetingSystemAudioHeard, false);
+  assert.equal(droppedMic, false);
+
+  // Sustained audible system audio (>= 2000 ms cumulative) marks the call as underway.
+  run.rendererSend(loudChunk, "system", 2000);
+  run.rendererSend(loudChunk, "system", 2500);
+  run.rendererSend(loudChunk, "system", 3000);
+  assert.equal(run.context.meetingSystemAudioHeard, true);
+  assert.equal(droppedMic, true);
+});
+
+test("raw diarization PCM spool is skipped when diarization is disabled", async () => {
+  const run = harness({ native: false });
+  run.context.resolveDiarizationEnabled = () => false;
+  await run.start();
+  run.at(1000);
+  run.chunk(100);
+  assert.equal(run.spools.length, 0);
+  assert.equal(run.context.meetingDiarizationStream, null);
+});
+
 test("macOS dates the first Sarvam system sample alongside renderer audio, including after a restart", async () => {
   const { SarvamMeetingStreaming } = require("../../src/helpers/sarvamRealtimeStreaming");
   const run = harness();
@@ -640,6 +696,8 @@ test("macOS dates the first Sarvam system sample alongside renderer audio, inclu
   run.watchdog.start({ systemAudioStrategy: "native", watchesDelivery: true });
   run.at(101000);
   run.chunk(1000);
+  // Already a confirmed call, so only the system track is spooled.
+  run.context.meetingSystemAudioHeard = true;
   run.rendererSend(Buffer.alloc(48000, 1), "mic", 101000);
   system.emitFinal("remote first", 0.1);
   mic.emitFinal("then the microphone", 0.4);
@@ -930,6 +988,144 @@ for (const provider of ["deepgram", "corti", "elevenLabs"]) {
     assert.deepEqual(recovered.timestamps, [10100]);
   });
 }
+
+test("real watchdog recovery preserves the missing seconds for diarization, live ID and streaming", async () => {
+  const run = harness();
+  await run.start();
+  run.watchdog.start({ systemAudioStrategy: "native", watchesDelivery: true });
+  run.chunk();
+  run.watchdog.tick();
+  for (const at of [2000, 4000, 6000, 8000]) {
+    run.at(at);
+    run.watchdog.tick();
+  }
+  await new Promise(setImmediate);
+  run.at(8250);
+  run.chunk();
+  // The first samples are 8.25s apart, leaving 8.15s between the two 100ms reads.
+  for (const buffers of [run.pcm, run.live, run.streamed]) {
+    assert.equal(bytes(buffers), 400800);
+    assert.ok(buffers.slice(1, -1).every((buffer) => buffer.every((value) => value === 0)));
+    assert.ok(buffers.every((buffer) => buffer.length <= 48000));
+  }
+  assert.equal(run.observed.length, 2);
+  assert.equal(run.watchdogChunks.length, 2);
+  assert.equal(run.echo.length, 2);
+  assert.equal(run.aec.length, 2);
+  assert.equal(run.context.meetingSendCounts.system, 2);
+  run.watchdog.stop();
+});
+
+test("any system sound answers the silence warning, but only sustained sound makes it a call", async () => {
+  const run = harness();
+  await run.start();
+  run.chunk(500, true);
+  assert.equal(run.context.silenceWarningsCancelled, 0);
+  run.chunk(500);
+  assert.equal(run.context.silenceWarningsCancelled, 1);
+  assert.equal(run.context.meetingSystemAudioHeard, false);
+  run.at(500);
+  run.chunk(1500);
+  assert.equal(run.context.meetingSystemAudioHeard, true);
+});
+
+test("normal jitter, buffered bursts and actual silence never insert synthetic audio", async () => {
+  const run = harness();
+  await run.start();
+  run.chunk();
+  run.at(2500);
+  run.chunk(1000, true);
+  run.chunk(1500);
+  assert.equal(bytes(run.pcm), 124800);
+  assert.equal(run.pcm.length, 3);
+});
+
+test("repeated recovery pads only the remaining deficit and a new capture resets the timeline", async () => {
+  const run = harness();
+  await run.start();
+  run.watchdog.start({ systemAudioStrategy: "native", watchesDelivery: true });
+  run.chunk();
+  run.at(2000);
+  await run.restart();
+  run.at(2200);
+  run.chunk(100, true);
+  run.at(3000);
+  await run.restart();
+  run.at(3500);
+  run.chunk();
+  assert.equal(bytes(run.pcm), 172800);
+  run.watchdog.stop();
+  await run.start();
+  run.at(100000);
+  run.chunk();
+  assert.equal(bytes(run.pcm), 177600);
+});
+
+test("a restart before the first packet does not move the first-packet anchor", async () => {
+  const run = harness();
+  await run.start();
+  run.watchdog.start({ systemAudioStrategy: "native", watchesDelivery: true });
+  run.at(2000);
+  await run.restart();
+  run.at(3000);
+  run.chunk();
+  assert.equal(bytes(run.pcm), 4800);
+  assert.equal(run.context.meetingDiarizationStartedAt, 2900);
+});
+
+test("other native platform helpers keep their existing idle-gap behavior", async () => {
+  const run = harness({ native: false });
+  await run.start();
+  run.watchdog.start({ systemAudioStrategy: "wasapi-loopback" });
+  run.chunk();
+  run.at(10000);
+  await run.restart();
+  run.chunk();
+  assert.equal(bytes(run.pcm), 9600);
+});
+
+test("local transcription excludes synthetic silence while diarization retains the gap", async () => {
+  const run = harness({ local: true });
+  await run.start();
+  run.watchdog.start({ systemAudioStrategy: "native", watchesDelivery: true });
+  run.chunk();
+  run.at(10000);
+  await run.restart();
+  run.chunk();
+  assert.equal(bytes(run.context.meetingLocalBuffers.system.map(({ buffer }) => buffer)), 9600);
+  assert.equal(bytes(run.pcm), 484800);
+});
+
+test("restarts without packets are padded only once when audio finally arrives", async () => {
+  const run = harness();
+  await run.start();
+  run.watchdog.start({ systemAudioStrategy: "native", watchesDelivery: true });
+  run.chunk();
+  run.at(2000);
+  await run.restart();
+  run.at(12000);
+  await run.restart();
+  run.at(15000);
+  run.chunk();
+  run.chunk();
+  assert.equal(bytes(run.pcm), 729600);
+  assert.equal(run.observed.length, 3);
+});
+
+test("a long recovery uses bounded reusable silence rather than a gap-sized allocation", async () => {
+  const run = harness();
+  await run.start();
+  run.watchdog.start({ systemAudioStrategy: "native", watchesDelivery: true });
+  run.chunk();
+  run.at(2000);
+  await run.restart();
+  run.at(3600000);
+  run.chunk();
+  assert.equal(bytes(run.pcm), 172804800);
+  const silence = run.pcm.slice(1, -1);
+  assert.ok(silence.every((buffer) => buffer.length <= 48000));
+  assert.equal(new Set(silence.map((buffer) => buffer.buffer)).size, 1);
+});
 
 test("the macOS tap keeps its arrival anchor for providers that time the mic at arrival", () => {
   const createTimeline = require("../../src/helpers/meetingAudioTimeline");

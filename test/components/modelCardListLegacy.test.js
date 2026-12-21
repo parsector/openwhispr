@@ -24,6 +24,10 @@ function findElement(node, predicate) {
   return predicate(node) ? node : findElement(node.props?.children, predicate);
 }
 
+// The card's selection is an overlay button inside the card root.
+const selectionButton = (card) =>
+  findElement(card, (node) => node.type === "button" && "aria-pressed" in node.props);
+
 async function loadModelCardList(t) {
   installBrowserGlobals(t);
   const container = installHookDom(t);
@@ -98,7 +102,8 @@ test("legacy metadata permits selection, download and deletion", async (t) => {
     findElement(downloaded, (node) => node.props?.children === "models.legacy"),
     null
   );
-  downloaded.props.onClick();
+  assert.equal(selectionButton(downloaded).props["aria-disabled"], undefined);
+  selectionButton(downloaded).props.onClick();
   assert.deepEqual(selected, ["retired"]);
   const remove = findElement(
     downloaded,
@@ -117,7 +122,8 @@ test("legacy metadata permits selection, download and deletion", async (t) => {
 
   const current = await card({ ...CURRENT, isDownloaded: true }, false);
   assert.equal(current.props["aria-disabled"], undefined);
+  assert.equal(selectionButton(current).props["aria-disabled"], undefined);
   assert.equal(current.props.title, undefined);
-  current.props.onClick();
+  selectionButton(current).props.onClick();
   assert.deepEqual(selected, ["retired", "current"]);
 });

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useSyncExternalStore } from "react";
 import { useAuth } from "./useAuth";
 import { withSessionRefresh } from "../lib/auth";
 import {
@@ -65,6 +65,31 @@ async function fetchUsageResponse(): Promise<UsageResponse> {
   });
 }
 
+let listenerUsers = 0;
+let stopListeners: (() => void) | null = null;
+
+function retainUsageListeners(): () => void {
+  if (listenerUsers++ === 0) {
+    const handleUsageChanged = () => {
+      void loadUsage(fetchUsageResponse, { force: true });
+    };
+    window.addEventListener("usage-changed", handleUsageChanged);
+    const unsubscribeSyncEvent = window.electronAPI?.onSyncEvent?.(({ name }) => {
+      if (name === "usage-changed") handleUsageChanged();
+    });
+    stopListeners = () => {
+      window.removeEventListener("usage-changed", handleUsageChanged);
+      unsubscribeSyncEvent?.();
+    };
+  }
+  return () => {
+    if (--listenerUsers === 0) {
+      stopListeners?.();
+      stopListeners = null;
+    }
+  };
+}
+
 export function useUsage(): UseUsageResult | null {
   const { isSignedIn, isLoaded, user } = useAuth();
   const snapshot = useSyncExternalStore(subscribeUsage, getUsageState);
@@ -81,14 +106,7 @@ export function useUsage(): UseUsageResult | null {
     if (!isLoaded || !accountId) return;
 
     void loadUsage(fetchUsageResponse);
-
-    const handleUsageChanged = () => {
-      void loadUsage(fetchUsageResponse, { force: true });
-    };
-    window.addEventListener("usage-changed", handleUsageChanged);
-    return () => {
-      window.removeEventListener("usage-changed", handleUsageChanged);
-    };
+    return retainUsageListeners();
   }, [isLoaded, accountId]);
 
   const refetch = useCallback(() => loadUsage(fetchUsageResponse, { force: true }), []);

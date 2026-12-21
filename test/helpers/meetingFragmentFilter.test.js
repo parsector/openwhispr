@@ -21,7 +21,14 @@ const {
 const {
   fragmentFilterLanguages,
   isWrongScriptFragment,
+  createMeetingHallucinationGuard,
 } = require("../../src/helpers/meetingFragmentFilter");
+const {
+  MAX_FRESH_CHUNK_MS,
+  bufferEntriesDurationMs,
+  describeLocalChunk,
+} = require("../../src/helpers/meetingLocalChunk");
+const { isSystemEchoCandidate } = require("../../src/helpers/meetingMicHoldback");
 
 test("a short fragment in a script the meeting language doesn't use is dropped", () => {
   for (const fragment of ["어.", "Да.", "うん。", "是啊。", "음."]) {
@@ -62,6 +69,7 @@ test("rows without letters are kept", () => {
 test("any of the user's languages makes its script expected", () => {
   assert.equal(isWrongScriptFragment("Да.", ["en", "ru"]), false);
   assert.equal(isWrongScriptFragment("어.", ["en", "ru"]), true);
+  assert.equal(isWrongScriptFragment("어.", ["es", "eu"]), true);
 });
 
 test("region codes count as their base language", () => {
@@ -144,13 +152,20 @@ function streamingHarness({ language, spokenLanguages, onSegment = () => {} }) {
     fragmentFilterLanguages,
     isWrongScriptFragment,
     textLength: (value) => value.length,
-    debugLogger: { debug() {}, error() {} },
+
+    _meetingHallucinationGuard: createMeetingHallucinationGuard({
+      languages: fragmentFilterLanguages({ language, spokenLanguages }),
+    }),
+    debugLogger: { debug() {} },
     meetingEchoLeakDetector: { isMicProbablyRenderBleed: () => false },
+    isSystemEchoCandidate,
     shouldSuppressMicTranscriptSegment: () => noSuppression,
     shouldSkipDuplicateMicSegment: () => false,
     hasRiskyMicDuplicateProfile: () => false,
     removePendingMicFinalsFor: () => [],
     removeRacingMicEntriesFor: () => [],
+    gatewayLimitTimer: null,
+    clearTimeout,
     clearMeetingSystemAudioSilenceTimer() {},
     stopMeetingSystemAudioWatchdog() {},
     flushPendingMeetingMicChunks() {},
@@ -174,6 +189,7 @@ function streamingHarness({ language, spokenLanguages, onSegment = () => {} }) {
     )}
     ${sliceBetween("const drainMeetingStream = ", "const resetMeetingStreamingState = ")}
     ${sliceBetween("const disconnectMeetingStreaming = ", "const clearMeetingSystemAudioSilenceTimer = ")}
+    ${sliceBetween("const abandonsLocalBacklog = ", "const dropMeetingMicDiarizationCapture = ")}
     ${sliceBetween("const stopMeetingTranscription = ", "const meetingTranscriptionLifecycle = ")}
     this.attach = attachMeetingStreamingHandlers;
     this.stop = stopMeetingTranscription;`,
@@ -201,10 +217,12 @@ function streamingHarness({ language, spokenLanguages, onSegment = () => {} }) {
     get finals() {
       return accepted.map((segment) => segment.text);
     },
+    guard: context._meetingHallucinationGuard,
     finish,
     finishOnStop(source, text) {
       const streaming = streams[source];
       streaming.audioBytesSent = 1;
+      streaming._audibleThroughBytes = 1;
       streaming.ws = {
         readyState: 1,
         send() {
@@ -330,12 +348,16 @@ function localHarness({ language, text }) {
       _audioFeaturePolicy: { activeFailure: () => null },
       _resolveWhisperVadOptions: () => ({}),
       whisperManager: { transcribeLocalWhisper: async () => ({ success: true, text }) },
+      _meetingHallucinationGuard: createMeetingHallucinationGuard({
+        languages: fragmentFilterLanguages({ language }),
+      }),
     },
-    describeLocalChunk: require("../../src/helpers/meetingLocalChunk").describeLocalChunk,
+    describeLocalChunk,
     meetingConnectionOptions: { language },
     fragmentFilterLanguages,
-    isWrongScriptFragment,
     Buffer,
+    MAX_FRESH_CHUNK_MS,
+    bufferEntriesDurationMs,
     meetingLocalBuffers: {
       mic: [
         require("../../src/helpers/meetingLocalChunk").localBufferEntry(Buffer.alloc(4800), {
@@ -349,6 +371,10 @@ function localHarness({ language, text }) {
       ],
     },
     meetingLocalCapture: { mic: { start: null, end: null }, system: { start: null, end: null } },
+    isSystemEchoCandidate,
+    shouldSuppressMicTranscriptSegment: () => ({ suppress: false }),
+    shouldSkipDuplicateMicSegment: () => false,
+    hasRiskyMicDuplicateProfile: () => false,
     meetingLocalProvider: "whisper",
     meetingLocalModel: "base",
     meetingLocalLanguage: language,
@@ -361,9 +387,6 @@ function localHarness({ language, text }) {
     debugLogger: { debug() {}, error() {} },
     removePendingMicFinalsFor: () => [],
     textLength: (value) => value.length,
-    shouldSuppressMicTranscriptSegment: () => ({ suppress: false }),
-    shouldSkipDuplicateMicSegment: () => false,
-    hasRiskyMicDuplicateProfile: () => false,
     meetingLocalWin: null,
     removeRacingMicEntriesFor: () => [],
     sendMeetingFinalSegment: (segment) => finals.push(segment.text),
@@ -409,4 +432,14 @@ const {
 test("an unsupported Sarvam language uses auto detection for short replies", () => {
   const options = { provider: "sarvam-realtime", language: "fr", spokenLanguages: ["en"] };
   assert.equal(isWrongScriptFragment("हाँ", fragmentFilterLanguages(options)), false);
+});
+
+test("streamed finals without end timestamps are not dropped by local-silence cross-check", () => {
+  const run = streamingHarness({ language: "en" });
+  const now = Date.now();
+  for (let t = now - 2000; t < now + 2000; t += 100) {
+    run.guard.recordAudioActivity("system", t, t + 100, 0.0004, 0.002);
+  }
+  run.finish("system", "Let's finalize the schedule today.");
+  assert.deepEqual(run.finals, ["Let's finalize the schedule today."]);
 });

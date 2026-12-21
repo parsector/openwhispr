@@ -4,6 +4,7 @@ import { en as enPrompts } from "../../locales/prompts";
 import { getLanguageInstruction } from "../../utils/languageSupport";
 import { splitSharedDictionaryWords } from "../../utils/snippets";
 import type { ChineseScriptTarget } from "../../utils/chineseScript";
+import type { EnglishVariantTarget } from "../../utils/englishSpelling";
 import {
   PROMPT_KINDS,
   PLAIN_TEXT_RESPONSE_SUFFIX,
@@ -18,12 +19,15 @@ export interface ResolvePromptOptions {
   uiLanguage?: string;
   language?: string;
   cleanupScript?: ChineseScriptTarget;
+  cleanupEnglishVariant?: EnglishVariantTarget;
   customDictionary?: string[];
   targetLanguageLabel?: string;
+  /** Request-local template; an empty string selects the shipped default. */
+  promptTemplate?: string;
 }
 
 export function resolvePrompt(kind: PromptKind, opts: ResolvePromptOptions): string {
-  const custom = useSettingsStore.getState().customPrompts[kind];
+  const custom = opts.promptTemplate ?? useSettingsStore.getState().customPrompts[kind];
   const template = custom || getDefaultPromptText(kind, opts.uiLanguage);
   return applySubstitutions(template, opts);
 }
@@ -69,6 +73,23 @@ export function appendPlainTextResponseSuffix(prompt: string, requireDisposition
 // (lib/prompts.ts), which builds the Cloud prompt; change both together.
 function cleanupScriptInstruction(script: ChineseScriptTarget): string {
   return `Use ${script === "simplified" ? "Simplified" : "Traditional"} characters for Chinese passages. Preserve the speaker's wording and regional vocabulary. Keep each passage in its original language, including English and Japanese.`;
+}
+
+// Auto-detect with an English variant preference: spelling for English passages
+// only, never a single output language, so mixed speech isn't translated. English
+// in every locale. A verbatim copy of openwhispr-api's
+// cleanupEnglishVariantInstruction (lib/prompts.ts); change both together.
+function cleanupEnglishVariantInstruction(
+  variant: EnglishVariantTarget,
+  includeOriginalLanguageGuard = true
+): string {
+  const core =
+    variant === "en-GB"
+      ? 'Use British English spelling conventions for English passages, replacing American spellings (e.g., "colour" not "color", "organise" not "organize", "centre" not "center", "defence" not "defense", "analyse" not "analyze").'
+      : 'Use American English spelling conventions for English passages, replacing British spellings (e.g., "color" not "colour", "organize" not "organise", "center" not "centre", "defense" not "defence", "analyze" not "analyse").';
+  return includeOriginalLanguageGuard
+    ? `${core} Keep each passage in its original language.`
+    : core;
 }
 
 // Teammates' words are data another person controls, so they never join the
@@ -118,12 +139,26 @@ function applySubstitutions(template: string, opts: ResolvePromptOptions): strin
 // them. Tuned cleanup models get the same lines after their own base line.
 export function appendLanguageAndDictionary(
   prompt: string,
-  opts: Pick<ResolvePromptOptions, "language" | "cleanupScript" | "customDictionary" | "uiLanguage">
+  opts: Pick<
+    ResolvePromptOptions,
+    "language" | "cleanupScript" | "cleanupEnglishVariant" | "customDictionary" | "uiLanguage"
+  >
 ): string {
-  const langInstruction =
-    opts.language === "auto" && opts.cleanupScript
-      ? cleanupScriptInstruction(opts.cleanupScript)
-      : getLanguageInstruction(opts.language);
+  let langInstruction: string;
+  const normalizedLanguage = opts.language?.trim().toLowerCase();
+  const isAuto = !normalizedLanguage || normalizedLanguage === "auto";
+  if (isAuto && (opts.cleanupScript || opts.cleanupEnglishVariant)) {
+    const parts: string[] = [];
+    if (opts.cleanupScript) parts.push(cleanupScriptInstruction(opts.cleanupScript));
+    if (opts.cleanupEnglishVariant) {
+      parts.push(cleanupEnglishVariantInstruction(opts.cleanupEnglishVariant, !opts.cleanupScript));
+    }
+    langInstruction = parts.join(" ");
+  } else if (normalizedLanguage === "en" && opts.cleanupEnglishVariant) {
+    langInstruction = getLanguageInstruction(opts.cleanupEnglishVariant);
+  } else {
+    langInstruction = getLanguageInstruction(opts.language);
+  }
   const withLanguage = langInstruction ? `${prompt}\n\n${langInstruction}` : prompt;
   return appendDictionarySuffix(withLanguage, opts.customDictionary, opts.uiLanguage);
 }

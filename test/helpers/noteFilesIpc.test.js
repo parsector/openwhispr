@@ -3,6 +3,9 @@ const createTempDir = require("../lib/tempDir");
 // Drives the real IPC handlers and the real mirror against a temp directory.
 // Most cases use an in-memory stand-in; deletion-result coverage also runs the
 // real SQLite database so tombstones and relocated rows follow production rules.
+const { createSessionOwners } = require("./harness/sessionOwners");
+const { withDevicePolicy } = require("./harness/devicePolicy");
+const { readSource } = require("./harness/sourceText");
 const test = require("node:test");
 
 const assert = require("node:assert/strict");
@@ -1158,9 +1161,18 @@ for (const transition of ["account switch", "scope sign-out", "token sign-out"])
   });
 }
 
+function mockQuitRequire(closeMediaPlayer) {
+  return (name) => {
+    assert.equal(name, "./src/helpers/mediaPlayer", "unexpected shutdown dependency");
+    return { close: closeMediaPlayer };
+  };
+}
+
 for (const mode of ["normal", "update", "held delete"]) {
   const updating = mode === "update";
-  test(`${mode} quit synchronously drains queued and deferred note writes once`, async () => {
+  // Every quit, an update's included, also ends a live meeting as app-quit in
+  // the audit log while its windows are still open.
+  test(`${mode} quit synchronously drains queued and deferred note writes once and closes the audit session`, async (t) => {
     await enableMirror();
     await invoke("db-upsert-note-from-cloud", { id: 100, content: "body at quit" });
     const db = target.databaseManager;
@@ -1171,7 +1183,7 @@ for (const mode of ["normal", "update", "held delete"]) {
       return record(...args);
     };
     target.noteFiles.writeNote({ ...db.getNote(101), content: "local body at quit" });
-    const source = fs.readFileSync(path.join(__dirname, "../../main.js"), "utf8");
+    const source = readSource("main.js");
     const listener = source.slice(
       source.indexOf("  let isShuttingDown = false;"),
       source.indexOf("\n}\n\nfunction performSyncTeardown")
@@ -1181,7 +1193,10 @@ for (const mode of ["normal", "update", "held delete"]) {
     let prevented = false;
     let exited = false;
     let bodyAtExit;
+    let auditCloses = 0;
+    const closeMediaPlayer = t.mock.fn();
     const context = {
+      require: mockQuitRequire(closeMediaPlayer),
       app: {
         on: (event, callback) => callbacks.set(event, callback),
         exit: () => {
@@ -1190,7 +1205,7 @@ for (const mode of ["normal", "update", "held delete"]) {
         },
       },
       ipcHandlers: target,
-      meetingAuditLog: null,
+      meetingAuditLog: {closeOpenSession: () => {auditCloses++;}},
       mcpClientManager: null,
       agentPresetScheduler: null,
       agentJobManager: null,
@@ -1260,6 +1275,8 @@ for (const mode of ["normal", "update", "held delete"]) {
     assert.match(fs.readFileSync(fileOf(101), "utf8"), /local body at quit$/);
     const recordsAtQuit = records;
     await settle();
+    assert.equal(auditCloses, 1);
+    assert.equal(closeMediaPlayer.mock.callCount(), 1);
     assert.equal(
       records,
       recordsAtQuit + (mode === "held delete" ? 1 : 0),
@@ -1270,6 +1287,88 @@ for (const mode of ["normal", "update", "held delete"]) {
     if (mode === "held delete") assert.match(bodyAtExit, /body from held delete$/);
   });
 }
+
+test("before-quit stops in-flight meeting starts before closing the meeting audit log", async (t) => {
+  const source = readSource("main.js");
+  const listener = source.slice(
+    source.indexOf("  let isShuttingDown = false;"),
+    source.indexOf("\n}\n\nfunction performSyncTeardown")
+  );
+  const teardown = source.slice(source.indexOf("function performSyncTeardown()"));
+  const callbacks = new Map();
+  const order = [];
+  let releaseStop;
+  const stopPending = new Promise((resolve) => {
+    releaseStop = resolve;
+  });
+  let exited = false;
+  const closeMediaPlayer = t.mock.fn();
+  const context = {
+    require: mockQuitRequire(closeMediaPlayer),
+    mcpClientManager: null, agentPresetScheduler:null, agentJobManager:null, stopLocalMcp() {},
+    app: {
+      on: (event, callback) => callbacks.set(event, callback),
+      exit: () => {
+        exited = true;
+      },
+    },
+    ipcHandlers: {
+      _noteFilesSync: { flushSync: () => {} },
+      _cleanupTextEditMonitor: () => {},
+      stopMeetingStartsForQuit: async () => {
+        order.push("stopStarts:begin");
+        await stopPending;
+        order.push("stopStarts:end");
+      },
+    },
+    sidecarRegistry: { shutdownAll: async () => {} },
+    meetingAuditLog: {
+      closeOpenSession: async () => {
+        order.push("audit:close");
+      },
+    },
+    updateManager: { isQuittingForUpdate: false, cleanup: () => {} },
+    windowManager: null,
+    isLiveWindow: () => false,
+    setTimeout: () => 0,
+    clearTimeout: () => {},
+    globalShortcut: { unregisterAll: () => {} },
+    clearPendingNoteDeepLink: () => {},
+  };
+  for (const name of [
+    "registryLoader",
+    "disposeRegistryIpc",
+    "wakeRewarmTimer",
+    "whisperManager",
+    "authBridgeServer",
+    "cliBridge",
+    "hotkeyManager",
+    "globeKeyManager",
+    "windowsKeyManager",
+    "linuxKeyManager",
+    "meetingDetectionEngine",
+    "googleCalendarManager",
+    "microsoftCalendarManager",
+    "appleCalendarManager",
+    "calendarReminderScheduler",
+    "audioTapManager",
+    "linuxPortalAudioManager",
+    "windowsLoopbackAudioManager",
+    "meetingAecManager",
+    "textEditMonitor",
+    "managedDevicePolicy",
+  ])
+    context[name] = null;
+  require("node:vm").runInNewContext(`${listener}\n${teardown}`, context);
+  callbacks.get("before-quit")({ preventDefault: () => {} });
+  await Promise.resolve();
+  assert.deepEqual(order, ["stopStarts:begin"]);
+  releaseStop();
+  await settle();
+  assert.deepEqual(order, ["stopStarts:begin", "stopStarts:end", "audit:close"]);
+  assert.equal(closeMediaPlayer.mock.callCount(), 1);
+  assert.equal(exited, true);
+});
 
 test("real local folder deletion cleans unmigrated tombstones omitted from live result IDs", async (t) => {
   const db = useRealDatabase(t);
@@ -1621,10 +1720,6 @@ for (const [firstName, secondName] of [
 // Drives the real IPC handlers and the real mirror against a temp directory.
 // Most cases use an in-memory stand-in; deletion-result coverage also runs the
 // real SQLite database so tombstones and relocated rows follow production rules.
-const { createSessionOwners } = require("./harness/sessionOwners");
-
-const { withDevicePolicy } = require("./harness/devicePolicy");
-
 const sessionOwners = createSessionOwners();
 
 const userData = createTempDir(path.join(os.tmpdir(), "openwhispr-note-files-scope-"));
@@ -1920,88 +2015,6 @@ test("account repairs wait for the saved destination and export after window rec
   assert.ok(transcript);
   assert.match(fs.readFileSync(transcript, "utf8"), /Dana/);
   assert.equal(state.pendingAccountRepairNoteIds.size, 0);
-});
-
-test("before-quit stops in-flight meeting starts before closing the meeting audit log", async () => {
-  const source = fs.readFileSync(path.join(__dirname, "../../main.js"), "utf8");
-  const listener = source.slice(
-    source.indexOf("  let isShuttingDown = false;"),
-    source.indexOf("\n}\n\nfunction performSyncTeardown")
-  );
-  const teardown = source.slice(source.indexOf("function performSyncTeardown()"));
-  const callbacks = new Map();
-  const order = [];
-  let releaseStop;
-  const stopPending = new Promise((resolve) => {
-    releaseStop = resolve;
-  });
-  let exited = false;
-  const context = {
-    app: {
-      on: (event, callback) => callbacks.set(event, callback),
-      exit: () => {
-        exited = true;
-      },
-    },
-    ipcHandlers: {
-      _noteFilesSync: { flushSync: () => {} },
-      _cleanupTextEditMonitor: () => {},
-      stopMeetingStartsForQuit: async () => {
-        order.push("stopStarts:begin");
-        await stopPending;
-        order.push("stopStarts:end");
-      },
-    },
-    sidecarRegistry: { shutdownAll: async () => {} },
-    meetingAuditLog: {
-      closeOpenSession: async () => {
-        order.push("audit:close");
-      },
-    },
-    mcpClientManager: null,
-    agentPresetScheduler: null,
-    agentJobManager: null,
-    updateManager: { isQuittingForUpdate: false, cleanup: () => {} },
-    windowManager: null,
-    isLiveWindow: () => false,
-    setTimeout: () => 0,
-    clearTimeout: () => {},
-    globalShortcut: { unregisterAll: () => {} },
-    clearPendingNoteDeepLink: () => {},
-    stopLocalMcp: () => {},
-  };
-  for (const name of [
-    "registryLoader",
-    "disposeRegistryIpc",
-    "wakeRewarmTimer",
-    "whisperManager",
-    "authBridgeServer",
-    "cliBridge",
-    "hotkeyManager",
-    "globeKeyManager",
-    "windowsKeyManager",
-    "linuxKeyManager",
-    "meetingDetectionEngine",
-    "googleCalendarManager",
-    "microsoftCalendarManager",
-    "appleCalendarManager",
-    "calendarReminderScheduler",
-    "audioTapManager",
-    "linuxPortalAudioManager",
-    "windowsLoopbackAudioManager",
-    "meetingAecManager",
-    "textEditMonitor",
-    "managedDevicePolicy",
-  ])
-    context[name] = null;
-  require("node:vm").runInNewContext(`${listener}\n${teardown}`, context);
-  callbacks.get("before-quit")({ preventDefault: () => {} });
-  await Promise.resolve();
-  assert.deepEqual(order, ["stopStarts:begin"]);
-  releaseStop();
-  await settle();
-  assert.deepEqual(order, ["stopStarts:begin", "stopStarts:end", "audit:close"]);
-  assert.equal(exited, true);
 });
 
 for (const timing of ["before", "after"]) {

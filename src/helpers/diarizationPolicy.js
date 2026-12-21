@@ -115,9 +115,20 @@ const CONSOLIDATION_MIN_MARGIN = 0.08;
 
 // Only consolidate a pair when the acoustic evidence is decisive in both
 // directions. A count is a target for review, never a reason to force a merge.
-async function consolidateClusters(segments, expectedCount, wavPath, embeddings, signal) {
+async function consolidateClusters(
+  segments,
+  expectedCount,
+  wavPath,
+  embeddings,
+  signal,
+  { profiles = [], liveSpeakerState, autoConsolidate = false } = {}
+) {
   const producedCount = new Set(segments.map((segment) => segment.speaker)).size;
-  if (!expectedCount || producedCount <= expectedCount || !embeddings?.extractClusterCentroids) {
+  if (
+    producedCount < 2 ||
+    (!autoConsolidate && (!expectedCount || producedCount <= expectedCount)) ||
+    !embeddings?.extractClusterCentroids
+  ) {
     return { segments, producedCount, finalCount: producedCount };
   }
   let centroids;
@@ -128,6 +139,35 @@ async function consolidateClusters(segments, expectedCount, wavPath, embeddings,
   }
   if (!(centroids instanceof Map)) return { segments, producedCount, finalCount: producedCount };
   const ids = [...new Set(segments.map((segment) => segment.speaker))];
+  // A requested count cannot overrule two independently observed voices.
+  // Vectors from the gateway are never passed as local recognition evidence.
+  const identities = [
+    profiles
+      .filter((p) => p.voice_usable === 1 && p.embedding)
+      .map((p) =>
+        Buffer.isBuffer(p.embedding)
+          ? new Float32Array(
+              p.embedding.buffer.slice(
+                p.embedding.byteOffset,
+                p.embedding.byteOffset + p.embedding.length
+              )
+            )
+          : p.embedding
+      ),
+    Object.values(liveSpeakerState || {})
+      .map((s) => s.embedding)
+      .filter(Boolean),
+  ];
+  const nearest = (id, voices) => {
+    const vector = centroids.get(id);
+    return voices
+      .map((v, index) => ({
+        index,
+        score: v.length === vector.length ? embeddings.cosineSimilarity(vector, v) : 0,
+      }))
+      .filter((match) => match.score >= require("./speakerDecisionThresholds").effectiveFloor())
+      .sort((a, b) => b.score - a.score)[0]?.index;
+  };
   const scores = (id) =>
     ids
       .filter((other) => other !== id && centroids.has(other))
@@ -158,8 +198,28 @@ async function consolidateClusters(segments, expectedCount, wavPath, embeddings,
   proposals.sort((a, b) => b.score - a.score);
   const replacements = new Map();
   for (const proposal of proposals) {
-    if (producedCount - replacements.size <= expectedCount) break;
+    if (producedCount - replacements.size <= (expectedCount || 1)) break;
     if (replacements.has(proposal.keep) || replacements.has(proposal.remove)) continue;
+    if (
+      identities.some((voices) => {
+        const first = nearest(proposal.keep, voices);
+        const second = nearest(proposal.remove, voices);
+        return first != null && second != null && first !== second;
+      })
+    )
+      continue;
+    const left = centroids.get(proposal.keep);
+    const right = centroids.get(proposal.remove);
+    if (left.length !== right.length) continue;
+    const sum = Array.from(left, (v, i) => v + right[i]);
+    const norm = Math.hypot(...sum);
+    if (!Number.isFinite(norm) || !norm) continue;
+    centroids = new Map(centroids);
+    centroids.set(
+      proposal.keep,
+      Float32Array.from(sum, (x) => x / norm)
+    );
+    centroids.delete(proposal.remove);
     replacements.set(proposal.remove, proposal.keep);
   }
   const result = segments.map((segment) =>
@@ -167,10 +227,100 @@ async function consolidateClusters(segments, expectedCount, wavPath, embeddings,
       ? { ...segment, speaker: replacements.get(segment.speaker) }
       : segment
   );
-  return { segments: result, producedCount, finalCount: producedCount - replacements.size };
+  return {
+    segments: result,
+    producedCount,
+    finalCount: producedCount - replacements.size,
+    centroids,
+  };
+}
+
+// Reserve human choices first. Two competing clusters within the calibrated
+// margin leave the identity unassigned, independent of transcript order.
+function reserveProfiles(rows, vectors, candidates, similarity, margin) {
+  const name = (value) => value?.trim().normalize("NFKC").toLowerCase();
+  const ids = new Set();
+  const names = new Set();
+  for (const row of rows) {
+    if (!require("./speakerAssignmentPolicy").isSpeakerLocked(row)) continue;
+    ids.add(row.speakerAssignment?.profileId ?? row.speakerDecision?.acceptedProfileId);
+    if (row.speakerName) names.add(name(row.speakerName));
+  }
+  const scores = Object.entries(vectors)
+    .flatMap(([speaker, vector]) => {
+      if (
+        !rows.some(
+          (row) =>
+            row.speaker === speaker && !require("./speakerAssignmentPolicy").isSpeakerLocked(row)
+        )
+      )
+        return [];
+      return candidates
+        .map(({ profile, voice }) => ({
+          speaker,
+          profile,
+          score: similarity(new Float32Array(vector), voice),
+        }))
+        .filter((p) => Number.isFinite(p.score))
+        .sort((a, b) => b.score - a.score)
+        .slice(0, 1);
+    })
+    .sort((a, b) => b.score - a.score);
+  const owners = new Map();
+  for (const current of scores) {
+    const { profile, speaker } = current;
+    const key = name(profile.display_name);
+    if (ids.has(profile.id) || names.has(key)) continue;
+    ids.add(profile.id);
+    names.add(key);
+    if (
+      scores.some(
+        (other) =>
+          other !== current &&
+          (other.profile.id === profile.id || name(other.profile.display_name) === key) &&
+          Math.abs(other.score - current.score) < margin
+      )
+    )
+      continue;
+    owners.set(speaker, profile.id);
+  }
+  return owners;
+}
+
+const VOICE_MATCH_SIMILARITY = 0.6;
+// A loudspeaker plays the remote side into the room's microphone, where it
+// clusters as one more person. Remote speech is cut out of the turns of any mic
+// voice that matches a remote one, and what is left stays: clustering can put
+// the echo and someone in the room in one turn. With the zh-en CAM++ on
+// synthesized two-in-room calls, echo scored 0.69 or more against the remote
+// voice and people in the room 0.57 at most.
+function cutRemoteEcho(segments, centroids, { remoteTurns, remoteVoices, similarity }) {
+  const echoVoices = new Set(
+    [...centroids.keys()].filter((speaker) =>
+      remoteVoices.some(
+        (voice) => similarity(centroids.get(speaker), voice) >= VOICE_MATCH_SIMILARITY
+      )
+    )
+  );
+  return segments.flatMap((segment) =>
+    echoVoices.has(segment.speaker)
+      ? remoteTurns.reduce(
+          (parts, turn) =>
+            parts
+              .flatMap((part) => [
+                { ...part, end: Math.min(part.end, turn.start) },
+                { ...part, start: Math.max(part.start, turn.end) },
+              ])
+              .filter((part) => part.end - part.start >= MIN_CLUSTER_TOTAL_SECONDS),
+          [segment]
+        )
+      : [segment]
+  );
 }
 
 module.exports = {
+  cutRemoteEcho,
+  reserveProfiles,
   CONSOLIDATION_MIN_SIMILARITY,
   CONSOLIDATION_MIN_MARGIN,
   DEFAULT_CLUSTER_THRESHOLD,

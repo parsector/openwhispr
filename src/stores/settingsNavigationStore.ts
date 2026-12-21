@@ -1,4 +1,5 @@
 import { createStore } from "zustand/vanilla";
+import type { WritingTab } from "../components/DictionaryView";
 import { LEGACY_SUB_TAB, SECTION_ALIASES, type SettingsSectionType } from "../lib/settingsNav";
 
 export type { SettingsSectionType };
@@ -83,6 +84,7 @@ interface NavigationState {
   openTeamspace: ((localSpaceId: number) => void) | null;
   openIntegrations: ((section: string) => void) | null;
   openPeopleNote: ((noteId: number, rowId: string) => void) | null;
+  openVocabulary: ((tab: WritingTab) => void) | null;
 }
 
 // A private instance belongs to one host. Construction reads but never writes
@@ -133,6 +135,7 @@ export function createSettingsNavigationStore(
     openTeamspace: null,
     openIntegrations: null,
     openPeopleNote: null,
+    openVocabulary: null,
     gpuBannerDismissed: (() => {
       try {
         return localStorage.getItem("gpuBannerDismissedUnified") === "true";

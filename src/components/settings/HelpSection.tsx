@@ -16,7 +16,7 @@ import { openExternalLink } from "../../utils/externalLinks";
 import logger from "../../utils/logger";
 import { requestSignIn } from "../../utils/requestSignIn";
 import { BookOpen, Check, Copy, ExternalLink, Mail } from "../icons";
-import { BillingBlock, BillingBox, BillingRow, PillButton } from "./billing/BillingUi";
+import { HelpBlock, HelpBox, HelpRow, PillButton } from "./HelpControls";
 
 function DiscordIcon({ className }: { className?: string }): ReactElement {
   return (
@@ -41,7 +41,7 @@ function LinkRow({
 }): ReactElement {
   const titleId = useId();
   return (
-    <BillingRow>
+    <HelpRow>
       <div className="flex min-w-0 items-center gap-3">
         <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-surface-tertiary text-primary/80">
           {icon}
@@ -63,7 +63,7 @@ function LinkRow({
       >
         {action}
       </PillButton>
-    </BillingRow>
+    </HelpRow>
   );
 }
 
@@ -96,7 +96,7 @@ export default function HelpSection(): ReactElement {
         <p className="text-sm text-secondary">{t("settingsModal.sections.help.description")}</p>
       </header>
 
-      <BillingBox>
+      <HelpBox>
         <LinkRow
           icon={<BookOpen className="size-4" />}
           title={t("help.helpCenter.title")}
@@ -104,10 +104,10 @@ export default function HelpSection(): ReactElement {
           action={t("help.open")}
           url={HELP_CENTER_URL}
         />
-      </BillingBox>
+      </HelpBox>
 
-      <BillingBlock title={t("help.feedback.title")}>
-        <BillingBox>
+      <HelpBlock title={t("help.feedback.title")}>
+        <HelpBox>
           {
             <div className="flex flex-col gap-4 p-5">
               <div className="flex flex-col gap-1">
@@ -144,11 +144,11 @@ export default function HelpSection(): ReactElement {
               </div>
             </div>
           }
-        </BillingBox>
-      </BillingBlock>
+        </HelpBox>
+      </HelpBlock>
 
-      <BillingBlock title={t("help.community.title")}>
-        <BillingBox>
+      <HelpBlock title={t("help.community.title")}>
+        <HelpBox>
           <LinkRow
             icon={
               <img
@@ -171,8 +171,8 @@ export default function HelpSection(): ReactElement {
             action={t("help.community.discord.action")}
             url={DISCORD_URL}
           />
-        </BillingBox>
-      </BillingBlock>
+        </HelpBox>
+      </HelpBlock>
     </div>
   );
 }

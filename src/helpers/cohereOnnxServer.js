@@ -1,12 +1,15 @@
+const fs = require("node:fs");
 const path = require("node:path");
 const debugLogger = require("./debugLogger");
 const { createAbortError } = require("./abortError");
 const { computeTranscriptionTimeoutMs } = require("./transcriptionTimeout");
 const { runLocalModelOperation, localModelOperationSignal } = require("./localModelPolicyGate");
+const { lowerWindowsInferencePriority } = require("./windowsInferencePriority");
 
 const WORKER_SCRIPT = path.join(__dirname, "..", "workers", "cohereOnnxWorker.js");
-const LOAD_TIMEOUT_MS = 60_000;
+const LOAD_TIMEOUT_MS = 120_000;
 const IDLE_UNLOAD_MS = 15 * 60 * 1000;
+const STOP_TIMEOUT_MS = 2000;
 const FLOAT32_BYTES_PER_SECOND = 16000 * 4;
 
 let cachedOrtAvailable = null;
@@ -19,8 +22,16 @@ function isOnnxRuntimeBindingAvailable() {
     return false;
   }
   try {
-    require.resolve("onnxruntime-node");
-    cachedOrtAvailable = true;
+    const pkgPath = require.resolve("onnxruntime-node/package.json");
+    const bindingPath = path.join(
+      path.dirname(pkgPath),
+      "bin",
+      "napi-v6",
+      process.platform,
+      process.arch,
+      "onnxruntime_binding.node"
+    );
+    cachedOrtAvailable = fs.existsSync(bindingPath);
   } catch {
     cachedOrtAvailable = false;
   }
@@ -42,6 +53,7 @@ class CohereOnnxServer {
     this.pending = new Map();
     this.nextRequestId = 1;
     this.idleTimer = null;
+    this.keepResident = false;
     this.maxConcurrentDecodes = 1;
     this._availabilityCheck = options.availabilityCheck || isOnnxRuntimeBindingAvailable;
     this._forkWorker = options.forkWorker || null;
@@ -74,9 +86,20 @@ class CohereOnnxServer {
     }
   }
 
+  setKeepResident(keepResident) {
+    const next = Boolean(keepResident);
+    if (this.keepResident === next) return;
+    this.keepResident = next;
+    if (next) {
+      this._clearIdleTimer();
+    } else if (this.ready && !this.startupPromise && this.activeTranscriptions.size === 0) {
+      this._resetIdleTimer();
+    }
+  }
+
   _resetIdleTimer() {
     this._clearIdleTimer();
-    if (!this.ready || this.activeTranscriptions.size > 0) return;
+    if (this.keepResident || !this.ready || this.activeTranscriptions.size > 0) return;
     this.idleTimer = setTimeout(() => {
       this.idleTimer = null;
       if (this.activeTranscriptions.size === 0 && !this.startupPromise) {
@@ -87,11 +110,18 @@ class CohereOnnxServer {
     this.idleTimer.unref?.();
   }
 
-  async _spawnWorker() {
+  async _spawnWorker(stopSignal) {
     if (this.child && this.port) return;
 
     if (this._forkWorker) {
       const { child, port } = await this._forkWorker(WORKER_SCRIPT);
+      if (stopSignal?.aborted) {
+        try {
+          port?.close();
+        } catch {}
+        await this._terminateChild(child);
+        throw createAbortError("Cohere ONNX server stopped");
+      }
       this.child = child;
       this.port = port;
       port.on("message", (event) => this._onMessage(event.data ?? event));
@@ -105,7 +135,7 @@ class CohereOnnxServer {
       serviceName: "openwhispr-cohere-onnx",
       stdio: "pipe",
       env: { ...process.env },
-      execArgv: ["--max-old-space-size=512"],
+      execArgv: ["--max-old-space-size=1024"],
     });
 
     const forwardLog = (chunk) => {
@@ -128,6 +158,10 @@ class CohereOnnxServer {
       child.once("spawn", onSpawn);
       child.once("error", onError);
     });
+    if (stopSignal?.aborted) {
+      await this._terminateChild(child);
+      throw createAbortError("Cohere ONNX server stopped");
+    }
 
     const { port1, port2 } = new MessageChannelMain();
     port1.on("message", (event) => this._onMessage(event.data));
@@ -137,6 +171,7 @@ class CohereOnnxServer {
 
     this.child = child;
     this.port = port1;
+    lowerWindowsInferencePriority(child.pid);
     debugLogger.info("Cohere ONNX worker spawned", { pid: child.pid });
   }
 
@@ -161,8 +196,7 @@ class CohereOnnxServer {
     this.port = null;
   }
 
-  _onExit(child, code) {
-    if (child !== this.child) return;
+  _resetWorkerState(error) {
     this._clearIdleTimer();
     this.child = null;
     this._closePort();
@@ -170,13 +204,17 @@ class CohereOnnxServer {
     this.modelName = null;
     this.modelDir = null;
 
-    const err = new Error(`Cohere ONNX worker exited unexpectedly (code ${code})`);
     for (const entry of this.pending.values()) {
       clearTimeout(entry.timeout);
       if (entry.onAbort) entry.signal?.removeEventListener("abort", entry.onAbort);
-      entry.reject(err);
+      entry.reject(error);
     }
     this.pending.clear();
+  }
+
+  _onExit(child, code) {
+    if (child !== this.child) return;
+    this._resetWorkerState(new Error(`Cohere ONNX worker exited unexpectedly (code ${code})`));
   }
 
   _request(method, payload, { timeoutMs, signal } = {}) {
@@ -227,24 +265,41 @@ class CohereOnnxServer {
 
   _killWorker(reason = "Cohere ONNX worker restarted") {
     const child = this.child;
-    this._clearIdleTimer();
-    this.child = null;
-    this._closePort();
-    this.ready = false;
-    this.modelName = null;
-    this.modelDir = null;
-    const err = new Error(reason);
-    for (const entry of this.pending.values()) {
-      clearTimeout(entry.timeout);
-      if (entry.onAbort) entry.signal?.removeEventListener("abort", entry.onAbort);
-      entry.reject(err);
-    }
-    this.pending.clear();
-    if (child) {
+    this._resetWorkerState(reason instanceof Error ? reason : new Error(reason));
+    if (!child) return this.stoppingPromise ?? Promise.resolve();
+    const previous = this.stoppingPromise;
+    const stopping = (
+      previous ? previous.then(() => this._terminateChild(child)) : this._terminateChild(child)
+    ).finally(() => {
+      if (this.stoppingPromise === stopping) this.stoppingPromise = null;
+    });
+    this.stoppingPromise = stopping;
+    return stopping;
+  }
+
+  _terminateChild(child) {
+    if (!child) return Promise.resolve();
+    if (typeof child.once !== "function" || child.pid === undefined) {
       try {
         child.kill();
       } catch {}
+      return Promise.resolve();
     }
+    return new Promise((resolve) => {
+      const finish = () => {
+        clearTimeout(timer);
+        child.removeListener?.("exit", finish);
+        resolve();
+      };
+      const timer = setTimeout(finish, STOP_TIMEOUT_MS);
+      timer.unref?.();
+      child.once("exit", finish);
+      try {
+        if (child.kill() === false) finish();
+      } catch {
+        finish();
+      }
+    });
   }
 
   async start(modelName, modelDir) {
@@ -260,7 +315,20 @@ class CohereOnnxServer {
   }
 
   async _policyAllowedStart(modelName, modelDir, stopSignal) {
-    if (this.stoppingPromise) await this.stoppingPromise;
+    while (this.startupPromise || this.stoppingPromise) {
+      if (this.stoppingPromise) await this.stoppingPromise;
+      if (stopSignal.aborted) throw createAbortError("Cohere ONNX server stopped");
+      if (this.startupPromise) {
+        if (
+          this.starting?.modelName === modelName &&
+          this.starting?.modelDir === modelDir &&
+          !this.starting.stopSignal?.aborted
+        ) {
+          return this.startupPromise;
+        }
+        await this.startupPromise.catch(() => {});
+      }
+    }
     if (stopSignal.aborted) throw createAbortError("Cohere ONNX server stopped");
 
     if (this.ready && this.child && this.modelName === modelName && this.modelDir === modelDir) {
@@ -268,23 +336,20 @@ class CohereOnnxServer {
       return true;
     }
 
-    if (this.startupPromise) {
-      if (this.starting?.modelName === modelName && this.starting?.modelDir === modelDir) {
-        return this.startupPromise;
-      }
-      await this.startupPromise.catch(() => {});
-    }
-
     if (!this.isAvailable()) {
       throw new Error(
-        "Cohere Transcribe 2 Nano requires ONNX Runtime, which is unavailable on this architecture."
+        "Cohere Transcribe 2 requires ONNX Runtime, which is unavailable on this architecture."
       );
     }
 
-    this.starting = { modelName, modelDir };
+    this._clearIdleTimer();
+    this.ready = false;
+    this.modelName = null;
+    this.modelDir = null;
+    this.starting = { modelName, modelDir, stopSignal };
     this.startupPromise = (async () => {
       try {
-        await this._spawnWorker();
+        await this._spawnWorker(stopSignal);
         await this._request(
           "load",
           { modelDir },
@@ -296,7 +361,7 @@ class CohereOnnxServer {
         this._resetIdleTimer();
         return true;
       } catch (error) {
-        this._killWorker();
+        await this._killWorker();
         throw error;
       } finally {
         this.startupPromise = null;
@@ -341,39 +406,7 @@ class CohereOnnxServer {
     this.stopController = new AbortController();
     const startup = this.startupPromise;
     this.activeTranscriptions.clear();
-    this._clearIdleTimer();
-
-    const child = this.child;
-    const port = this.port;
-    this.child = null;
-    this.port = null;
-    this.ready = false;
-    this.modelName = null;
-    this.modelDir = null;
-
-    for (const entry of this.pending.values()) {
-      clearTimeout(entry.timeout);
-      if (entry.onAbort) entry.signal?.removeEventListener("abort", entry.onAbort);
-      entry.reject(createAbortError("Cohere ONNX server stopped"));
-    }
-    this.pending.clear();
-
-    this.stoppingPromise = (async () => {
-      try {
-        try {
-          port?.close();
-        } catch {}
-        if (child) {
-          try {
-            child.kill();
-          } catch {}
-        }
-      } finally {
-        this.stoppingPromise = null;
-      }
-    })();
-
-    await this.stoppingPromise;
+    await this._killWorker(createAbortError("Cohere ONNX server stopped"));
     await startup?.catch(() => {});
   }
 

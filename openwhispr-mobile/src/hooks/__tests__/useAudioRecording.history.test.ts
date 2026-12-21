@@ -18,6 +18,7 @@ jest.mock('@/lib/captureLease', () => ({
   acquireCaptureLease: jest.fn(),
   releaseCaptureLease: jest.fn(),
   isCaptureLeaseHeld: jest.fn(() => false),
+  isDictationLeaseHeld: jest.fn(() => false),
 }));
 
 // permissions.ts re-exports the alert helper, which reaches nativewind through
@@ -88,16 +89,12 @@ const transcribed = (text: string): Awaited<ReturnType<typeof transcribeAndClean
     transcription: { duration: 1, provider: 'cloud' },
   }) as Awaited<ReturnType<typeof transcribeAndCleanup>>;
 
-async function recordAndStop(
-  options: UseAudioRecordingOptions,
-  beforeStop = () => {},
-): Promise<{ stopError: unknown }> {
+async function recordAndStop(options: UseAudioRecordingOptions): Promise<{ stopError: unknown }> {
   const { result } = renderHook(() => useAudioRecording(options));
   await act(async () => {
     await result.current.startRecording();
   });
   mockRecorder.isRecording = true;
-  beforeStop();
   let stopError: unknown;
   await act(async () => {
     await result.current.stopRecording().catch((error: unknown) => {
@@ -555,31 +552,26 @@ it('saves spokenDurationMs from speech analysis on completed and failed recordin
 });
 
 it('falls back to elapsed recording time when speech analysis returns null or zero duration', async () => {
-  let now = 10_000;
-  const nowSpy = jest.spyOn(Date, 'now').mockImplementation(() => now);
+  const nowSpy = jest.spyOn(Date, 'now');
   try {
-    now = 10_000;
+    nowSpy.mockReturnValueOnce(10_000).mockReturnValueOnce(12_750);
     jest.mocked(analyzeSpeechActivity).mockResolvedValueOnce(null);
     mockTranscribe.mockResolvedValueOnce(transcribed('Elapsed null VAD'));
 
-    await recordAndStop({}, () => {
-      now = 12_750;
-    });
+    await recordAndStop({});
 
     expect(mockAddTranscript).toHaveBeenLastCalledWith(
       expect.objectContaining({ spokenDurationMs: 2750 }),
     );
 
-    now = 20_000;
+    nowSpy.mockReturnValueOnce(20_000).mockReturnValueOnce(24_100);
     jest.mocked(analyzeSpeechActivity).mockResolvedValueOnce({
       noSpeechLikely: false,
       durationMs: 0,
     } as Awaited<ReturnType<typeof analyzeSpeechActivity>>);
     mockTranscribe.mockResolvedValueOnce(transcribed('Elapsed zero VAD'));
 
-    await recordAndStop({}, () => {
-      now = 24_100;
-    });
+    await recordAndStop({});
 
     expect(mockAddTranscript).toHaveBeenLastCalledWith(
       expect.objectContaining({ spokenDurationMs: 4100 }),

@@ -75,9 +75,12 @@ test("Prompt Studio preserves agent policy and default versus edited cleanup sem
         load(id) {
           if (id === "\0prompt-studio-react") {
             return `
+              export const useRef = current => ({ current });
+              export const useCallback = callback => callback;
               export function useState(initial) {
                 const value = initial === "current" ? "test"
-                  : initial === "default prompt" ? globalThis.__editedCleanupPrompt ?? initial
+                  : initial === null && globalThis.__editedCleanupPrompt
+                    ? { kind: "cleanup", text: globalThis.__editedCleanupPrompt }
                   : typeof initial === "function" ? initial() : initial;
                 return [value, () => {}];
               }
@@ -253,10 +256,8 @@ test("Prompt Studio preserves agent policy and default versus edited cleanup sem
     promptWrites.length = 0;
     globalThis.__editedCleanupPrompt = draft;
     await findRunButton(PromptStudio({ kind: "cleanup" })).props.onClick();
-    assert.deepEqual(promptWrites, [
-      ["cleanup", draft === "default prompt" ? "" : draft],
-      ["cleanup", ""],
-    ]);
+    assert.deepEqual(promptWrites, [], "testing a draft must leave saved settings untouched");
+    assert.equal(calls.at(-1)[3].cleanupPrompt, draft === "default prompt" ? "" : draft);
     assert.equal(calls.at(-1)[3].inferenceScope, "dictationCleanup");
     assert.equal(calls.at(-1)[3].language, "auto");
     assert.equal(calls.at(-1)[3].cleanupScript, "simplified");

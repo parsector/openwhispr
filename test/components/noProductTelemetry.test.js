@@ -13,23 +13,24 @@ function sources(directory) {
   });
 }
 
-test("removed event and creator subsystems have no queue, IPC or completion call site", () => {
+test("desktop has no event or creator queue, IPC, completion call or import from mobile", () => {
   for (const file of [
     "src/helpers/productEvents.js",
     "src/helpers/metaActivation.js",
     "src/helpers/affiliateLinks.js",
     "src/stores/affiliateStore.ts",
     "docs/affiliate-integration.md",
-    "openwhispr-mobile/src/lib/productEvents.ts",
-    "openwhispr-mobile/src/lib/affiliateLink.ts",
-    "openwhispr-mobile/src/lib/appsflyer.ts",
-    "openwhispr-mobile/src/lib/revenuecat.ts",
-    "openwhispr-mobile/src/hooks/useRevenueCatIdentity.ts",
+    "src/lib/productEvents.ts",
+    "src/lib/affiliateLink.ts",
+    "src/lib/appsflyer.ts",
+    "src/lib/revenuecat.ts",
+    "src/hooks/useRevenueCatIdentity.ts",
   ]) {
     assert.equal(fs.existsSync(path.join(root, file)), false, file);
   }
-  for (const file of ["main.js", "preload.js", ...sources("src"), ...sources("openwhispr-mobile/src"), ...sources("openwhispr-mobile/app")]) {
+  for (const file of ["main.js", "preload.js", ...sources("src")]) {
     const source = fs.readFileSync(path.join(root, file), "utf8");
+    assert.doesNotMatch(source, /(?:from\s+|import\s*\(|require\s*\()\s*['"][^'"]*openwhispr-mobile\//, file);
     assert.doesNotMatch(
       source,
       /product-events-record-|createProductEventsStore|\bMetaActivation\b|\brecordProductEventAppSession\b|\brecordOnboardingCompleted\b|\brecordDictationCompleted\b|\b_reportDictation\b|affiliate-(?:get-candidate|save-candidate|resolve-link)|from ['"][^'"]*(?:appsflyer|revenuecat|affiliate(?:Link|Store|Offer|Paywall|Attribution))['"]/,

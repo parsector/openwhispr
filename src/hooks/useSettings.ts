@@ -4,6 +4,7 @@ import {
   useSettingsStore,
   initializeSettings,
   selectLocalServerPrefs,
+  selectDictationSpeechPrefs,
 } from "../stores/settingsStore";
 import logger from "../utils/logger";
 import { subscribeAgentNameChanges } from "../utils/agentName";
@@ -14,10 +15,12 @@ import { getLlmDictionaryWords, type Snippet } from "../utils/snippets";
 import { useLocalStorage } from "./useLocalStorage";
 import type {
   ChineseScriptPreference,
+  EnglishVariantPreference,
   LocalTranscriptionProvider,
   InferenceMode,
   SelfHostedType,
 } from "../types/electron";
+import type { GeminiTranscriptionMode } from "../utils/gemini.js";
 import type { SharedHintWords } from "../utils/sharedDictionaryHints";
 import {
   effectiveAudioRetentionDays,
@@ -42,8 +45,11 @@ export interface TranscriptionSettings {
   preferredLanguage: string;
   /** When transcription language is Auto, force Chinese output script. See #975. */
   chineseScriptPreference: ChineseScriptPreference;
+  /** When transcription language is Auto, prefer British or American English spelling. See #889. */
+  englishVariantPreference: EnglishVariantPreference;
   cloudTranscriptionProvider: string;
   cloudTranscriptionModel: string;
+  geminiTranscriptionMode?: GeminiTranscriptionMode;
   cloudTranscriptionBaseUrl?: string;
   cloudTranscriptionMode: string;
   transcriptionMode: InferenceMode;
@@ -156,7 +162,7 @@ function useSettingsLifecycle(): AutoLearnCorrectionsValue {
   );
 
   // One-time initialization: sync API keys, dictation key, activation mode,
-  // UI language, and dictionary from the main process / SQLite.
+  // and dictionary from the main process / SQLite.
   useEffect(() => {
     initializeSettings().catch((err) => {
       logger.warn(
@@ -230,23 +236,25 @@ function useSettingsLifecycle(): AutoLearnCorrectionsValue {
 
   // Sync startup pre-warming preferences to main process. Every window sends
   // policy-effective local models for all scopes before main decides to stop the shared server.
-  const useLocalWhisper = useSettingsStore((settings) => settings.useLocalWhisper);
-  const localTranscriptionProvider = useSettingsStore(
-    (settings) => settings.localTranscriptionProvider
-  );
-  const whisperModel = useSettingsStore((settings) => settings.whisperModel);
-  const parakeetModel = useSettingsStore((settings) => settings.parakeetModel);
-  const cohereModel = useSettingsStore((settings) => settings.cohereModel);
   const preferredLanguage = useSettingsStore((settings) => settings.preferredLanguage);
   const keepLocalModelLoaded = useSettingsStore((settings) => settings.keepLocalModelLoaded);
+  const unloadTranscriptionModelWhenIdle = useSettingsStore(
+    (settings) => settings.unloadTranscriptionModelWhenIdle
+  );
   const policySnapshot = usePolicySnapshot();
+  const dictationSpeechPrefs = useSettingsStore(
+    useShallow((state) => selectDictationSpeechPrefs(state, policySnapshot))
+  );
   const localServerPrefs = useSettingsStore(
     useShallow((state) => selectLocalServerPrefs(state, policySnapshot))
   );
   // Also observe managed route changes, which change these prefs without a settings
   // write, so assigning or removing a managed provider updates the main process.
   useEnterpriseIdentityStore(
-    useShallow(() => selectLocalServerPrefs(useSettingsStore.getState(), policySnapshot))
+    useShallow(() => ({
+      ...selectLocalServerPrefs(useSettingsStore.getState(), policySnapshot),
+      ...selectDictationSpeechPrefs(useSettingsStore.getState(), policySnapshot),
+    }))
   );
   const localCleanupPrompt = useSettingsStore((state) => {
     if (
@@ -260,9 +268,10 @@ function useSettingsLifecycle(): AutoLearnCorrectionsValue {
       state.useDictationTranslation && state.translationTargetLanguage?.trim()
         ? state.translationSourceLanguage
         : state.preferredLanguage;
-    const { language, cleanupScript } = getCleanupLanguageContext(
+    const { language, cleanupScript, cleanupEnglishVariant } = getCleanupLanguageContext(
       sourceLanguage,
-      state.chineseScriptPreference
+      state.chineseScriptPreference,
+      state.englishVariantPreference
     );
     const dictionaryWords = getLlmDictionaryWords(state, { includeTriggers: true });
     const uiLanguage = state.uiLanguage || "en";
@@ -278,6 +287,7 @@ function useSettingsLifecycle(): AutoLearnCorrectionsValue {
             uiLanguage,
             toneStyle: null,
             cleanupScript,
+            cleanupEnglishVariant,
           })
         : profile.systemPrompt;
     }
@@ -287,7 +297,9 @@ function useSettingsLifecycle(): AutoLearnCorrectionsValue {
       language,
       uiLanguage,
       null,
-      cleanupScript
+      cleanupScript,
+      undefined,
+      cleanupEnglishVariant
     );
   });
   const policySettled = isPolicySettled(policySnapshot);
@@ -305,21 +317,14 @@ function useSettingsLifecycle(): AutoLearnCorrectionsValue {
   useEffect(() => {
     if (typeof window === "undefined" || !window.electronAPI?.syncStartupPreferences) return;
 
-    const model =
-      localTranscriptionProvider === "nvidia"
-        ? parakeetModel
-        : localTranscriptionProvider === "cohere"
-          ? cohereModel
-          : whisperModel;
     window.electronAPI
       .syncStartupPreferences({
-        useLocalWhisper,
-        localTranscriptionProvider,
-        model: model || undefined,
+        ...dictationSpeechPrefs,
         language: preferredLanguage || undefined,
         ...localServerPrefs,
         localCleanupPrompt,
         keepLocalModelLoaded,
+        unloadTranscriptionModelWhenIdle,
         policySettled,
       })
       .catch((err) =>
@@ -330,15 +335,12 @@ function useSettingsLifecycle(): AutoLearnCorrectionsValue {
         )
       );
   }, [
-    useLocalWhisper,
-    localTranscriptionProvider,
-    whisperModel,
-    parakeetModel,
-    cohereModel,
+    dictationSpeechPrefs,
     preferredLanguage,
     localServerPrefs,
     localCleanupPrompt,
     keepLocalModelLoaded,
+    unloadTranscriptionModelWhenIdle,
     policySettled,
     signOuts,
   ]);

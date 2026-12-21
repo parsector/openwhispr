@@ -1,5 +1,6 @@
 import { DEFAULT_TRANSLATE_PROMPT } from '@/config/prompts/registry';
 import { buildComposerSystemPrompt } from '@/services/agent/composerPrompt';
+import { buildProviderPrompt } from '@/services/reasoning/buildProviderPrompt';
 import * as fs from 'fs';
 import * as path from 'path';
 import {
@@ -23,6 +24,7 @@ jest.mock('../../../modules/app-group-storage/src', () => ({
 function inputs(overrides: Partial<KeyboardDirectInputs> = {}): KeyboardDirectInputs {
   return {
     settingEnabled: true,
+    pauseOtherAudio: false,
     userId: 'u1',
     hasSessionCookie: true,
     route: { provider: 'cloud', cleanupMode: 'openwhispr', cleanupUnavailable: false },
@@ -49,6 +51,27 @@ function inputs(overrides: Partial<KeyboardDirectInputs> = {}): KeyboardDirectIn
 }
 
 describe('buildKeyboardDirectConfig', () => {
+  it('carries the pause-audio choice only while the path is on', () => {
+    expect(buildKeyboardDirectConfig(inputs({ pauseOtherAudio: true })).pauseOtherAudio).toBe(true);
+    expect(
+      buildKeyboardDirectConfig(inputs({ pauseOtherAudio: true, settingEnabled: false }))
+        .pauseOtherAudio,
+    ).toBe(false);
+    expect(
+      buildKeyboardDirectConfig(inputs({ pauseOtherAudio: true, userId: null })).pauseOtherAudio,
+    ).toBe(false);
+    expect(
+      buildKeyboardDirectConfig(
+        inputs({
+          pauseOtherAudio: true,
+          route: { provider: 'local', cleanupMode: 'local', cleanupUnavailable: false },
+          localEngine: { engine: 'parakeet', version: 'v2' },
+          hasSessionCookie: false,
+        }),
+      ).pauseOtherAudio,
+    ).toBe(true);
+  });
+
   it('enables the path when every condition holds', () => {
     expect(buildKeyboardDirectConfig(inputs())).toEqual({
       version: 2,
@@ -61,6 +84,7 @@ describe('buildKeyboardDirectConfig', () => {
       appVersion: '1.2.6',
       language: 'en',
       cleanup: { enabled: true, language: 'en', toneApplies: true },
+      appleCleanup: null,
       dictionary: {
         personal: ['Kubernetes', 'my email'],
         shared: ['Gizmo'],
@@ -69,6 +93,7 @@ describe('buildKeyboardDirectConfig', () => {
       snippets: [{ trigger: 'my email', replacement: 'a@b.co' }],
       translation: { enabled: false, prompt: '' },
       assistant: null,
+      pauseOtherAudio: false,
     });
   });
 
@@ -82,11 +107,22 @@ describe('buildKeyboardDirectConfig', () => {
     // The keyboard joins the parts as DirectAssistant.swift does; the result must be the prompt
     // the app's composer would send for the same field.
     function assemble(
-      parts: { prefix: string; suffix: string; tones: Record<string, string> },
+      parts: {
+        prefix: string;
+        rewritePrefix?: string;
+        suffix: string;
+        tones: Record<string, string>;
+        rewriteTones?: Record<string, string>;
+      },
       tone: string,
       blocks: string[],
+      isRewrite = false,
     ): string {
-      return [parts.prefix, ...blocks, parts.tones[tone] ?? '', parts.suffix]
+      const prefix = isRewrite ? (parts.rewritePrefix ?? parts.prefix) : parts.prefix;
+      const toneSentence = isRewrite
+        ? (parts.rewriteTones?.[tone] ?? parts.tones[tone] ?? '')
+        : (parts.tones[tone] ?? '');
+      return [prefix, ...blocks, toneSentence, parts.suffix]
         .filter((part) => part !== '')
         .join('\n\n');
     }
@@ -95,6 +131,7 @@ describe('buildKeyboardDirectConfig', () => {
       const { assistant } = buildKeyboardDirectConfig(inputs({ assistant: onCloud }));
       expect(assistant).not.toBeNull();
       expect(assistant!.prompt.tones).not.toHaveProperty('default');
+      expect(assistant!.prompt.rewriteTones).not.toHaveProperty('default');
       const options = {
         customDictionary: ['Kubernetes'],
         sharedDictionary: ['Gizmo'],
@@ -106,26 +143,33 @@ describe('buildKeyboardDirectConfig', () => {
           buildComposerSystemPrompt({ ...options, tone }),
         );
       }
-      expect(
-        assemble(assistant!.prompt, 'casual', [
-          'REWRITE TARGET:\nThe following text is selected in the field — your output replaces it exactly. The instruction says how to transform it.\n\nOld draft',
-          "FIELD CONTEXT:\nThe following is text near the cursor — match its tone and thread, don't repeat it.\nBefore cursor: Hi Sam\nAfter cursor: Thanks",
-        ]),
-      ).toBe(
-        buildComposerSystemPrompt({
-          ...options,
-          tone: 'casual',
-          selectedText: ' Old draft ',
-          contextBefore: ' Hi Sam ',
-          contextAfter: ' Thanks ',
-        }),
-      );
+      for (const tone of ['default', 'formal', 'casual', 'very_casual', 'excited'] as const) {
+        expect(
+          assemble(
+            assistant!.prompt,
+            tone,
+            [
+              'REWRITE TARGET:\nThe text inside <selected_text> is selected in the field — your output replaces it in full. Apply the instruction to the entire selected text from start to finish without summarizing or omitting any sentences or paragraphs unless explicitly asked, and preserve paragraph breaks unless the instruction asks to change them.\n\n<selected_text>\nOld draft\n</selected_text>',
+              "FIELD CONTEXT:\nThe following is text near the cursor — match its tone and thread, don't repeat it.\nBefore cursor: Hi Sam\nAfter cursor: Thanks",
+            ],
+            true,
+          ),
+        ).toBe(
+          buildComposerSystemPrompt({
+            ...options,
+            tone,
+            selectedText: ' Old draft ',
+            contextBefore: ' Hi Sam ',
+            contextAfter: ' Thanks ',
+          }),
+        );
+      }
       const swift = fs.readFileSync(
         path.resolve(__dirname, '../../../plugins/keyboard-extension/ios/DirectAssistant.swift'),
         'utf8',
       );
       expect(swift).toContain(
-        'REWRITE TARGET:\\nThe following text is selected in the field — your output replaces it exactly. The instruction says how to transform it.\\n\\n\\(selectedText)',
+        'REWRITE TARGET:\\nThe text inside <\\(tag)> is selected in the field — your output replaces it in full. Apply the instruction to the entire selected text from start to finish without summarizing or omitting any sentences or paragraphs unless explicitly asked, and preserve paragraph breaks unless the instruction asks to change them.\\n\\n<\\(tag)>\\n\\(selectedText)\\n</\\(tag)>',
       );
       expect(swift).toContain(
         "The following is text near the cursor — match its tone and thread, don't repeat it.",
@@ -313,6 +357,26 @@ describe('buildKeyboardDirectConfig in Local Mode', () => {
     expect(config.local).toEqual({ model: 'parakeet-v3', languageHint: 'de' });
   });
 
+  it('local route with Ribbon 1 maps to openwhispr-ribbon-1', () => {
+    const config = buildKeyboardDirectConfig(
+      inputs({
+        route: localRoute,
+        language: 'fr',
+        localEngine: { engine: 'parakeet', version: 'ribbon-1' },
+        localLanguageHint: 'fr',
+        hasSessionCookie: false,
+      }),
+    );
+    expect(config).toMatchObject({
+      version: 2,
+      enabled: true,
+      disabledReason: null,
+      engine: 'local',
+      local: { model: 'openwhispr-ribbon-1', languageHint: 'fr' },
+      userId: 'u1',
+    });
+  });
+
   it('never asks the keyboard to clean up a local take', () => {
     const config = buildKeyboardDirectConfig(
       inputs({ route: localRoute, localEngine: { engine: 'parakeet', version: 'v2' } }),
@@ -343,9 +407,8 @@ describe('buildKeyboardDirectConfig in Local Mode', () => {
   });
 
   it('Local mode with Whisper keeps the handoff', () => {
-    const config = buildKeyboardDirectConfig(
-      inputs({ route: localRoute, localEngine: { engine: 'whisper' } }),
-    );
+    const localEngine: KeyboardDirectInputs['localEngine'] = { engine: 'whisper' };
+    const config = buildKeyboardDirectConfig(inputs({ route: localRoute, localEngine }));
     expect(config).toMatchObject({
       enabled: false,
       disabledReason: 'local_engine_unsupported',
@@ -430,6 +493,258 @@ describe('buildKeyboardDirectConfig in Local Mode', () => {
   });
 });
 
+describe('Apple Intelligence cleanup in the keyboard', () => {
+  const localRoute: KeyboardDirectInputs['route'] = {
+    provider: 'local',
+    cleanupMode: 'local',
+    cleanupUnavailable: false,
+  };
+  const cloudLocalCleanupRoute: KeyboardDirectInputs['route'] = {
+    provider: 'cloud',
+    cleanupMode: 'local',
+    cleanupUnavailable: false,
+  };
+
+  it('emits optional appleCleanup for Local Mode default prompt even on older native builds', () => {
+    const config = buildKeyboardDirectConfig(
+      inputs({
+        route: localRoute,
+        localEngine: { engine: 'parakeet', version: 'ribbon-1' },
+        hasSessionCookie: false,
+        appleIntelligenceEnabled: true,
+        supportsAppleCleanup: false,
+        toneApplies: false,
+      }),
+    );
+    expect(config.enabled).toBe(true);
+    expect(config.cleanup.enabled).toBe(false);
+    expect(config.appleCleanup).not.toBeNull();
+    expect(config.appleCleanup?.required).toBe(false);
+    expect(config.appleCleanup?.tones).toBeUndefined();
+    expect(config.appleCleanup?.instructions).toBe(
+      buildProviderPrompt({
+        text: '',
+        language: 'en',
+        customDictionary: ['Kubernetes', 'my email'],
+        sharedDictionary: ['Gizmo'],
+      }).systemPrompt,
+    );
+  });
+
+  it('omits appleCleanup when Apple Intelligence is disabled in settings', () => {
+    const config = buildKeyboardDirectConfig(
+      inputs({
+        route: localRoute,
+        localEngine: { engine: 'parakeet', version: 'ribbon-1' },
+        hasSessionCookie: false,
+        appleIntelligenceEnabled: false,
+        supportsAppleCleanup: true,
+      }),
+    );
+    expect(config.enabled).toBe(true);
+    expect(config.appleCleanup).toBeNull();
+  });
+
+  it('gates Local Mode custom prompt on native Apple cleanup support', () => {
+    const enabled = buildKeyboardDirectConfig(
+      inputs({
+        route: localRoute,
+        localEngine: { engine: 'parakeet', version: 'ribbon-1' },
+        hasSessionCookie: false,
+        customCleanupPrompt: true,
+        customCleanupPromptText: 'Format as bullets for {{agentName}}.',
+        cleanupAgentName: 'Whispr',
+        appleIntelligenceEnabled: true,
+        supportsAppleCleanup: true,
+      }),
+    );
+    expect(enabled.enabled).toBe(true);
+    expect(enabled.appleCleanup).toMatchObject({ required: true, customPrompt: true });
+    expect(enabled.appleCleanup?.instructions).toContain('Format as bullets for Whispr.');
+    expect(enabled.appleCleanup?.tones).toBeUndefined();
+
+    const oldBinary = buildKeyboardDirectConfig(
+      inputs({
+        route: localRoute,
+        localEngine: { engine: 'parakeet', version: 'ribbon-1' },
+        hasSessionCookie: false,
+        customCleanupPrompt: true,
+        customCleanupPromptText: 'Format as bullets.',
+        appleIntelligenceEnabled: true,
+        supportsAppleCleanup: false,
+      }),
+    );
+    expect(oldBinary.enabled).toBe(false);
+    expect(oldBinary.disabledReason).toBe('custom_prompt');
+    expect(oldBinary.appleCleanup).toBeNull();
+
+    const emptyCustomPrompt = buildKeyboardDirectConfig(
+      inputs({
+        route: localRoute,
+        localEngine: { engine: 'parakeet', version: 'ribbon-1' },
+        hasSessionCookie: false,
+        customCleanupPrompt: true,
+        customCleanupPromptText: '   ',
+        appleIntelligenceEnabled: true,
+        supportsAppleCleanup: true,
+      }),
+    );
+    expect(emptyCustomPrompt.enabled).toBe(false);
+    expect(emptyCustomPrompt.disabledReason).toBe('custom_prompt');
+    expect(emptyCustomPrompt.appleCleanup).toBeNull();
+  });
+
+  it('enables Cloud speech + On-Device cleanup without tones (matching main app) and disables server cleanup', () => {
+    const config = buildKeyboardDirectConfig(
+      inputs({
+        route: cloudLocalCleanupRoute,
+        appleIntelligenceEnabled: true,
+        supportsAppleCleanup: true,
+        toneApplies: true,
+      }),
+    );
+    expect(config.enabled).toBe(true);
+    expect(config.engine).toBe('cloud');
+    expect(config.cleanup).toEqual({ enabled: false, language: 'en', toneApplies: false });
+    expect(config.appleCleanup?.required).toBe(true);
+    expect(config.appleCleanup?.tones).toBeUndefined();
+    expect(config.appleCleanup?.instructions).toBe(
+      buildProviderPrompt({
+        text: '',
+        language: 'en',
+        customDictionary: ['Kubernetes', 'my email'],
+        sharedDictionary: ['Gizmo'],
+      }).systemPrompt,
+    );
+  });
+
+  it('preserves regional cleanupLanguage instructions (e.g. zh-TW, en-GB) in appleCleanup', () => {
+    const zhTw = buildKeyboardDirectConfig(
+      inputs({
+        route: localRoute,
+        localEngine: { engine: 'parakeet', version: 'ribbon-1' },
+        language: 'zh',
+        cleanupLanguage: 'zh-TW',
+        appleIntelligenceEnabled: true,
+        supportsAppleCleanup: true,
+      }),
+    );
+    expect(zhTw.appleCleanup?.instructions).toBe(
+      buildProviderPrompt({
+        text: '',
+        language: 'zh-TW',
+        customDictionary: ['Kubernetes', 'my email'],
+        sharedDictionary: ['Gizmo'],
+      }).systemPrompt,
+    );
+    expect(zhTw.appleCleanup?.instructions).toContain('繁體中文');
+
+    const enGb = buildKeyboardDirectConfig(
+      inputs({
+        route: localRoute,
+        localEngine: { engine: 'parakeet', version: 'ribbon-1' },
+        language: 'en',
+        cleanupLanguage: 'en-GB',
+        appleIntelligenceEnabled: true,
+        supportsAppleCleanup: true,
+      }),
+    );
+    expect(enGb.appleCleanup?.instructions).toBe(
+      buildProviderPrompt({
+        text: '',
+        language: 'en-GB',
+        customDictionary: ['Kubernetes', 'my email'],
+        sharedDictionary: ['Gizmo'],
+      }).systemPrompt,
+    );
+  });
+
+  it('never enables Cloud server cleanup when a custom prompt expands to empty on a local cleanup route', () => {
+    const config = buildKeyboardDirectConfig(
+      inputs({
+        route: cloudLocalCleanupRoute,
+        customCleanupPrompt: true,
+        customCleanupPromptText: '{{agentName}}',
+        cleanupAgentName: '',
+        appleIntelligenceEnabled: true,
+        supportsAppleCleanup: true,
+      }),
+    );
+    expect(config.enabled).toBe(false);
+    expect(config.disabledReason).toBe('not_cloud');
+    expect(config.cleanup.enabled).toBe(false);
+    expect(config.appleCleanup).toBeNull();
+  });
+
+  it('supports Cloud speech + On-Device cleanup with a custom prompt and omits tones', () => {
+    const config = buildKeyboardDirectConfig(
+      inputs({
+        route: cloudLocalCleanupRoute,
+        customCleanupPrompt: true,
+        customCleanupPromptText: 'Fix grammar only.',
+        appleIntelligenceEnabled: true,
+        supportsAppleCleanup: true,
+        toneApplies: true,
+      }),
+    );
+    expect(config.enabled).toBe(true);
+    expect(config.cleanup.enabled).toBe(false);
+    expect(config.appleCleanup?.required).toBe(true);
+    expect(config.appleCleanup?.customPrompt).toBe(true);
+    expect(config.appleCleanup?.instructions).toContain('Fix grammar only.');
+    expect(config.appleCleanup?.tones).toBeUndefined();
+  });
+
+  it('keeps Cloud speech + On-Device cleanup off without native support, when disabled, or for translation', () => {
+    const noNative = buildKeyboardDirectConfig(
+      inputs({
+        route: cloudLocalCleanupRoute,
+        appleIntelligenceEnabled: true,
+        supportsAppleCleanup: false,
+      }),
+    );
+    expect(noNative.enabled).toBe(false);
+    expect(noNative.disabledReason).toBe('not_cloud');
+    expect(noNative.appleCleanup).toBeNull();
+
+    const aiOff = buildKeyboardDirectConfig(
+      inputs({
+        route: cloudLocalCleanupRoute,
+        appleIntelligenceEnabled: false,
+        supportsAppleCleanup: true,
+      }),
+    );
+    expect(aiOff.enabled).toBe(false);
+    expect(aiOff.disabledReason).toBe('not_cloud');
+    expect(aiOff.appleCleanup).toBeNull();
+
+    const translating = buildKeyboardDirectConfig(
+      inputs({
+        route: cloudLocalCleanupRoute,
+        appleIntelligenceEnabled: true,
+        supportsAppleCleanup: true,
+        translationApplies: true,
+      }),
+    );
+    expect(translating.enabled).toBe(true);
+    expect(translating.translation).toEqual({ enabled: false, prompt: '' });
+  });
+
+  it('carries no appleCleanup instructions when the snapshot is disabled', () => {
+    const config = buildKeyboardDirectConfig(
+      inputs({
+        settingEnabled: false,
+        route: localRoute,
+        localEngine: { engine: 'parakeet', version: 'ribbon-1' },
+        appleIntelligenceEnabled: true,
+        supportsAppleCleanup: true,
+      }),
+    );
+    expect(config.enabled).toBe(false);
+    expect(config.appleCleanup).toBeNull();
+  });
+});
+
 describe('startKeyboardDirectSync', () => {
   function harness(initial: KeyboardDirectInputs) {
     let current = initial;
@@ -470,6 +785,23 @@ describe('startKeyboardDirectSync', () => {
     expect(JSON.parse(sync.written[1])).toMatchObject({
       enabled: false,
       disabledReason: 'setting_off',
+    });
+    sync.stop();
+  });
+
+  it('rewrites when only pauseOtherAudio flips', () => {
+    const sync = harness(inputs());
+    sync.change({ pauseOtherAudio: true });
+    expect(sync.written).toHaveLength(2);
+    expect(JSON.parse(sync.written[1])).toMatchObject({
+      enabled: true,
+      pauseOtherAudio: true,
+    });
+    sync.change({ pauseOtherAudio: false });
+    expect(sync.written).toHaveLength(3);
+    expect(JSON.parse(sync.written[2])).toMatchObject({
+      enabled: true,
+      pauseOtherAudio: false,
     });
     sync.stop();
   });

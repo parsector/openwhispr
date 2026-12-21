@@ -98,6 +98,19 @@ test("Cohere Transcribe 2 Nano registry entry is configured for local ONNX with 
   assert.deepEqual(getRequiredModelFiles("cohere-transcribe-2.0-nano"), requiredBundleFiles);
 });
 
+test("Cohere Transcribe 2 (2B) registry entry is configured for local ONNX with auto language detection", () => {
+  const model = registryData.parakeetModels["cohere-transcribe-2.0"];
+  assert.ok(model);
+  assert.equal(model.modelType, "cohere-transcribe-v2");
+  assert.equal(model.runtime, "offline");
+  assert.equal(model.minAppVersion, "1.12.6");
+  assert.ok(model.downloadUrl.endsWith("/config.json"));
+  assert.equal(getModelType("cohere-transcribe-2.0"), "cohere-transcribe-v2");
+  assert.equal(resolveModelLanguage("cohere-transcribe-2.0", "auto"), null);
+  assert.equal(resolveModelLanguage("cohere-transcribe-2.0", "ar"), null);
+  assert.deepEqual(getRequiredModelFiles("cohere-transcribe-2.0"), requiredBundleFiles);
+});
+
 test("parseCohereOnnxManifest validates required schema and rejects unsafe entries", () => {
   const validFiles = Object.fromEntries(
     bundleFiles.map((name) => [
@@ -486,6 +499,8 @@ test("createCohereOnnxRunner runs encoder -> cache_init -> greedy decoder and di
     const runner = createCohereOnnxRunner(() => fakeOrt);
     await runner.load({ modelDir: dir });
     assert.equal(runner.isLoaded(), true);
+    assert.equal(decodeCall, 2, "load() warms the decoder across two prompt steps");
+    decodeCall = 0;
 
     const samples = new Float32Array(1600).fill(0.1);
     const result = await runner.transcribe({
@@ -519,6 +534,8 @@ test("ParakeetServerManager routes cohere-transcribe-2.0-nano to CohereOnnxServe
   manager.wsServer.process = { fake: true };
   manager.wsServer.stop = async () => {
     wsStopped = true;
+    manager.wsServer.stopController.abort(new Error("wsServer stopped"));
+    manager.wsServer.stopController = new AbortController();
     manager.wsServer.process = null;
   };
   manager.wsServer.start = async () => {
@@ -577,4 +594,305 @@ test("ParakeetServerManager routes cohere-transcribe-2.0-nano to CohereOnnxServe
 
   await manager.stopServer();
   assert.equal(manager.getServerStatus().running, false);
+  assert.equal(manager.cohereOnnxServer.stoppingPromise, null);
+});
+
+test("CohereOnnxServer restarts cleanly after cold stop, idle unload, and concurrent async teardown", async () => {
+  let spawnCount = 0;
+  let exitDelayMs = 0;
+  let loadDelayMs = 0;
+
+  const server = new CohereOnnxServer({
+    availabilityCheck: () => true,
+    forkWorker: async () => {
+      const workerId = ++spawnCount;
+      const child = Object.assign(new EventEmitter(), {
+        pid: 5000 + workerId,
+        kill() {
+          if (exitDelayMs > 0) {
+            setTimeout(() => this.emit("exit", 0), exitDelayMs);
+          } else {
+            this.emit("exit", 0);
+          }
+          return true;
+        },
+      });
+      const port = Object.assign(new EventEmitter(), {
+        close() {},
+        postMessage(msg) {
+          const reply = () => {
+            if (msg.method === "load") {
+              port.emit("message", { data: { id: msg.id, result: { ok: true } } });
+            } else if (msg.method === "transcribe") {
+              port.emit("message", {
+                data: { id: msg.id, result: { text: `worker-${workerId}` } },
+              });
+            }
+          };
+          if (msg.method === "load" && loadDelayMs > 0) {
+            setTimeout(reply, loadDelayMs).unref?.();
+          } else {
+            setImmediate(reply);
+          }
+        },
+      });
+      return { child, port };
+    },
+  });
+
+  // 1. Cold stop before any worker ever started (e.g. startup sync on Cloud/Whisper -> switch to Cohere).
+  await server.stop();
+  assert.equal(server.stoppingPromise, null);
+
+  await server.start("cohere-transcribe-2.0-nano", "/tmp/cohere-nano");
+  assert.equal(spawnCount, 1);
+  const first = await server.transcribe(new Float32Array(1600));
+  assert.equal(first.text, "worker-1");
+
+  // 2. Idle unload / explicit stop followed by cold start on next dictation (#3789, #3798).
+  await server.stop();
+  assert.equal(server.stoppingPromise, null);
+  assert.equal(server.getStatus().running, false);
+
+  await server.start("cohere-transcribe-2.0-nano", "/tmp/cohere-nano");
+  assert.equal(spawnCount, 2);
+  const second = await server.transcribe(new Float32Array(1600));
+  assert.equal(second.text, "worker-2");
+
+  // 3. Immediate restart while previous worker is still asynchronously exiting.
+  exitDelayMs = 20;
+  const stopping = server.stop();
+  assert.notEqual(server.stoppingPromise, null);
+  const restarting = server.start("cohere-transcribe-2.0-nano", "/tmp/cohere-nano");
+  await Promise.all([stopping, restarting]);
+
+  assert.equal(server.stoppingPromise, null);
+  assert.equal(spawnCount, 3);
+  const third = await server.transcribe(new Float32Array(1600));
+  assert.equal(third.text, "worker-3");
+
+  exitDelayMs = 0;
+  await server.stop();
+
+  // 4. Stop during in-flight model load tracks worker exit and never joins the aborted startup.
+  loadDelayMs = 40;
+  exitDelayMs = 20;
+  const abortedStart = server.start("cohere-transcribe-2.0-nano", "/tmp/cohere-nano");
+  await new Promise((resolve) => setImmediate(resolve));
+  const stopDuringLoad = server.stop();
+  loadDelayMs = 0;
+  const freshStart = server.start("cohere-transcribe-2.0-nano", "/tmp/cohere-nano");
+  await assert.rejects(abortedStart, /stopped|cancelled/i);
+  await Promise.all([stopDuringLoad, freshStart]);
+
+  assert.equal(server.stoppingPromise, null);
+  assert.equal(spawnCount, 5);
+  const fourth = await server.transcribe(new Float32Array(1600));
+  assert.equal(fourth.text, "worker-5");
+
+  exitDelayMs = 0;
+  await server.stop();
+});
+
+test("parseCohereOnnxManifest unwraps config.json onnx_bundle manifests", () => {
+  const validFiles = Object.fromEntries(
+    bundleFiles.map((name) => [
+      name,
+      {
+        asset: name,
+        encoding: "raw",
+        bytes: 16,
+        sha256: "a".repeat(64),
+        asset_bytes: 16,
+        asset_sha256: "a".repeat(64),
+      },
+    ])
+  );
+  const configWrapped = {
+    model_type: "cohere_asr_v2",
+    decoder_config: { num_hidden_layers: 8, num_key_value_heads: 4, head_dim: 128 },
+    onnx_bundle: {
+      schema_version: 1,
+      architecture: "encoder-cached-decoder",
+      storage_block_bytes: 1048576,
+      eos_token_id: 3,
+      max_length: 512,
+      prompts: { auto: { clean: [13764, 7, 4, 5, 222, 21] } },
+      files: validFiles,
+    },
+  };
+  const { manifest, entries } = parseCohereOnnxManifest(JSON.stringify(configWrapped));
+  assert.equal(entries.length, bundleFiles.length);
+  assert.equal(manifest.decoder_config.num_hidden_layers, 8);
+});
+
+test("createCohereOnnxRunner discovers 8-layer 2B decoder from inputMetadata and tunes ORT session options", async () => {
+  const dir = createTempDir(path.join(os.tmpdir(), "cohere-2b-runner-"));
+  try {
+    const configManifest = {
+      model_type: "cohere_asr_v2",
+      decoder_config: { num_hidden_layers: 8, num_key_value_heads: 4, head_dim: 128 },
+      onnx_bundle: {
+        schema_version: 1,
+        architecture: "encoder-cached-decoder",
+        window_size: 400,
+        hop_size: 160,
+        feature_bins: 128,
+        preemphasis: 0.97,
+        max_chunk_samples: 560000,
+        eos_token_id: 3,
+        max_length: 32,
+        prompts: { auto: { clean: [100, 102] } },
+        source: { repository: "CohereLabs/cohere-transcribe-2.0" },
+      },
+    };
+    await fsp.writeFile(path.join(dir, "manifest.json"), JSON.stringify(configManifest));
+    await fsp.writeFile(path.join(dir, "frontend.f32"), Buffer.alloc((400 + 128 * 257) * 4));
+    await fsp.writeFile(
+      path.join(dir, "tokenizer.json"),
+      JSON.stringify({
+        model: { vocab: { "▁marhaba": 10, "▁world": 11 } },
+        added_tokens: [{ id: 3, content: "<|endoftext|>", special: true }],
+      })
+    );
+
+    const createdTensors = [];
+    class FakeTensor {
+      constructor(type, data, dims) {
+        this.type = type;
+        this.data = data;
+        this.dims = dims;
+        this.disposed = false;
+        createdTensors.push(this);
+      }
+      dispose() {
+        this.disposed = true;
+      }
+    }
+
+    const sessionOptionsByStage = {};
+    const seenDecoderSelfLayers = new Set();
+    const outputSequence = [10, 11, 3];
+    let decodeCall = 0;
+
+    const fakeOrt = {
+      Tensor: FakeTensor,
+      InferenceSession: {
+        async create(modelPath, options) {
+          if (modelPath.endsWith(path.join("encoder", "model.onnx"))) {
+            sessionOptionsByStage.encoder = options;
+            return {
+              async run() {
+                return {
+                  last_hidden_state: new FakeTensor(
+                    "float32",
+                    new Float32Array(1280),
+                    [1, 1, 1280]
+                  ),
+                  "output.attention_mask": new FakeTensor("int32", new Int32Array([1]), [1, 1]),
+                };
+              },
+              async release() {},
+            };
+          }
+          if (modelPath.endsWith(path.join("cache_init", "model.onnx"))) {
+            sessionOptionsByStage.cache_init = options;
+            return {
+              async run() {
+                const out = {};
+                for (let l = 0; l < 8; l++) {
+                  out[`cache.cross_attention_cache.layers.${l}.keys`] = new FakeTensor(
+                    "float32",
+                    new Float32Array(1),
+                    [1, 8, 1, 128]
+                  );
+                  out[`cache.cross_attention_cache.layers.${l}.values`] = new FakeTensor(
+                    "float32",
+                    new Float32Array(1),
+                    [1, 8, 1, 128]
+                  );
+                }
+                return out;
+              },
+              async release() {},
+            };
+          }
+          sessionOptionsByStage.decoder = options;
+          const inputMetadata = [];
+          for (let l = 0; l < 8; l++) {
+            inputMetadata.push(
+              {
+                name: `input.cache.self_attention_cache.layers.${l}.keys`,
+                shape: [1, "4", "s12", "128"],
+              },
+              {
+                name: `input.cache.self_attention_cache.layers.${l}.values`,
+                shape: [1, "4", "s12", "128"],
+              }
+            );
+          }
+          return {
+            inputMetadata,
+            async run(feeds) {
+              for (const key of Object.keys(feeds)) {
+                const match = /^input\.cache\.self_attention_cache\.layers\.(\d+)\.keys$/.exec(key);
+                if (match) seenDecoderSelfLayers.add(Number(match[1]));
+              }
+              const logits = new Float32Array(20);
+              const nextToken = decodeCall >= 1 ? (outputSequence[decodeCall - 1] ?? 3) : 0;
+              decodeCall++;
+              logits[nextToken] = 10;
+              const out = { logits: new FakeTensor("float32", logits, [1, 1, 20]) };
+              for (let l = 0; l < 8; l++) {
+                out[`output.cache.self_attention_cache.layers.${l}.keys`] = new FakeTensor(
+                  "float32",
+                  new Float32Array(1),
+                  [1, 4, decodeCall, 128]
+                );
+                out[`output.cache.self_attention_cache.layers.${l}.values`] = new FakeTensor(
+                  "float32",
+                  new Float32Array(1),
+                  [1, 4, decodeCall, 128]
+                );
+              }
+              return out;
+            },
+            async release() {},
+          };
+        },
+      },
+    };
+
+    const runner = createCohereOnnxRunner(() => fakeOrt);
+    await runner.load({ modelDir: dir });
+    assert.equal(decodeCall, 2, "load() warms the 8-layer decoder across two prompt steps");
+    decodeCall = 0;
+
+    assert.equal(sessionOptionsByStage.encoder.graphOptimizationLevel, "basic");
+    assert.equal(sessionOptionsByStage.encoder.enableCpuMemArena, false);
+    assert.equal(sessionOptionsByStage.cache_init.graphOptimizationLevel, "basic");
+    assert.equal(sessionOptionsByStage.cache_init.enableCpuMemArena, false);
+    assert.equal(sessionOptionsByStage.decoder.graphOptimizationLevel, "basic");
+    assert.equal(sessionOptionsByStage.decoder.enableCpuMemArena, true);
+
+    const samples = new Float32Array(1600).fill(0.1);
+    const result = await runner.transcribe({
+      samplesBuffer: samples.buffer,
+      language: "auto",
+      transcriptMode: "clean",
+    });
+    assert.equal(result.text, "marhaba world");
+    assert.deepEqual(
+      [...seenDecoderSelfLayers].sort((a, b) => a - b),
+      [0, 1, 2, 3, 4, 5, 6, 7]
+    );
+    assert.equal(
+      createdTensors.every((t) => t.disposed),
+      true
+    );
+
+    await runner.unload();
+  } finally {
+    await fsp.rm(dir, { recursive: true, force: true });
+  }
 });

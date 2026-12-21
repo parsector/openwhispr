@@ -1,6 +1,7 @@
 import { getCleanupSystemPrompt } from "../config/prompts";
 import { getSettings } from "../stores/settingsStore";
 import { resolveCleanupLanguage, type ChineseScriptTarget } from "../utils/chineseScript";
+import type { EnglishVariantTarget } from "../utils/englishSpelling";
 import { getLlmDictionaryWords } from "../utils/snippets";
 import type { InferenceScope } from "../config/inferenceScopes";
 import type { DictationToneStyle } from "../config/toneStyle";
@@ -13,6 +14,8 @@ export interface ReasoningConfig {
   /** Local models: how long to wait for another model's answer before giving up. */
   busyWaitMs?: number;
   systemPrompt?: string;
+  /** Request-local cleanup template, without changing cleanup wrapping/sampling/purpose. */
+  cleanupPrompt?: string;
   lanUrl?: string;
   baseUrl?: string;
   customApiKey?: string;
@@ -27,7 +30,10 @@ export interface ReasoningConfig {
   textOnlySystemPrompt?: string;
   language?: string;
   cleanupScript?: ChineseScriptTarget;
+  cleanupEnglishVariant?: EnglishVariantTarget;
   requireCompleteOutput?: boolean;
+  /** The reply may quote the user's own <think> tags, so strip only a block it opens with. */
+  keepQuotedThinking?: boolean;
   /** Bundled local server only; callers must validate the decoded response. */
   responseFormat?: { type: "json_object"; schema: Record<string, unknown> };
   /**
@@ -70,7 +76,9 @@ export abstract class BaseReasoningService {
       config.language ?? this.getPreferredLanguage(),
       this.getUiLanguage(),
       config.toneStyle,
-      config.cleanupScript
+      config.cleanupScript,
+      config.cleanupPrompt,
+      config.cleanupEnglishVariant
     );
   }
 

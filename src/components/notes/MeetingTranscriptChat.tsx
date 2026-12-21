@@ -1,7 +1,7 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { Check, Loader2, MicOff, Sparkles, Users, X } from "../icons";
+import { Check, GitFork, Loader2, MicOff, Sparkles, Users, X } from "../icons";
 import { useStickToBottom } from "../../hooks/useStickToBottom";
 import { Popover, PopoverTrigger, PopoverContent } from "../ui/popover";
 import { Toggle } from "../ui/toggle";
@@ -30,6 +30,36 @@ import {
   type TranscriptSpeakerStatus,
 } from "../../utils/transcriptSpeakerState";
 
+import { Tooltip } from "../ui/tooltip";
+import {
+  extractMeetingSpeakerRoster,
+  findSentenceSplitPoints,
+  getAssignableUnnamedSpeakers,
+  getEffectiveSpeakerKey,
+  getSpeakerMergeTargets,
+  getSpeakerNumber,
+  isLikelyEmail,
+  SPEAKER_COLORS,
+  type MeetingSpeakerRosterEntry,
+  type SpeakerMergeTarget,
+} from "../../utils/speakerRoster";
+import {
+  InlineSplitTurnEditor,
+  MeetingSpeakerRosterBar,
+  SpeakerPicker as RosterPicker,
+} from "./MeetingSpeakerControls";
+
+const SPEAKER_BORDER_COLORS = [
+  "border-s-brand-solid/50",
+  "border-s-green-solid/50",
+  "border-s-accent-solid/50",
+  "border-s-amber-solid/50",
+  "border-s-brand-solid/50",
+  "border-s-text-primary/50",
+  "border-s-text-secondary/50",
+  "border-s-red-solid/50",
+];
+
 const BUBBLE_STYLES = {
   mic: {
     align: "justify-start",
@@ -45,38 +75,11 @@ const BUBBLE_STYLES = {
   },
 } as const;
 
-const SPEAKER_BORDER_COLORS = [
-  "border-s-brand-solid/50",
-  "border-s-green-solid/50",
-  "border-s-accent-solid/50",
-  "border-s-amber-solid/50",
-  "border-s-brand-solid/50",
-  "border-s-text-primary/50",
-  "border-s-text-secondary/50",
-  "border-s-red-solid/50",
-];
-
 // One unlabelled line of transcript; measureElement corrects each row on mount.
 const ESTIMATED_ROW_PX = 56;
 // Renders a screenful before the scroll element has been measured, instead of
 // an empty list for one frame. Replaced by the real rect on mount.
 const INITIAL_VIEWPORT_RECT = { width: 400, height: 600 };
-
-const getEffectiveSpeakerKey = (
-  segment: TranscriptSegment,
-  speakerMappings?: Record<string, string>
-): string => {
-  const name = resolveSegmentSpeakerName(segment, speakerMappings);
-  if (name) return `name:${name.toLowerCase()}`;
-  if (segment.speaker)
-    return `id:${segment.diarizationRunId || "legacy"}:${segment.speaker}:${segment.unknownNumber || ""}`;
-  return `src:${segment.source}`;
-};
-
-const getSpeakerNumber = (speakerId: string) => {
-  const match = speakerId.match(/speaker_(\d+)/);
-  return match ? Number(match[1]) + 1 : 1;
-};
 
 const getSpeakerStateLabel = (state: TranscriptSpeakerStatus, t: (key: string) => string) => {
   switch (state) {
@@ -144,8 +147,6 @@ function PartialBubble({
   );
 }
 
-const isLikelyEmail = (value: string) => /.+@.+\..+/.test(value.trim());
-
 const nameFromEmail = (email: string) => email.split("@")[0] || email;
 
 interface SpeakerProfileLite {
@@ -168,10 +169,12 @@ interface SpeakerPickerProps {
 function AddContactButton({
   profile,
   onAttachEmail,
+  onOpenChange,
   t,
 }: {
   profile: { id: number; display_name: string };
   onAttachEmail: (profileId: number, email: string | null) => void;
+  onOpenChange?: (open: boolean) => void;
   t: (key: string, opts?: Record<string, unknown>) => string;
 }) {
   const [open, setOpen] = useState(false);
@@ -179,26 +182,27 @@ function AddContactButton({
 
   const canSave = isLikelyEmail(draft);
 
+  const handleOpenChange = (next: boolean) => {
+    setOpen(next);
+    onOpenChange?.(next);
+    if (!next) setDraft("");
+  };
+
   const submit = () => {
     if (!canSave) return;
     onAttachEmail(profile.id, draft.trim().toLowerCase());
-    setOpen(false);
+    handleOpenChange(false);
   };
 
   return (
-    <Popover
-      open={open}
-      onOpenChange={(next) => {
-        setOpen(next);
-        if (!next) setDraft("");
-      }}
-    >
+    <Popover open={open} onOpenChange={handleOpenChange}>
       <PopoverTrigger asChild>
         <button
+          type="button"
           className={cn(
             "inline-flex items-center mb-0.5 px-1.5 py-0.5 rounded-md text-[11px] outline-none cursor-pointer",
             "border border-dashed border-default/70",
-            "text-primary/50 hover:text-primary hover:border-default/90",
+            "text-primary/50 hover:text-primary hover:border-default/90 active:scale-[0.98]",
             "transition-colors duration-150 focus-visible:ring-1 focus-visible:ring-focus"
           )}
         >
@@ -218,37 +222,373 @@ function AddContactButton({
               e.preventDefault();
               submit();
             } else if (e.key === "Escape") {
-              setOpen(false);
+              handleOpenChange(false);
             }
           }}
           placeholder={t("notes.speaker.emailPlaceholder")}
           className={cn(
             "w-full px-2 py-1.5 rounded-md bg-transparent text-xs text-primary",
             "placeholder:text-primary/45 outline-none",
-            "border border-default/70 focus:border-default/90 transition-colors"
+            "border border-default/70 hover:border-hover focus-visible:border-brand-solid focus-visible:ring-2 focus-visible:ring-brand-solid/10 transition-colors"
           )}
           autoFocus
           type="email"
         />
         <div className="flex justify-end gap-1 mt-2">
           <button
-            onClick={() => setOpen(false)}
-            className="px-2 py-1 rounded text-[11px] text-primary/50 hover:text-primary hover:bg-text-primary/5 transition-colors cursor-pointer"
+            type="button"
+            onClick={() => handleOpenChange(false)}
+            className="px-2 py-1 rounded-md text-[11px] text-primary/50 hover:text-primary hover:bg-text-primary/5 active:scale-[0.98] transition-colors cursor-pointer outline-none focus-visible:ring-1 focus-visible:ring-focus"
           >
             {t("notes.speaker.cancel")}
           </button>
           <button
+            type="button"
             onClick={submit}
             disabled={!canSave}
             className={cn(
-              "px-2 py-1 rounded text-[11px] font-medium transition-colors cursor-pointer",
-              "bg-brand-solid text-on-solid hover:bg-brand-solid/90",
-              "disabled:bg-brand-solid/20 disabled:text-on-solid/40 disabled:pointer-events-none"
+              "px-2 py-1 rounded-md text-[11px] font-medium transition-colors cursor-pointer outline-none focus-visible:ring-1 focus-visible:ring-focus",
+              "bg-brand-solid text-on-solid hover:bg-brand-solid/90 active:scale-[0.98]",
+              "disabled:bg-surface-secondary disabled:text-secondary/45 disabled:pointer-events-none"
             )}
           >
             {t("notes.speaker.save")}
           </button>
         </div>
+      </PopoverContent>
+    </Popover>
+  );
+}
+
+function RosterLabel({
+  speakerId,
+  segment,
+  resolvedName,
+  isNameFromMapping,
+  speakerProfiles,
+  participants,
+  colorIdx,
+  isOriginallyYou,
+  recorderLabel,
+  self,
+  clusterTurnCount,
+  rosterEntry,
+  rosterEntries,
+  isRecording,
+  canSplit,
+  onOpenSplit,
+  onOpenChange,
+  onMap,
+  onRenameRosterEntry,
+  onAssignSegment,
+  onAssignSegmentCluster,
+  onMergeSpeakers,
+  onMergeRosterEntry,
+  onConfirm,
+  onDismiss,
+  t,
+}: {
+  speakerId: string;
+  segment: TranscriptSegment;
+  resolvedName?: string;
+  isNameFromMapping: boolean;
+  speakerProfiles?: SpeakerProfileLite[];
+  participants?: Array<{ email: string; displayName: string | null }>;
+  colorIdx: number;
+  isOriginallyYou: boolean;
+  recorderLabel: string;
+  self?: "offer" | "exclude";
+  clusterTurnCount: number;
+  rosterEntry?: MeetingSpeakerRosterEntry;
+  rosterEntries?: MeetingSpeakerRosterEntry[];
+  isRecording?: boolean;
+  canSplit?: boolean;
+  onOpenSplit?: () => void;
+  onOpenChange?: (open: boolean) => void;
+  onMap?: (
+    speakerId: string,
+    name: string,
+    email?: string | null,
+    profileId?: number,
+    recorderName?: string
+  ) => void;
+  onRenameRosterEntry?: (
+    entry: MeetingSpeakerRosterEntry,
+    name: string,
+    email?: string | null,
+    profileId?: number
+  ) => void;
+  onAssignSegment?: (
+    segmentId: string,
+    name: string,
+    email?: string | null,
+    profileId?: number
+  ) => void;
+  onAssignSegmentCluster?: (segmentId: string, target: SpeakerMergeTarget) => void;
+  onMergeSpeakers?: (sourceSpeakerId: string, target: SpeakerMergeTarget) => void;
+  onMergeRosterEntry?: (entry: MeetingSpeakerRosterEntry, target: SpeakerMergeTarget) => void;
+  onConfirm?: (speakerId: string, name: string, profileId: number, recorderName?: string) => void;
+  onDismiss?: (speakerId: string) => void;
+  t: (key: string, opts?: Record<string, unknown>) => string;
+}) {
+  const [open, setOpen] = useState(false);
+  const closingForSplitRef = useRef(false);
+  const handleOpenChange = (next: boolean) => {
+    if (next) closingForSplitRef.current = false;
+    setOpen(next);
+    onOpenChange?.(next);
+  };
+  const handlePopoverCloseAutoFocus = (event: Event) => {
+    if (!closingForSplitRef.current) return;
+    event.preventDefault();
+    closingForSplitRef.current = false;
+  };
+  const speakerState =
+    segment.speakerLocked || isTranscriptSpeakerLocked(segment)
+      ? "locked"
+      : segment.speakerStatus ||
+        (segment.suggestedName && !resolvedName
+          ? "suggested"
+          : segment.speakerName || resolvedName
+            ? "confirmed"
+            : segment.speakerIsPlaceholder
+              ? "provisional"
+              : undefined);
+
+  const hasSuggestion = !!segment.suggestedName && !resolvedName;
+
+  const canMerge = Boolean(
+    onMergeSpeakers || (onMergeRosterEntry && rosterEntry && rosterEntry.speakerIds.length > 1)
+  );
+  const mergeTargets: SpeakerMergeTarget[] =
+    !isRecording && canMerge && rosterEntries
+      ? getSpeakerMergeTargets(rosterEntries, speakerId, segment.source, {
+          sourceKey: rosterEntry?.key,
+          isSelfSpeaker: isOriginallyYou || rosterEntry?.isSelf,
+        })
+      : [];
+
+  const handleMergeWith = canMerge
+    ? (target: SpeakerMergeTarget) => {
+        if (onMergeRosterEntry && rosterEntry && rosterEntry.speakerIds.length > 1) {
+          onMergeRosterEntry(rosterEntry, target);
+        } else {
+          onMergeSpeakers?.(speakerId, target);
+        }
+        handleOpenChange(false);
+      }
+    : undefined;
+
+  const assignableSpeakers: SpeakerMergeTarget[] =
+    !isRecording && onAssignSegmentCluster && rosterEntries
+      ? getAssignableUnnamedSpeakers(rosterEntries, [segment])
+      : [];
+
+  const handleAssignCluster = onAssignSegmentCluster
+    ? (target: SpeakerMergeTarget) => {
+        onAssignSegmentCluster(segment.id, target);
+        handleOpenChange(false);
+      }
+    : undefined;
+
+  const scopeControl =
+    onAssignSegment && clusterTurnCount > 1
+      ? {
+          turnCount: clusterTurnCount,
+          onSelectSingle: (name: string, email?: string | null, profileId?: number) => {
+            onAssignSegment(segment.id, name, email, profileId);
+            handleOpenChange(false);
+          },
+          onSelectSingleCluster: !isRecording ? handleAssignCluster : undefined,
+        }
+      : undefined;
+
+  const hasConfirmedUserAssignedName = Boolean(
+    (resolvedName || segment.speakerName) &&
+    !segment.speakerIsPlaceholder &&
+    !segment.suggestedName &&
+    (isNameFromMapping || isTranscriptSpeakerLocked(segment) || segment.speakerNameFromUser)
+  );
+  const defaultScope: "all" | "single" =
+    scopeControl && hasConfirmedUserAssignedName ? "single" : "all";
+
+  const speakerContext = rosterEntry
+    ? {
+        quote: rosterEntry.representativeQuote,
+        turnCount: rosterEntry.turnCount,
+        firstTimestamp: rosterEntry.formattedFirstTimestamp,
+      }
+    : undefined;
+
+  const handleSelectClusterName = (name: string, email?: string | null, profileId?: number) => {
+    if (onRenameRosterEntry && rosterEntry && rosterEntry.speakerIds.length > 1) {
+      onRenameRosterEntry(rosterEntry, name, email, profileId);
+      handleOpenChange(false);
+      return;
+    }
+    if (!speakerId && onAssignSegment) {
+      onAssignSegment(segment.id, name, email, profileId);
+      handleOpenChange(false);
+      return;
+    }
+    if (segment.recorderName) onMap?.(speakerId, name, email, profileId, segment.recorderName);
+    else onMap?.(speakerId, name, email, profileId);
+    handleOpenChange(false);
+  };
+
+  if (hasSuggestion) {
+    const suggestedLabel = isYouSpeakerName(segment.suggestedName!, t("notes.speaker.you"))
+      ? recorderLabel
+      : segment.suggestedName!;
+    return (
+      <span className="inline-flex items-center gap-0.5 mb-0.5 rounded-md border border-dashed border-amber-solid/45 bg-amber-surface/40 ps-1.5 pe-0.5 py-0.5">
+        <Popover open={open} onOpenChange={handleOpenChange}>
+          <PopoverTrigger asChild>
+            <button
+              type="button"
+              className="inline-flex items-center text-[11px] font-medium text-primary/85 hover:text-primary transition-colors cursor-pointer outline-none rounded-sm focus-visible:ring-1 focus-visible:ring-focus"
+              title={t("notes.speaker.isThisPerson", { name: suggestedLabel })}
+            >
+              <span dir="auto">{suggestedLabel}</span>
+              <span aria-hidden="true" className="text-amber font-semibold">
+                ?
+              </span>
+            </button>
+          </PopoverTrigger>
+          <PopoverContent className="w-72 p-0" onCloseAutoFocus={handlePopoverCloseAutoFocus}>
+            <RosterPicker
+              speakerProfiles={speakerProfiles}
+              participants={participants}
+              assignableSpeakers={assignableSpeakers}
+              onSelectCluster={handleAssignCluster}
+              speakerContext={speakerContext}
+              suggestion={{
+                label: suggestedLabel,
+                onConfirm: () => {
+                  onConfirm?.(
+                    speakerId,
+                    segment.suggestedName!,
+                    segment.suggestedProfileId!,
+                    segment.recorderName
+                  );
+                  handleOpenChange(false);
+                },
+                onDismiss: () => {
+                  onDismiss?.(speakerId);
+                  handleOpenChange(false);
+                },
+              }}
+              scopeControl={scopeControl}
+              defaultScope={defaultScope}
+              mergeTargets={mergeTargets}
+              onMergeWith={handleMergeWith}
+              onRequestSplit={
+                canSplit && onOpenSplit
+                  ? () => {
+                      closingForSplitRef.current = true;
+                      handleOpenChange(false);
+                      onOpenSplit();
+                    }
+                  : undefined
+              }
+              onSelectName={handleSelectClusterName}
+              self={self}
+              t={t}
+            />
+          </PopoverContent>
+        </Popover>
+        <button
+          type="button"
+          onClick={() =>
+            onConfirm?.(
+              speakerId,
+              segment.suggestedName!,
+              segment.suggestedProfileId!,
+              segment.recorderName
+            )
+          }
+          aria-label={t("notes.speaker.confirmSuggestion", { name: suggestedLabel })}
+          title={t("notes.speaker.confirmSuggestion", { name: suggestedLabel })}
+          className="p-0.5 rounded transition-colors cursor-pointer text-secondary hover:text-green hover:bg-green-surface/60 active:scale-95 outline-none focus-visible:ring-1 focus-visible:ring-focus"
+        >
+          <Check size={11} />
+        </button>
+        <button
+          type="button"
+          onClick={() => onDismiss?.(speakerId)}
+          aria-label={t("notes.speaker.dismissSuggestion")}
+          title={t("notes.speaker.dismissSuggestion")}
+          className="p-0.5 rounded transition-colors cursor-pointer text-secondary hover:text-red hover:bg-red-surface/60 active:scale-95 outline-none focus-visible:ring-1 focus-visible:ring-focus"
+        >
+          <X size={11} />
+        </button>
+      </span>
+    );
+  }
+
+  // A "You" stored on the segment was named where the note was recorded, so it
+  // is the recorder; a "You" from this device's own mappings is the viewer.
+  const shownName =
+    resolvedName && !isNameFromMapping && isYouSpeakerName(resolvedName, t("notes.speaker.you"))
+      ? recorderLabel
+      : resolvedName;
+  const displayLabel =
+    shownName ||
+    segment.speakerName ||
+    (segment.source === "mic" && !isOriginallyYou
+      ? segment.recorderName ||
+        (!speakerId && recorderLabel !== t("notes.speaker.you")
+          ? recorderLabel
+          : t("notes.speaker.yourMicrophone"))
+      : isOriginallyYou
+        ? recorderLabel
+        : t("notes.speaker.unknownNumber", {
+            n: segment.unknownNumber ?? getSpeakerNumber(speakerId),
+          }));
+  const isUnmapped = !resolvedName && !segment.speakerName;
+
+  return (
+    <Popover open={open} onOpenChange={handleOpenChange}>
+      <PopoverTrigger asChild>
+        <button
+          data-speaker-chip={speakerId}
+          className={cn(
+            "inline-flex items-center text-[11px] font-medium mb-0.5 px-1.5 py-0.5 rounded-md outline-none cursor-pointer",
+            "border border-default/70",
+            "hover:bg-text-primary/5 hover:border-default/90 active:scale-[0.98]",
+            "transition-colors duration-150 focus-visible:ring-1 focus-visible:ring-focus",
+            SPEAKER_COLORS[colorIdx],
+            isUnmapped && "border-dashed",
+            speakerState === "provisional" && "italic"
+          )}
+        >
+          <span dir="auto">{displayLabel}</span>
+        </button>
+      </PopoverTrigger>
+      <PopoverContent className="w-72 p-0" onCloseAutoFocus={handlePopoverCloseAutoFocus}>
+        <RosterPicker
+          speakerProfiles={speakerProfiles}
+          participants={participants}
+          assignableSpeakers={assignableSpeakers}
+          onSelectCluster={handleAssignCluster}
+          speakerContext={speakerContext}
+          scopeControl={scopeControl}
+          defaultScope={defaultScope}
+          mergeTargets={mergeTargets}
+          onMergeWith={handleMergeWith}
+          onRequestSplit={
+            canSplit && onOpenSplit
+              ? () => {
+                  closingForSplitRef.current = true;
+                  handleOpenChange(false);
+                  onOpenSplit();
+                }
+              : undefined
+          }
+          onSelectName={handleSelectClusterName}
+          self={self}
+          t={t}
+        />
       </PopoverContent>
     </Popover>
   );
@@ -626,7 +966,9 @@ function SpeakerLabel({
               speakerState === "provisional" && "italic"
             )}
           >
-            <span dir="auto">{displayLabel}</span>
+            <span dir="auto">
+              {onAssignScope && onMap ? t("notes.speaker.scope.label") : displayLabel}
+            </span>
           </button>
         </PopoverTrigger>
         <PopoverContent className="w-72 p-0">
@@ -883,6 +1225,38 @@ interface SegmentRowProps {
   isSelected: boolean;
   activeName?: string;
   isNameFromMapping: boolean;
+  clusterTurnCount: number;
+  rosterEntry?: MeetingSpeakerRosterEntry;
+  rosterEntries?: MeetingSpeakerRosterEntry[];
+  isRecording?: boolean;
+  onRenameRosterEntry?: (
+    entry: MeetingSpeakerRosterEntry,
+    displayName: string,
+    email?: string | null,
+    profileId?: number
+  ) => void;
+  onAssignSegment?: (
+    segmentId: string,
+    displayName: string,
+    email?: string | null,
+    profileId?: number
+  ) => void;
+  onAssignSegmentCluster?: (segmentId: string, target: SpeakerMergeTarget) => void;
+  onMergeSpeakers?: (sourceSpeakerId: string, target: SpeakerMergeTarget) => void;
+  onMergeRosterEntry?: (entry: MeetingSpeakerRosterEntry, target: SpeakerMergeTarget) => void;
+  onSplitSegment?: (
+    segmentId: string,
+    splitIndex: number,
+    secondSpeaker: {
+      speakerId?: string;
+      speakerName: string;
+      source?: "mic" | "system";
+      isMapped?: boolean;
+      suggestedName?: string;
+      suggestedProfileId?: number;
+      recorderName?: string;
+    }
+  ) => void;
   matchedProfile?: SpeakerProfileLite;
   speakerProfiles?: SpeakerProfileLite[];
   participants?: Array<{ email: string; displayName: string | null }>;
@@ -942,6 +1316,16 @@ const SegmentRow = memo(function SegmentRow({
   matchedProfile,
   speakerProfiles,
   participants,
+  clusterTurnCount,
+  rosterEntry,
+  rosterEntries,
+  isRecording,
+  onRenameRosterEntry,
+  onAssignSegment,
+  onAssignSegmentCluster,
+  onMergeSpeakers,
+  onMergeRosterEntry,
+  onSplitSegment,
   onMapSpeaker,
   onAssignSpeakerScope,
   onSplitCluster,
@@ -959,8 +1343,14 @@ const SegmentRow = memo(function SegmentRow({
   playing,
   onPlayAudio,
 }: SegmentRowProps) {
+  const [splitOpen, setSplitOpen] = useState(false);
+  const [speakerMenuOpen, setSpeakerMenuOpen] = useState(false);
+  const [contactOpen, setContactOpen] = useState(false);
   const hasSpeaker =
-    !!segment.speaker || !!segment.speakerName || !!segment.source || !!segment.speakerLocked;
+    !!segment.speaker ||
+    !!segment.speakerName ||
+    !!segment.speakerLocked ||
+    segment.source === "mic";
   const isOriginallyYou = segment.speaker === "you";
   const isSystemSpeaker = hasSpeaker && !selfSide;
   // Mic location alone cannot identify the owner; the picker can still offer
@@ -972,6 +1362,12 @@ const SegmentRow = memo(function SegmentRow({
         ? "offer"
         : undefined;
   const selectable = !!onToggleSelect;
+
+  const splitPoints = useMemo(
+    () => (!isRecording && onSplitSegment ? findSentenceSplitPoints(segment.text) : []),
+    [isRecording, onSplitSegment, segment.text]
+  );
+  const canSplit = splitPoints.length > 0 && !!onSplitSegment && !isRecording;
 
   // The user's own voice profile isn't a contact.
   const canAddContact =
@@ -990,225 +1386,395 @@ const SegmentRow = memo(function SegmentRow({
         ? `${t("people.correctionAction")}: ${rowAction.previous.speakerName || t("people.unknown")} → ${rowAction.next.speakerName || t("people.unknown")}`
         : null;
 
-  const labelElement = hasSpeaker ? (
-    <div className="flex items-center gap-1">
-      <SpeakerLabel
-        speakerId={segment.speaker || ""}
-        segment={segment}
-        resolvedName={activeName}
-        isNameFromMapping={isNameFromMapping}
-        speakerProfiles={speakerProfiles}
-        participants={participants}
-        isOriginallyYou={isOriginallyYou}
-        recorderLabel={segment.recorderName || recorderLabel}
-        self={self}
-        onMap={onMapSpeaker}
-        onAssignScope={onAssignSpeakerScope}
-        onSplitCluster={onSplitCluster}
-        onUndoCorrection={onUndoCorrection}
-        selectedRowIds={selectedRowIds}
-        selectedClusterCount={selectedClusterCount}
-        clusterRowCount={clusterRowCount}
-        onConfirm={onConfirmSuggestion}
-        onDismiss={onDismissSuggestion}
-        t={t}
-      />
-      {canAddContact && matchedProfile && matchedProfile.id != null && (
-        <AddContactButton
-          profile={{ id: matchedProfile.id, display_name: matchedProfile.display_name }}
-          onAttachEmail={onAttachSpeakerEmail!}
-          t={t}
-        />
+  const isSplitOpen = canSplit && splitOpen;
+  const rowRef = useRef<HTMLDivElement>(null);
+  const splitTriggerRef = useRef<HTMLButtonElement>(null);
+  // The editor's focused control unmounts with it: hand focus back to the
+  // toggle (or to the row if splitting a 2-sentence turn removed the toggle).
+  const closeSplit = () => {
+    setSplitOpen(false);
+    splitTriggerRef.current?.focus();
+  };
+  const confirmSplit = (
+    splitIndex: number,
+    secondSpeaker: Parameters<NonNullable<SegmentRowProps["onSplitSegment"]>>[2]
+  ) => {
+    onSplitSegment?.(segment.id, splitIndex, secondSpeaker);
+    setSplitOpen(false);
+    requestAnimationFrame(() => {
+      if (splitTriggerRef.current?.isConnected) {
+        splitTriggerRef.current.focus();
+      } else if (rowRef.current?.isConnected) {
+        const host = rowRef.current;
+        host.tabIndex = -1;
+        host.focus();
+        host.addEventListener("blur", () => host.removeAttribute("tabindex"), { once: true });
+      }
+    });
+  };
+  const isContactOpen = canAddContact && contactOpen;
+  const keepLabelVisible = isSplitOpen || speakerMenuOpen || isContactOpen;
+
+  useEffect(() => {
+    if (!canSplit && splitOpen) {
+      setSplitOpen(false);
+    }
+  }, [canSplit, splitOpen]);
+
+  useEffect(() => {
+    if (!canAddContact && contactOpen) {
+      setContactOpen(false);
+    }
+  }, [canAddContact, contactOpen]);
+
+  const splitTrigger = canSplit && (
+    <button
+      ref={splitTriggerRef}
+      type="button"
+      onClick={() => setSplitOpen((prev) => !prev)}
+      aria-pressed={isSplitOpen}
+      className={cn(
+        "inline-flex items-center gap-0.5 mb-0.5 px-1.5 py-0.5 rounded-md text-[10px] font-medium outline-none cursor-pointer",
+        "transition-[color,background-color,opacity] duration-150 focus-visible:opacity-100 focus-visible:ring-1 focus-visible:ring-focus active:scale-[0.98]",
+        isSplitOpen
+          ? "bg-brand-solid/15 text-brand opacity-100"
+          : "text-secondary/75 hover:text-primary hover:bg-text-primary/5",
+        keepLabelVisible
+          ? "opacity-100"
+          : "opacity-0 group-hover:opacity-100 group-focus-within:opacity-100"
       )}
-    </div>
-  ) : segment.source === "mic" ? (
-    <span className="text-[11px] font-medium mb-0.5 px-1.5" dir="auto">
-      {!activeName
-        ? segment.recorderName ||
-          (recorderLabel !== t("notes.speaker.you")
-            ? recorderLabel
-            : t("notes.speaker.yourMicrophone"))
-        : !isYouSpeakerName(activeName, t("notes.speaker.you"))
-          ? activeName
-          : segment.recorderName || recorderLabel}
-    </span>
-  ) : null;
+      title={t("notes.speaker.splitTurnAction")}
+    >
+      <GitFork size={10} aria-hidden="true" />
+      <span>{t("notes.speaker.splitShort")}</span>
+    </button>
+  );
+
+  const effectiveClusterTurnCount =
+    onRenameRosterEntry && rosterEntry && rosterEntry.speakerIds.length > 1
+      ? rosterEntry.turnCount
+      : hasSpeaker
+        ? clusterTurnCount
+        : 1;
+  const canLabelUnassignedSystem =
+    !hasSpeaker && segment.source === "system" && !isRecording && Boolean(onAssignSegment);
+  const useRosterPicker = Boolean(
+    onAssignSegment ||
+    onMergeSpeakers ||
+    onMergeRosterEntry ||
+    onSplitSegment ||
+    onConfirmSuggestion
+  );
+  const labelElement =
+    hasSpeaker || canLabelUnassignedSystem || onAssignSpeakerScope ? (
+      <div className="flex items-center gap-1">
+        {useRosterPicker && (
+          <RosterLabel
+            speakerId={segment.speaker ?? ""}
+            segment={segment}
+            resolvedName={activeName}
+            isNameFromMapping={isNameFromMapping}
+            speakerProfiles={speakerProfiles}
+            participants={participants}
+            colorIdx={colorIdx}
+            isOriginallyYou={isOriginallyYou}
+            recorderLabel={segment.recorderName || recorderLabel}
+            self={self}
+            clusterTurnCount={effectiveClusterTurnCount}
+            rosterEntry={rosterEntry}
+            rosterEntries={rosterEntries}
+            isRecording={isRecording}
+            canSplit={canSplit && !isSplitOpen}
+            onOpenSplit={() => setSplitOpen(true)}
+            onOpenChange={setSpeakerMenuOpen}
+            onMap={onMapSpeaker}
+            onRenameRosterEntry={onRenameRosterEntry}
+            onAssignSegment={onAssignSegment}
+            onAssignSegmentCluster={onAssignSegmentCluster}
+            onMergeSpeakers={hasSpeaker ? onMergeSpeakers : undefined}
+            onMergeRosterEntry={hasSpeaker ? onMergeRosterEntry : undefined}
+            onConfirm={onConfirmSuggestion}
+            onDismiss={onDismissSuggestion}
+            t={t}
+          />
+        )}
+        {(onAssignSpeakerScope || !useRosterPicker) && (
+          <SpeakerLabel
+            speakerId={segment.speaker || ""}
+            segment={segment}
+            resolvedName={activeName}
+            isNameFromMapping={isNameFromMapping}
+            speakerProfiles={speakerProfiles}
+            participants={participants}
+            isOriginallyYou={isOriginallyYou}
+            recorderLabel={segment.recorderName || recorderLabel}
+            self={self}
+            onMap={onMapSpeaker}
+            onAssignScope={onAssignSpeakerScope}
+            onSplitCluster={onSplitCluster}
+            onUndoCorrection={onUndoCorrection}
+            selectedRowIds={selectedRowIds}
+            selectedClusterCount={selectedClusterCount}
+            clusterRowCount={clusterRowCount}
+            onConfirm={onConfirmSuggestion}
+            onDismiss={onDismissSuggestion}
+            t={t}
+          />
+        )}
+        {canAddContact && matchedProfile && matchedProfile.id != null && (
+          <AddContactButton
+            profile={{ id: matchedProfile.id, display_name: matchedProfile.display_name }}
+            onAttachEmail={onAttachSpeakerEmail!}
+            onOpenChange={setContactOpen}
+            t={t}
+          />
+        )}
+        {splitTrigger}
+      </div>
+    ) : segment.source === "mic" ? (
+      <div className="flex items-center gap-1">
+        <span className="text-[11px] font-medium mb-0.5 px-1.5" dir="auto">
+          {activeName && !isYouSpeakerName(activeName, t("notes.speaker.you"))
+            ? activeName
+            : segment.recorderName || recorderLabel}
+        </span>
+        {splitTrigger}
+      </div>
+    ) : splitTrigger ? (
+      <div className="flex items-center gap-1">{splitTrigger}</div>
+    ) : null;
 
   return (
-    <div
-      className={cn(
-        "group flex flex-col",
-        selfSide ? "items-start" : "items-end",
-        !sameSpeaker && !isFirst && "mt-2",
-        selectable && (selfSide ? "ps-6" : "pe-6")
-      )}
-      style={isNewest ? { animation: "agent-message-in 200ms ease-out both" } : undefined}
-    >
-      {labelElement}
-      {(segment.speakerReviewRequired ||
-        segment.speakerDecision?.acousticEvaluation === "not_evaluated" ||
-        segment.uncertainty ||
-        segment.changedAfterFinal ||
-        segment.machineReason ||
-        rowChangeNote ||
-        (onUndoCorrection && rowAction) ||
-        segment.quarantinedCorrections?.length ||
-        (!segment.speakerAssessmentAvailable &&
-          !segment.speakerLocked &&
-          !segment.speakerName)) && (
-        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 px-1 pb-0.5 text-[11px] text-secondary">
-          {segment.importedUnlabeled && !segment.speakerName && (
-            <span>{t("notes.speaker.importedUnlabeled")}</span>
-          )}
-          {!segment.speakerLocked &&
-            (segment.speakerDecision?.acousticEvaluation === "not_evaluated" ||
-              (!segment.importedUnlabeled &&
-                !segment.speakerAssessmentAvailable &&
-                !segment.speakerName)) && <span>{t("notes.speaker.notAssessed")}</span>}
-          {!!segment.quarantinedCorrections?.length && (
-            <span>
-              {t("notes.speaker.correctionHistoryUnresolved", {
-                n: segment.quarantinedCorrections.length,
-              })}
-            </span>
-          )}
-          {segment.uncertainty && (
-            <span>
-              {segment.uncertainty.reason === "close_match" && segment.uncertainty.candidates
-                ? t("notes.speaker.reason.closeMatch", {
-                    first: segment.uncertainty.candidates[0],
-                    second: segment.uncertainty.candidates[1],
-                  })
-                : t(`notes.speaker.reason.${segment.uncertainty.reason}`)}
-            </span>
-          )}
-          {segment.changedAfterFinal && segment.uncertainty?.reason !== "changed_after_final" && (
-            <span>{t("notes.speaker.reason.changed_after_final")}</span>
-          )}
-          {segment.machineReason === "approved_voice" && (
-            <span>{t("notes.speaker.reason.approved_voice")}</span>
-          )}
-          {rowChangeNote && (
-            <span dir="auto" className="min-w-0 break-words">
-              {rowChangeNote}
-            </span>
-          )}
-          {onUndoCorrection && rowAction?.undoAvailable && (
-            <button
-              type="button"
-              className="underline underline-offset-2 hover:text-primary focus-visible:ring-2 focus-visible:ring-focus"
-              onClick={() => onUndoCorrection(rowAction.id)}
-            >
-              {t("notes.speaker.restore")}
-            </button>
-          )}
-          {onUndoCorrection && rowAction && !rowAction.undoAvailable && (
-            <span>
-              {rowAction.unavailableReason
-                ? t(`people.errors.${rowAction.unavailableReason}`, {
-                    defaultValue: t("people.actionError"),
-                  })
-                : t("people.undoOrder")}
-            </span>
-          )}
-        </div>
-      )}
-      <div className="relative max-w-[80%]">
-        <div
-          className={cn(
-            "px-3 py-1.5 cursor-default transition-colors",
-            "text-[13px] leading-relaxed",
-            selfSide
-              ? cn(
-                  "bg-brand-solid/90 text-on-solid",
-                  sameSpeaker ? "rounded-lg rounded-ss-sm" : "rounded-lg rounded-es-sm"
-                )
-              : cn(
-                  "bg-surface-primary border border-default/70 text-primary",
-                  sameSpeaker ? "rounded-lg rounded-se-sm" : "rounded-lg rounded-ee-sm",
-                  isSystemSpeaker && cn("border-s-2", SPEAKER_BORDER_COLORS[colorIdx])
-                ),
-            isSelected && "ring-2 ring-brand-solid/60"
-          )}
-        >
-          <span dir="auto">{segment.text}</span>
-        </div>
-        {audioState && (
-          <div className="mt-1 px-1 text-[11px] text-secondary">
-            {audioUnavailableReason ? (
-              <span>{t(`meetingAudio.${audioUnavailableReason}`)}</span>
-            ) : (audioState === "complete" ||
-                audioState === "recording" ||
-                audioState === "incomplete") &&
-              (segment.audioSpan || segment.timestamp != null) &&
-              onPlayAudio ? (
+    <div ref={rowRef} className="outline-none">
+      <div
+        className={cn(
+          "group flex flex-col",
+          selfSide ? "items-start" : "items-end",
+          !sameSpeaker && !isFirst && "mt-2",
+          selectable && (selfSide ? "ps-6" : "pe-6")
+        )}
+        style={isNewest ? { animation: "agent-message-in 200ms ease-out both" } : undefined}
+      >
+        {labelElement && !sameSpeaker && labelElement}
+        {labelElement && sameSpeaker && (
+          <div
+            className={cn(
+              "grid transition-[grid-template-rows,opacity] duration-150 ease-out",
+              keepLabelVisible
+                ? "grid-rows-[1fr] opacity-100 pointer-events-auto"
+                : "grid-rows-[1fr] opacity-100 group-hover:grid-rows-[1fr] group-hover:opacity-100 group-hover:pointer-events-auto group-focus-within:grid-rows-[1fr] group-focus-within:opacity-100 group-focus-within:pointer-events-auto"
+            )}
+          >
+            <div className="overflow-hidden">{labelElement}</div>
+          </div>
+        )}
+        {(segment.speakerReviewRequired ||
+          segment.speakerDecision?.acousticEvaluation === "not_evaluated" ||
+          segment.uncertainty ||
+          segment.changedAfterFinal ||
+          segment.machineReason ||
+          rowChangeNote ||
+          (onUndoCorrection && rowAction) ||
+          segment.quarantinedCorrections?.length ||
+          (!segment.speakerAssessmentAvailable &&
+            !segment.speakerLocked &&
+            !segment.speakerName)) && (
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 px-1 pb-0.5 text-[11px] text-secondary">
+            {segment.importedUnlabeled && !segment.speakerName && (
+              <span>{t("notes.speaker.importedUnlabeled")}</span>
+            )}
+            {!segment.speakerLocked &&
+              (segment.speakerDecision?.acousticEvaluation === "not_evaluated" ||
+                (!segment.importedUnlabeled &&
+                  !segment.speakerAssessmentAvailable &&
+                  !segment.speakerName)) && <span>{t("notes.speaker.notAssessed")}</span>}
+            {!!segment.quarantinedCorrections?.length && (
+              <span>
+                {t("notes.speaker.correctionHistoryUnresolved", {
+                  n: segment.quarantinedCorrections.length,
+                })}
+              </span>
+            )}
+            {segment.uncertainty && (
+              <span>
+                {segment.uncertainty.reason === "close_match" && segment.uncertainty.candidates
+                  ? t("notes.speaker.reason.closeMatch", {
+                      first: segment.uncertainty.candidates[0],
+                      second: segment.uncertainty.candidates[1],
+                    })
+                  : t(`notes.speaker.reason.${segment.uncertainty.reason}`)}
+              </span>
+            )}
+            {segment.changedAfterFinal && segment.uncertainty?.reason !== "changed_after_final" && (
+              <span>{t("notes.speaker.reason.changed_after_final")}</span>
+            )}
+            {segment.machineReason === "approved_voice" && (
+              <span>{t("notes.speaker.reason.approved_voice")}</span>
+            )}
+            {rowChangeNote && (
+              <span dir="auto" className="min-w-0 break-words">
+                {rowChangeNote}
+              </span>
+            )}
+            {onUndoCorrection && rowAction?.undoAvailable && (
               <button
                 type="button"
-                onClick={() => onPlayAudio(segment)}
-                className="rounded px-1 py-0.5 underline underline-offset-2 hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
-                aria-label={
-                  t(playing ? "meetingAudio.pause" : "meetingAudio.play") + ": " + segment.text
-                }
+                className="underline underline-offset-2 hover:text-primary focus-visible:ring-2 focus-visible:ring-focus"
+                onClick={() => onUndoCorrection(rowAction.id)}
               >
-                {t(playing ? "meetingAudio.pause" : "meetingAudio.play")}
-                {(!segment.wordTimings?.length || !segment.audioSpan) && (
-                  <span className="ms-1">
-                    ·{" "}
-                    {t(
-                      segment.speechStart == null
-                        ? "meetingAudio.noOnset"
-                        : "meetingAudio.approximate"
-                    )}
-                  </span>
-                )}
+                {t("notes.speaker.restore")}
               </button>
-            ) : (
+            )}
+            {onUndoCorrection && rowAction && !rowAction.undoAvailable && (
               <span>
-                {t(
-                  `meetingAudio.${
-                    ["expired", "deleted", "evicted", "incomplete"].includes(audioState)
-                      ? audioState
-                      : audioState === "key_unavailable"
-                        ? "keyUnavailable"
-                        : "unavailable"
-                  }`
-                )}
+                {rowAction.unavailableReason
+                  ? t(`people.errors.${rowAction.unavailableReason}`, {
+                      defaultValue: t("people.actionError"),
+                    })
+                  : t("people.undoOrder")}
               </span>
             )}
           </div>
         )}
-        {sourceChips?.map((row) => (
-          <button
-            key={row.id}
-            type="button"
-            title={row.text}
-            onClick={onOpenSourceTodos}
-            className={`mt-1 flex max-w-full items-center gap-1.5 rounded-full border border-default/70 bg-surface-secondary/50 px-2 py-0.5 text-start text-[11px] hover:bg-surface-secondary ${isOverdue(row) ? "text-red-solid" : "text-secondary"}`}
-          >
-            <span
-              aria-hidden="true"
-              className={`size-1.5 shrink-0 rounded-full ${isOverdue(row) ? "bg-red-solid" : "bg-brand-solid"}`}
+        <div className="relative max-w-[80%]">
+          {isSplitOpen ? (
+            <InlineSplitTurnEditor
+              text={segment.text}
+              selfSide={selfSide}
+              splitPoints={splitPoints}
+              rosterEntries={rosterEntries ?? []}
+              currentRosterKey={rosterEntry?.key}
+              currentSpeakerId={segment.speaker}
+              onConfirmSplit={confirmSplit}
+              onCancel={closeSplit}
+              t={t}
             />
-            <span className="min-w-0 truncate">{row.text}</span>
-          </button>
-        ))}
-        {selectable && (
-          <SelectCheckbox
-            isSelected={isSelected}
-            onToggle={() => onToggleSelect?.(segment.id)}
-            className={cn("absolute top-1.5", selfSide ? "-start-6" : "-end-6")}
-          />
-        )}
+          ) : (
+            <div
+              className={cn(
+                "px-3 py-1.5 cursor-default transition-colors",
+                "text-[13px] leading-relaxed",
+                selfSide
+                  ? cn(
+                      "bg-brand-solid/90 text-on-solid",
+                      sameSpeaker ? "rounded-lg rounded-ss-sm" : "rounded-lg rounded-es-sm"
+                    )
+                  : cn(
+                      "bg-surface-primary border border-default/70 text-primary",
+                      sameSpeaker ? "rounded-lg rounded-se-sm" : "rounded-lg rounded-ee-sm",
+                      isSystemSpeaker && cn("border-s-2", SPEAKER_BORDER_COLORS[colorIdx])
+                    ),
+                isSelected && "ring-2 ring-brand-solid/60"
+              )}
+            >
+              <span dir="auto">{segment.text}</span>
+            </div>
+          )}
+          {audioState && (
+            <div className="mt-1 px-1 text-[11px] text-secondary">
+              {audioUnavailableReason ? (
+                <span>{t(`meetingAudio.${audioUnavailableReason}`)}</span>
+              ) : (audioState === "complete" ||
+                  audioState === "recording" ||
+                  audioState === "incomplete") &&
+                (segment.audioSpan || segment.timestamp != null) &&
+                onPlayAudio ? (
+                <button
+                  type="button"
+                  onClick={() => onPlayAudio(segment)}
+                  className="rounded px-1 py-0.5 underline underline-offset-2 hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
+                  aria-label={
+                    t(playing ? "meetingAudio.pause" : "meetingAudio.play") + ": " + segment.text
+                  }
+                >
+                  {t(playing ? "meetingAudio.pause" : "meetingAudio.play")}
+                  {(!segment.wordTimings?.length || !segment.audioSpan) && (
+                    <span className="ms-1">
+                      ·{" "}
+                      {t(
+                        segment.speechStart == null
+                          ? "meetingAudio.noOnset"
+                          : "meetingAudio.approximate"
+                      )}
+                    </span>
+                  )}
+                </button>
+              ) : (
+                <span>
+                  {t(
+                    `meetingAudio.${
+                      ["expired", "deleted", "evicted", "incomplete"].includes(audioState)
+                        ? audioState
+                        : audioState === "key_unavailable"
+                          ? "keyUnavailable"
+                          : "unavailable"
+                    }`
+                  )}
+                </span>
+              )}
+            </div>
+          )}
+          {sourceChips?.map((row) => (
+            <button
+              key={row.id}
+              type="button"
+              title={row.text}
+              onClick={onOpenSourceTodos}
+              className={`mt-1 flex max-w-full items-center gap-1.5 rounded-full border border-default/70 bg-surface-secondary/50 px-2 py-0.5 text-start text-[11px] hover:bg-surface-secondary ${isOverdue(row) ? "text-red-solid" : "text-secondary"}`}
+            >
+              <span
+                aria-hidden="true"
+                className={`size-1.5 shrink-0 rounded-full ${isOverdue(row) ? "bg-red-solid" : "bg-brand-solid"}`}
+              />
+              <span className="min-w-0 truncate">{row.text}</span>
+            </button>
+          ))}
+          {selectable && !isSplitOpen && (
+            <SelectCheckbox
+              isSelected={isSelected}
+              onToggle={() => onToggleSelect?.(segment.id)}
+              className={cn("absolute top-1.5", selfSide ? "-start-6" : "-end-6")}
+            />
+          )}
+        </div>
       </div>
     </div>
   );
 });
-
 interface MeetingTranscriptChatProps {
   segments: TranscriptSegment[];
   speakerActionLog?: string | null;
   readOnly?: boolean;
   noteId?: number;
+  onRenameRosterEntry?: (
+    entry: MeetingSpeakerRosterEntry,
+    displayName: string,
+    email?: string | null,
+    profileId?: number
+  ) => void;
+  onAssignSegment?: (
+    segmentId: string,
+    displayName: string,
+    email?: string | null,
+    profileId?: number
+  ) => void;
+  onAssignSegmentCluster?: (segmentId: string, target: SpeakerMergeTarget) => void;
+  onMergeSpeakers?: (sourceSpeakerId: string, target: SpeakerMergeTarget) => void;
+  onMergeRosterEntry?: (entry: MeetingSpeakerRosterEntry, target: SpeakerMergeTarget) => void;
+  onSplitSegment?: (
+    segmentId: string,
+    splitIndex: number,
+    secondSpeaker: {
+      speakerId?: string;
+      speakerName: string;
+      source?: "mic" | "system";
+      isMapped?: boolean;
+      suggestedName?: string;
+      suggestedProfileId?: number;
+      recorderName?: string;
+    }
+  ) => void;
+  showSpeakerRoster?: boolean;
   micPartial?: string;
   systemPartial?: string;
   systemPartialSpeakerId?: string | null;
@@ -1221,6 +1787,8 @@ interface MeetingTranscriptChatProps {
   isDiarizing?: boolean;
   sessionDiarizationEnabled?: boolean;
   sessionExpectedCount?: number | null;
+  sessionSharedMic?: boolean;
+  onSetSessionSharedMic?: (value: boolean) => void;
   userTouchedStepper?: boolean;
   liveSpeakerDetectionActive?: boolean;
   onSetSessionDiarizationEnabled?: (enabled: boolean) => void;
@@ -1276,11 +1844,19 @@ export function MeetingTranscriptChat({
   isDiarizing,
   sessionDiarizationEnabled = true,
   sessionExpectedCount = null,
+  sessionSharedMic = false,
+  onSetSessionSharedMic,
   userTouchedStepper = false,
   liveSpeakerDetectionActive = false,
-  onSetSessionDiarizationEnabled,
   onSetSessionExpectedCount,
   onMapSpeaker,
+  onRenameRosterEntry,
+  onAssignSegment,
+  onAssignSegmentCluster,
+  onMergeSpeakers,
+  onMergeRosterEntry,
+  onSplitSegment,
+  showSpeakerRoster,
   onAssignSpeakerScope,
   onSplitCluster,
   onUndoCorrection,
@@ -1562,7 +2138,7 @@ export function MeetingTranscriptChat({
   const rowMeta = useMemo(
     () =>
       segments.map((segment) => ({
-        key: `${getEffectiveSpeakerKey(segment, speakerMappings)}:${segment.recorderName ?? ""}`,
+        key: `${getEffectiveSpeakerKey(segment, speakerMappings, youLabel)}:${segment.recorderName ?? ""}`,
         activeName: resolveSegmentSpeakerName(segment, speakerMappings),
         isNameFromMapping:
           !isTranscriptSpeakerLocked(segment) &&
@@ -1618,6 +2194,32 @@ export function MeetingTranscriptChat({
     return map;
   }, [speakerProfiles]);
 
+  const roster = useMemo(
+    () =>
+      extractMeetingSpeakerRoster({
+        segments,
+        speakerMappings,
+        youLabel,
+        recorderLabel,
+        formatSpeakerNumber: (n) => t("notes.speaker.label", { n }),
+        colorByKey,
+        paletteSize: SPEAKER_COLORS.length,
+      }),
+    [segments, speakerMappings, youLabel, recorderLabel, t, colorByKey]
+  );
+
+  const rosterByKey = useMemo(() => {
+    const map = new Map<string, MeetingSpeakerRosterEntry>();
+    for (const entry of roster.entries) {
+      map.set(entry.key, entry);
+    }
+    return map;
+  }, [roster.entries]);
+
+  const shouldRenderRoster =
+    (showSpeakerRoster ?? Boolean(onMapSpeaker)) &&
+    roster.hasRemoteOrDiarizedSpeakers &&
+    roster.entries.length > 0;
   const micMutedStatus = isRecording && micMuted && (
     <span
       role="status"
@@ -1628,9 +2230,95 @@ export function MeetingTranscriptChat({
     </span>
   );
 
+  const showSpeakerBar = Boolean(isDiarizing || (isRecording && sessionDiarizationEnabled));
+
+  const showAssumedHint =
+    !isDiarizing &&
+    sessionDiarizationEnabled &&
+    sessionExpectedCount == null &&
+    !(participants && participants.length > 0) &&
+    !userTouchedStepper;
+  const speakerBar = showSpeakerBar && (
+    <div className={cn("shrink-0 px-4 pt-2 mb-1.5", contentClassName)}>
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-1.5 rounded-lg border border-default/70 bg-surface-primary/40 text-xs text-primary">
+        <div className="flex items-center gap-1.5 min-w-0">
+          {isDiarizing ? (
+            <Loader2 size={12} className="animate-spin text-secondary shrink-0" />
+          ) : (
+            <Sparkles size={12} className="shrink-0 text-brand-solid" />
+          )}
+          <span className="truncate">
+            {isDiarizing ? t("notes.speaker.pill.finalizing") : t("notes.speaker.pill.identifying")}
+          </span>
+          {showAssumedHint && (
+            <span className="text-secondary truncate">
+              {/* The capture device can be active while the room is silent or
+                  the identification model is unavailable. */}
+              {t(
+                liveSpeakerDetectionActive
+                  ? "notes.speaker.pill.assumedHintAuto"
+                  : "notes.speaker.pill.assumedHint"
+              )}
+            </span>
+          )}
+        </div>
+        {micMutedStatus}
+        <div className="flex-1" />
+        {!isDiarizing && (
+          <div className="flex items-center gap-1.5">
+            <span className="text-secondary">{t("notes.speaker.pill.speakersLabel")}</span>
+            <div className="flex items-center gap-0.5 rounded-md border border-default bg-surface-primary/60">
+              <button
+                onClick={() => onSetSessionExpectedCount?.((sessionExpectedCount ?? 2) - 1)}
+                disabled={sessionExpectedCount == null || sessionExpectedCount <= 1}
+                className="px-1.5 py-0.5 rounded-s-md hover:bg-accent-solid focus-visible:bg-accent-solid focus-visible:outline-none disabled:opacity-30 disabled:pointer-events-none transition-colors"
+                aria-label={t("notes.speaker.pill.decAria")}
+              >
+                −
+              </button>
+              <span className="px-1.5 tabular-nums" aria-live="polite">
+                {sessionExpectedCount === 1
+                  ? t("notes.speaker.pill.justYou")
+                  : (sessionExpectedCount ?? t("notes.speaker.scope.unknown"))}
+              </span>
+              <button
+                onClick={() => onSetSessionExpectedCount?.((sessionExpectedCount ?? 1) + 1)}
+                disabled={sessionExpectedCount != null && sessionExpectedCount >= MAX_SPEAKER_COUNT}
+                className="px-1.5 py-0.5 rounded-e-md hover:bg-accent-solid focus-visible:bg-accent-solid focus-visible:outline-none disabled:opacity-30 disabled:pointer-events-none transition-colors"
+                aria-label={t("notes.speaker.pill.incAria")}
+              >
+                +
+              </button>
+            </div>
+          </div>
+        )}
+        {!isDiarizing && (
+          <Tooltip content={t("notes.speaker.pill.sharedMicTooltip")}>
+            <div className="flex items-center gap-1.5">
+              <span
+                onClick={() => onSetSessionSharedMic?.(!sessionSharedMic)}
+                className="inline-flex items-center gap-1 text-secondary hover:text-primary active:scale-[0.98] cursor-pointer select-none transition-colors"
+              >
+                <Users size={11} className="shrink-0" />
+                <span>{t("notes.speaker.pill.sharedMic")}</span>
+              </span>
+              <div className="scale-75 -my-1">
+                <Toggle
+                  ariaLabel={t("notes.speaker.pill.sharedMicAria")}
+                  checked={sessionSharedMic}
+                  onChange={(next) => onSetSessionSharedMic?.(next)}
+                />
+              </div>
+            </div>
+          </Tooltip>
+        )}
+      </div>
+    </div>
+  );
   if (!hasContent) {
     return (
       <div className="h-full flex flex-col">
+        {speakerBar}
         {audioStatus && audioStatus.state !== "unavailable" && (
           <div className="px-4 py-2 text-xs text-secondary" role="status">
             {t(
@@ -1670,13 +2358,6 @@ export function MeetingTranscriptChat({
       </div>
     );
   }
-
-  const showAssumedHint =
-    !isDiarizing &&
-    sessionDiarizationEnabled &&
-    sessionExpectedCount == null &&
-    !(participants && participants.length > 0) &&
-    !userTouchedStepper;
 
   return (
     <div className="h-full flex flex-col">
@@ -1823,91 +2504,23 @@ export function MeetingTranscriptChat({
           {audioMessage && <span>{audioMessage}</span>}
         </div>
       )}
-      {(isRecording || isDiarizing) && (
-        <div className={cn("shrink-0 px-4 pt-2 mb-1.5", contentClassName)}>
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-1.5 rounded-lg border border-default/70 bg-surface-primary/40 text-xs text-primary">
-            <div className="flex items-center gap-1.5 min-w-0">
-              {isDiarizing ? (
-                <Loader2 size={12} className="animate-spin text-secondary shrink-0" />
-              ) : (
-                <Sparkles
-                  size={12}
-                  className={cn(
-                    "shrink-0",
-                    sessionDiarizationEnabled ? "text-brand-solid" : "text-secondary"
-                  )}
-                />
-              )}
-              <span className="truncate">
-                {isDiarizing
-                  ? t("notes.speaker.pill.finalizing")
-                  : sessionDiarizationEnabled
-                    ? t("notes.speaker.pill.identifying")
-                    : t("notes.speaker.pill.notLabeled")}
-              </span>
-              {showAssumedHint && (
-                <span className="text-secondary truncate">
-                  {/* The capture device can be active while the room is silent or
-                      the identification model is unavailable. */}
-                  {t(
-                    liveSpeakerDetectionActive
-                      ? "notes.speaker.pill.assumedHintAuto"
-                      : "notes.speaker.pill.assumedHint"
-                  )}
-                </span>
-              )}
-            </div>
-            {micMutedStatus}
-            <div className="flex-1" />
-            {!isDiarizing && sessionDiarizationEnabled && (
-              <div className="flex items-center gap-1.5">
-                <span className="text-secondary">{t("notes.speaker.pill.speakersLabel")}</span>
-                <div className="flex items-center gap-0.5 rounded-md border border-default bg-surface-primary/60">
-                  <button
-                    onClick={() => onSetSessionExpectedCount?.((sessionExpectedCount ?? 2) - 1)}
-                    disabled={sessionExpectedCount == null || sessionExpectedCount <= 1}
-                    className="px-1.5 py-0.5 rounded-s-md hover:bg-accent-solid focus-visible:bg-accent-solid focus-visible:outline-none disabled:opacity-30 disabled:pointer-events-none transition-colors"
-                    aria-label={t("notes.speaker.pill.decAria")}
-                  >
-                    −
-                  </button>
-                  <span className="px-1.5 tabular-nums" aria-live="polite">
-                    {sessionExpectedCount === 1
-                      ? t("notes.speaker.pill.justYou")
-                      : (sessionExpectedCount ?? t("notes.speaker.scope.unknown"))}
-                  </span>
-                  <button
-                    onClick={() => onSetSessionExpectedCount?.((sessionExpectedCount ?? 1) + 1)}
-                    disabled={
-                      sessionExpectedCount != null && sessionExpectedCount >= MAX_SPEAKER_COUNT
-                    }
-                    className="px-1.5 py-0.5 rounded-e-md hover:bg-accent-solid focus-visible:bg-accent-solid focus-visible:outline-none disabled:opacity-30 disabled:pointer-events-none transition-colors"
-                    aria-label={t("notes.speaker.pill.incAria")}
-                  >
-                    +
-                  </button>
-                </div>
-              </div>
-            )}
-            {!isDiarizing && (
-              <div className="flex items-center gap-1.5">
-                <button
-                  onClick={() => onSetSessionDiarizationEnabled?.(!sessionDiarizationEnabled)}
-                  className="text-secondary hover:text-primary transition-colors focus-visible:outline-none focus-visible:underline"
-                  aria-label={t("notes.speaker.pill.toggleAria")}
-                >
-                  {t("notes.speaker.pill.labelToggle")}
-                </button>
-                <div className="scale-75 -my-1">
-                  <Toggle
-                    checked={sessionDiarizationEnabled}
-                    onChange={(next) => onSetSessionDiarizationEnabled?.(next)}
-                  />
-                </div>
-              </div>
-            )}
-          </div>
-        </div>
+      {speakerBar}
+      {!showSpeakerBar && micMutedStatus}
+      {shouldRenderRoster && (
+        <MeetingSpeakerRosterBar
+          entries={roster.entries}
+          speakerProfiles={speakerProfiles}
+          participants={participants}
+          isRecording={Boolean(isRecording || isDiarizing)}
+          onMapSpeaker={onMapSpeaker}
+          onRenameRosterEntry={onRenameRosterEntry}
+          onConfirmSuggestion={onConfirmSuggestion}
+          onDismissSuggestion={onDismissSuggestion}
+          onMergeSpeakers={onMergeSpeakers}
+          onMergeRosterEntry={onMergeRosterEntry}
+          contentClassName={contentClassName}
+          t={t}
+        />
       )}
       {isRecording &&
         sessionDiarizationEnabled &&
@@ -1991,6 +2604,18 @@ export function MeetingTranscriptChat({
                     matchedProfile={activeName ? profilesByName.get(activeName) : undefined}
                     speakerProfiles={speakerProfiles}
                     participants={participants}
+                    clusterTurnCount={
+                      segment.speaker ? (roster.turnCountBySpeakerId.get(segment.speaker) ?? 1) : 1
+                    }
+                    rosterEntry={rosterByKey.get(key)}
+                    rosterEntries={roster.entries}
+                    isRecording={Boolean(isRecording || isDiarizing)}
+                    onRenameRosterEntry={onRenameRosterEntry}
+                    onAssignSegment={onAssignSegment}
+                    onAssignSegmentCluster={onAssignSegmentCluster}
+                    onMergeSpeakers={onMergeSpeakers}
+                    onMergeRosterEntry={onMergeRosterEntry}
+                    onSplitSegment={onSplitSegment}
                     onMapSpeaker={onMapSpeaker}
                     onAssignSpeakerScope={onAssignSpeakerScope}
                     onSplitCluster={onSplitCluster}

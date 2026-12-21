@@ -143,6 +143,20 @@ test("splitting a cluster keeps row ids and locks, gives a new number, and undoe
     before.map((r) => [r.id, r.speaker, r.speakerName, r.speakerLocked, r.unknownNumber]));
 });
 
+test("inline turn split rejects stale text and preserves the original through undo", () => {
+  const f=fixture();
+  const original={...row("a"),text:"First. Second.",wordTimings:[{start:0,end:1,text:"First."}]};
+  f.note.transcript=JSON.stringify([original,row("b","speaker_1")]);
+  const request={type:"splitTurn",id:"two",noteId:1,rowIds:["a"],splitIndex:6,newSpeaker:"speaker_1",expectedText:original.text};
+  assert.equal(applySpeakerCorrection(f.db,f.identifier,{...request,expectedText:"stale"}).success,false);
+  assert.equal(applySpeakerCorrection(f.db,f.identifier,request).success,true);
+  assert.deepEqual(rows(f).map(r=>[r.text,r.speaker]),[["First.","speaker_0"],["Second.","speaker_1"],["b","speaker_1"]]);
+  assert.equal(rows(f)[1].wordTimings,undefined);
+  assert.equal(applySpeakerCorrection(f.db,f.identifier,{type:"undo",id:"two",noteId:1}).success,true);
+  assert.deepEqual(rows(f).map(r=>r.text),[original.text,"b"]);
+  assert.deepEqual(rows(f)[0].wordTimings,original.wordTimings);
+});
+
 test("atomic correction merges a live row appended while IPC waits", () => {
   const f = fixture();
   const request = correction("c1", "a", "Alex");

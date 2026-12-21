@@ -22,6 +22,8 @@ export interface MeetingSegmentEvent {
   id?: string;
   /** Speech end of a local-model row; with `timestamp` it bounds the row's audio. */
   endTimestamp?: number;
+  /** Previous unformatted turn text to replace in place (e.g. AssemblyAI formatted turn update). */
+  replaceText?: string;
 }
 
 export interface MeetingSegmentState {
@@ -40,7 +42,13 @@ export interface MeetingSegmentReducerDeps {
 export type MeetingSegmentReduction =
   | { kind: "retract"; state: MeetingSegmentState; removed: TranscriptSegment[] }
   | { kind: "partial"; state: MeetingSegmentState; source: "mic" | "system" }
-  | { kind: "final"; state: MeetingSegmentState; inserted: TranscriptSegment; index: number };
+  | {
+      kind: "final";
+      state: MeetingSegmentState;
+      inserted: TranscriptSegment;
+      index: number;
+      replaced?: boolean;
+    };
 
 // Live finals are inserted by capture timestamp. An incoming final without a
 // timestamp goes to the end (`?? Infinity`); an existing row without one sorts
@@ -81,6 +89,32 @@ export function reduceMeetingSegmentEvent(
     return { kind: "partial", source: event.source, state: { ...state, ...patch } };
   }
 
+  const partialPatch = event.source === "mic" ? { micPartial: "" } : { systemPartial: "" };
+  if (event.replaceText) {
+    for (let i = state.segments.length - 1; i >= 0; i--) {
+      const existing = state.segments[i];
+      if (
+        existing.source === event.source &&
+        existing.timestamp === event.timestamp &&
+        (!event.id || event.id === existing.id) &&
+        existing.text === event.replaceText
+      ) {
+        const updated = { ...existing, text: event.text };
+        const segments = state.segments.slice();
+        segments[i] = updated;
+        return {
+          kind: "final",
+          inserted: updated,
+          index: i,
+          replaced: true,
+          state: { ...state, segments },
+        };
+      }
+    }
+    // The row was retracted meanwhile, so there is nothing to refine.
+    return { kind: "retract", state, removed: [] };
+  }
+
   const raw = normalizeTranscriptSegment({
     id: event.id || deps.mintSegmentId(),
     text: event.text,
@@ -95,6 +129,5 @@ export function reduceMeetingSegmentEvent(
   });
   const inserted = deps.decorateFinal(raw, event);
   const { segments, index } = insertSegmentByTimestamp(state.segments, inserted);
-  const partialPatch = event.source === "mic" ? { micPartial: "" } : { systemPartial: "" };
   return { kind: "final", inserted, index, state: { ...state, segments, ...partialPatch } };
 }

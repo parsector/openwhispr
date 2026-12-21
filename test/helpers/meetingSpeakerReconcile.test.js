@@ -591,8 +591,8 @@ test("a stopped session's diarization reserves its speaker ids until its result 
     2
   );
 
-  // Pending: the base must clear speaker_2..speaker_4.
-  assert.equal(handlers._resolveMeetingSpeakerIndexBase(NOTE_ID, 3), 5);
+  // Pending: count advice cannot cap the eight possible speakers.
+  assert.equal(handlers._resolveMeetingSpeakerIndexBase(NOTE_ID, 3), 10);
   assert.equal(handlers._resolveMeetingSpeakerIndexBase(NOTE_ID + 1, 0), 0);
 
   releaseDiarization();
@@ -1453,7 +1453,7 @@ test.describe("automatic speaker mode", () => {
     limits = [];
     noteWrites = [];
     confirmed = 0;
-    liveSpeakerIdentifier.setSpeakerLimit = (limit) => limits.push(limit);
+    liveSpeakerIdentifier.setMaxSpeakers = (limit) => limits.push(limit);
     liveSpeakerIdentifier.getConfirmedSpeakerCount = () => confirmed;
     self = Object.assign(Object.create(IPCHandlers.prototype), {
       activeMeetingSpeakerConfig: { enabled: true, expectedCount: 2, auto: true },
@@ -1479,10 +1479,10 @@ test.describe("automatic speaker mode", () => {
     assert.equal(call("_resolveInitialMeetingSpeakerConfig", TWO_OTHERS_NOTE_ID).auto, false);
   });
 
-  test("automatic mode runs the identifier uncapped and gated", () => {
+  test("automatic mode reserves the full eight speaker slots", () => {
     self.activeMeetingSpeakerConfig = { enabled: true, expectedCount: 2, auto: true };
     call("_applyLiveSpeakerLimit");
-    assert.deepEqual(limits.at(-1), { maxSpeakers: 7, gated: true });
+    assert.deepEqual(limits.at(-1), 8);
   });
 
   test("the diarization toggle keeps automatic mode", () => {
@@ -1493,7 +1493,7 @@ test.describe("automatic speaker mode", () => {
       expectedCount: 2,
       auto: true,
     });
-    assert.deepEqual(limits.at(-1), { maxSpeakers: 7, gated: true });
+    assert.deepEqual(limits.at(-1), 8);
   });
 
   test("a stepper press ends automatic mode with an exact count, even below the speakers found", () => {
@@ -1504,7 +1504,7 @@ test.describe("automatic speaker mode", () => {
       expectedCount: 3,
       explicit: true,
     });
-    assert.deepEqual(limits.at(-1), { maxSpeakers: 2, gated: true });
+    assert.deepEqual(limits.at(-1), 8);
   });
 
   // The stepper must not show fewer speakers than are on screen, and new
@@ -1515,7 +1515,7 @@ test.describe("automatic speaker mode", () => {
     call("_refreshMeetingSpeakerConfigFromNote", NOTE_ID, noteWithTwoOthers);
     assert.equal(self.activeMeetingSpeakerConfig.auto, false);
     assert.equal(self.activeMeetingSpeakerConfig.expectedCount, 5);
-    assert.deepEqual(limits.at(-1), { maxSpeakers: 4, gated: true });
+    assert.deepEqual(limits.at(-1), 8);
     assert.deepEqual(
       broadcasts.map((broadcast) => broadcast.payload),
       [{ enabled: true, expectedCount: 5 }]
@@ -1534,7 +1534,7 @@ test.describe("automatic speaker mode", () => {
       expectedCount: 4,
       auto: true,
     });
-    assert.deepEqual(limits.at(-1), { maxSpeakers: 7, gated: true });
+    assert.deepEqual(limits.at(-1), 8);
     assert.deepEqual(broadcasts.at(-1).payload, { enabled: true, expectedCount: 4, auto: true });
   });
 
@@ -1544,7 +1544,7 @@ test.describe("automatic speaker mode", () => {
     call("_refreshMeetingSpeakerConfigFromNote", NOTE_ID, noteWithTwoOthers);
     assert.equal(self.activeMeetingSpeakerConfig.auto, false);
     assert.equal(self.activeMeetingSpeakerConfig.expectedCount, 3);
-    assert.deepEqual(limits.at(-1), { maxSpeakers: 2, gated: true });
+    assert.deepEqual(limits.at(-1), 8);
     assert.deepEqual(
       broadcasts.map((broadcast) => broadcast.payload),
       [{ enabled: true, expectedCount: 3 }]

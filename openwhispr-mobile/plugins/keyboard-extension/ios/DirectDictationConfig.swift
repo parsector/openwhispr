@@ -19,6 +19,19 @@ struct DirectDictationConfig: Equatable {
     let toneApplies: Bool
   }
 
+  /// On-device Apple Intelligence cleanup instructions computed by the app. When `required` is
+  /// true (custom prompt or Cloud speech + On-Device cleanup), the keyboard only takes direct
+  /// dictations when Apple Intelligence is available on this device; when false (Local Mode
+  /// default prompt), the keyboard still runs and falls back to raw text if unavailable.
+  struct AppleCleanup: Equatable {
+    let instructions: String
+    let required: Bool
+    /// True when `instructions` comes from a user's custom cleanup prompt (may intentionally expand).
+    var customPrompt = false
+    /// Tone id ("formal", "casual", ...) to its prompt sentence (including priority instruction).
+    var tones: [String: String] = [:]
+  }
+
   struct Dictionary: Equatable {
     let personal: [String]
     let shared: [String]
@@ -41,9 +54,13 @@ struct DirectDictationConfig: Equatable {
   /// itself: a Cloud snapshot whose assistant runs on OpenWhispr Cloud.
   struct Assistant: Equatable {
     let promptPrefix: String
+    /// Selection-editing prefix without scratch-composition brevity rules; nil on older snapshots.
+    var rewritePromptPrefix: String? = nil
     let promptSuffix: String
     /// Tone id ("formal", "casual", ...) to its prompt sentence.
     let tones: [String: String]
+    /// Tone id to its selection-rewrite sentence; empty on older snapshots (falls back to `tones`).
+    var rewriteTones: [String: String] = [:]
   }
 
   let userId: String
@@ -51,12 +68,17 @@ struct DirectDictationConfig: Equatable {
   let appVersion: String?
   let language: String?
   let cleanup: Cleanup
+  /// Non-nil when the keyboard may run Apple Intelligence cleanup on device.
+  var appleCleanup: AppleCleanup? = nil
   let dictionary: Dictionary
   let snippets: [Snippet]
   let translation: Translation
   /// nil for snapshots written before the keyboard could run the assistant, and whenever the app
   /// keeps the assistant for itself.
   var assistant: Assistant? = nil
+  /// The user chose to dictate here while other audio plays: the take pauses it, and the
+  /// keyboard asks iOS to resume it afterwards. False keeps the handoff, which mixes with it.
+  var pausesOtherAudio = false
 
   /// nil unless the JSON parses, `version == 2`, `enabled == true` and `userId` is non-empty.
   /// A Cloud snapshot also needs `apiBaseUrl` to be https (or http on localhost / 127.0.0.1);
@@ -80,6 +102,7 @@ struct DirectDictationConfig: Equatable {
         language: nonEmpty(raw.cleanup?.language),
         toneApplies: raw.cleanup?.toneApplies ?? false
       ),
+      appleCleanup: decodeAppleCleanup(raw),
       dictionary: Dictionary(
         personal: raw.dictionary?.personal ?? [],
         shared: raw.dictionary?.shared ?? [],
@@ -90,7 +113,21 @@ struct DirectDictationConfig: Equatable {
         enabled: raw.translation?.enabled ?? false,
         prompt: raw.translation?.prompt ?? ""
       ),
-      assistant: decodeAssistant(raw, engine: engine)
+      assistant: decodeAssistant(raw, engine: engine),
+      pausesOtherAudio: raw.pauseOtherAudio ?? false
+    )
+  }
+
+  private static func decodeAppleCleanup(_ raw: Raw) -> AppleCleanup? {
+    guard let rawApple = raw.appleCleanup, let instructions = nonEmpty(rawApple.instructions) else {
+      return nil
+    }
+    let tones = (rawApple.tones ?? [:]).filter { !$0.value.isEmpty }
+    return AppleCleanup(
+      instructions: instructions,
+      required: rawApple.required ?? false,
+      customPrompt: rawApple.customPrompt ?? false,
+      tones: tones
     )
   }
 
@@ -99,7 +136,13 @@ struct DirectDictationConfig: Equatable {
     guard case .cloud = engine, let prompt = raw.assistant?.prompt, let prefix = nonEmpty(prompt.prefix) else {
       return nil
     }
-    return Assistant(promptPrefix: prefix, promptSuffix: prompt.suffix ?? "", tones: prompt.tones ?? [:])
+    return Assistant(
+      promptPrefix: prefix,
+      rewritePromptPrefix: nonEmpty(prompt.rewritePrefix),
+      promptSuffix: prompt.suffix ?? "",
+      tones: prompt.tones ?? [:],
+      rewriteTones: (prompt.rewriteTones ?? [:]).filter { !$0.value.isEmpty }
+    )
   }
 
   // A missing `engine` is not read as Cloud: version 2 always writes it, so its absence means
@@ -139,6 +182,13 @@ struct DirectDictationConfig: Equatable {
       let toneApplies: Bool?
     }
 
+    struct RawAppleCleanup: Decodable {
+      let instructions: String?
+      let required: Bool?
+      let customPrompt: Bool?
+      let tones: [String: String]?
+    }
+
     struct RawDictionary: Decodable {
       let personal: [String]?
       let shared: [String]?
@@ -163,8 +213,10 @@ struct DirectDictationConfig: Equatable {
     struct RawAssistant: Decodable {
       struct RawPrompt: Decodable {
         let prefix: String?
+        let rewritePrefix: String?
         let suffix: String?
         let tones: [String: String]?
+        let rewriteTones: [String: String]?
       }
 
       let prompt: RawPrompt?
@@ -179,9 +231,11 @@ struct DirectDictationConfig: Equatable {
     let appVersion: String?
     let language: String?
     let cleanup: RawCleanup?
+    let appleCleanup: RawAppleCleanup?
     let dictionary: RawDictionary?
     let snippets: [RawSnippet]?
     let translation: RawTranslation?
     let assistant: RawAssistant?
+    let pauseOtherAudio: Bool?
   }
 }

@@ -53,9 +53,10 @@ import {
   isAzureOpenAIEndpoint,
   buildAzureTranscriptionUrl,
   matchesHost,
+  withHttpsScheme,
 } from "../utils/urlUtils.ts";
 import {
-  isOrukeetEndpoint,
+  isHostedSttEndpoint,
   isSelfHostedTranscription,
   resolveSelfHostedTranscriptionModel,
 } from "./selfHostedTranscription.js";
@@ -73,10 +74,13 @@ import {
   type TranscriptionProviderBaseUrl,
 } from "../services/transcriptionBaseUrl.ts";
 import type { ManagedEnterpriseRequestContext } from "../types/enterpriseIdentity.ts";
-import { getRegistryData } from "../models/registryData.js";
-import { isNoteRecordingOnlyTranscriptionModel } from "../models/appTranscriptionProviders.js";
-import { retiredReplacement } from "../models/modelLifecycle.js";
+import { bundledRegistryData as bundledCatalog } from "../models/registryData.js";
+import {
+  isOpenAiLiveTranscribeSelection,
+  isElevenLabsRealtimeSelection,
+} from "../models/appTranscriptionProviders.js";
 import { ZOOM_SCRIBE_BODY_LIMIT_BYTES, ZOOM_SCRIBE_DEFAULT_MODEL } from "./zoomScribeProtocol.js";
+import { COHERE_DEFAULT_MODEL, migrateLegacyCohereModelId } from "./cohereModelId.js";
 
 const BYOK_FILE_SIZE_LIMIT = 25 * 1024 * 1024;
 
@@ -310,18 +314,36 @@ export const XAI_STT_LANGUAGES = new Set([
 ]);
 
 // An explicit model is sent unchanged. Defaults apply only to an empty selection.
+export function selectedByokModel(provider: string, configuredModel?: string): string {
+  return provider === "cohere"
+    ? migrateLegacyCohereModelId(configuredModel)
+    : (configuredModel || "").trim();
+}
+
+// Only batch requests need the HTTP equivalent of a live-only model.
 export function resolveByokModel(provider: string, configuredModel?: string): string {
-  const trimmed = (configuredModel || "").trim();
+  const trimmed = selectedByokModel(provider, configuredModel);
   if (provider === "custom") return trimmed || "whisper-1";
-  if (trimmed) return trimmed;
+  if (trimmed) {
+    const catalogProvider = bundledCatalog.transcriptionProviders.find((p) => p.id === provider);
+
+    const selectedId = trimmed;
+    const listed = catalogProvider?.models.find((model) => model.id === selectedId);
+    const batchModel = isOpenAiLiveTranscribeSelection(provider, selectedId)
+      ? "gpt-transcribe"
+      : isElevenLabsRealtimeSelection(provider, selectedId)
+        ? catalogProvider?.batchModel || "scribe_v3"
+        : listed && "streaming" in listed && listed.streaming && catalogProvider?.batchModel;
+    return batchModel || trimmed;
+  }
   if (provider === "groq") return "whisper-large-v3-turbo";
   if (provider === "xai") return "grok-stt";
   if (provider === "sarvam") return "saaras:v4";
   if (provider === "mistral") return "voxtral-mini-latest";
   if (provider === "corti") return "corti-transcribe";
-  if (provider === "gemini") return "gemini-3.5-transcribe";
+  if (provider === "gemini") return "gemini-transcribe-1";
   if (provider === "elevenlabs") return "scribe_v3";
-  if (provider === "cohere") return "transcribe-2.0";
+  if (provider === "cohere") return COHERE_DEFAULT_MODEL;
   if (provider === "deepgram") return "nova-3";
   if (provider === "assemblyai") return "universal-3-6-pro";
   if (provider === "openrouter") return "mistralai/voxtral-mini-transcribe-3-0";
@@ -429,7 +451,7 @@ export function resolveTranscriptionRoute({
   // instead of breaking that population, and everything else fails closed.
   if (s.transcriptionMode === "self-hosted") {
     if (isSelfHostedTranscription(s)) {
-      const rawUrl = (s.remoteTranscriptionUrl || "").trim();
+      const rawUrl = withHttpsScheme(s.remoteTranscriptionUrl || "");
       const base = normalizeBaseUrl(rawUrl);
       if (!base || !isSecureHttpEndpoint(base)) {
         return error("Self-hosted transcription URL is invalid or unsupported");
@@ -440,7 +462,7 @@ export function resolveTranscriptionRoute({
         provider: "self-hosted",
         endpoint: buildBatchEndpoint(rawUrl, base, selfHostedModel),
         model: selfHostedModel,
-        auth: isOrukeetEndpoint(s)
+        auth: isHostedSttEndpoint(s)
           ? { scheme: "bearer", keyRef: "custom" }
           : { scheme: "none", keyRef: null },
         sizeCapBytes: null,
@@ -517,10 +539,11 @@ export function resolveTranscriptionRoute({
   }
 
   if (provider === "custom") {
-    const rawUrl = (s.cloudTranscriptionBaseUrl || "").trim();
+    const configuredUrl = (s.cloudTranscriptionBaseUrl || "").trim();
+    const rawUrl = withHttpsScheme(configuredUrl);
     const base = normalizeBaseUrl(rawUrl);
     if (
-      !rawUrl ||
+      !configuredUrl ||
       // The untouched store default — Custom was selected but never configured;
       // passing it through would route the custom key + audio to OpenAI.
       rawUrl === API_ENDPOINTS.TRANSCRIPTION_BASE ||

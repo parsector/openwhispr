@@ -12,7 +12,9 @@ test("lifecycle and version fields cannot hide or redirect any fork-owned model"
     await import("../../src/models/registrySelection.js");
   const { retiredReplacement, retiredLocalSpeechReplacement } =
     await import("../../src/models/modelLifecycle.js");
-  const { resolveByokModel } = await import("../../src/helpers/transcriptionRoute.ts");
+  const { selectedByokModel, resolveByokModel } = await import("../../src/helpers/transcriptionRoute.ts");
+  const batchRoutes = new Map(seed.transcriptionProviders.flatMap(p =>
+    p.models.map(m => [p.id + "/" + m.id, resolveByokModel(p.id, m.id)])));
   const data = structuredClone(seed);
   for (const section of [
     "cloudProviders",
@@ -48,8 +50,10 @@ test("lifecycle and version fields cannot hide or redirect any fork-owned model"
       for (const model of provider.models) {
         assert.equal(isModelSupported(model, "0.1.0"), true);
         assert.equal(retiredReplacement(section, provider.id, model.id), null);
-        if (section === "transcriptionProviders")
-          assert.equal(resolveByokModel(provider.id, model.id), model.id);
+        if (section === "transcriptionProviders") {
+          assert.equal(selectedByokModel(provider.id, model.id), model.id);
+          assert.equal(resolveByokModel(provider.id, model.id), batchRoutes.get(provider.id + "/" + model.id));
+        }
       }
     }
   for (const section of ["whisperModels", "parakeetModels"])

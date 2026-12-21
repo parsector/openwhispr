@@ -7,9 +7,30 @@ const normalizeName = (name) =>
   String(name || "")
     .replace(/[^a-z0-9]/gi, "")
     .toLowerCase();
+function isVadStateTensorName(name) {
+  return /^state\w*$|^(?:new_)?[hc]n?$/i.test(String(name || ""));
+}
+
+function getVadInputShape(session, name) {
+  const meta = session?.inputMetadata;
+  const entry = Array.isArray(meta) ? meta.find((item) => item?.name === name) : meta?.[name];
+  return normalizeShape(entry?.dimensions || entry?.shape);
+}
+
+function matchVadStateOutputName(inputName, stateOutputs) {
+  const expected = normalizeName(inputName);
+  return (
+    stateOutputs.find((out) => normalizeName(out) === `new${expected}`) ||
+    stateOutputs.find((out) => normalizeName(out) === `${expected}n`) ||
+    stateOutputs.find((out) => normalizeName(out).startsWith(expected)) ||
+    stateOutputs.find((out) => normalizeName(out).endsWith(expected)) ||
+    null
+  );
+}
+
 async function probability(session, ort, states, window, strict = true) {
-  const inputs = session.inputNames.filter((name) => /state|h|c/i.test(name));
-  const outputs = session.outputNames.filter((name) => /state|h|c/i.test(name));
+  const inputs = session.inputNames.filter(isVadStateTensorName);
+  const outputs = session.outputNames.filter(isVadStateTensorName);
   const audio = session.inputNames.find(
     (name) => !inputs.includes(name) && !/sr|sample.?rate/i.test(name)
   );
@@ -21,14 +42,13 @@ async function probability(session, ort, states, window, strict = true) {
   const rate = session.inputNames.find((name) => /sr|sample.?rate/i.test(name));
   if (rate) feeds[rate] = new ort.Tensor("int64", BigInt64Array.from([16000n]), [1]);
   for (const name of inputs) {
-    const metadata = session.inputMetadata?.[name];
-    const shape = normalizeShape(metadata?.dimensions || metadata?.shape);
+    const shape = getVadInputShape(session, name);
     const state = states.get(name) || new Float32Array(shape.reduce((a, b) => a * b, 1));
     feeds[name] = new ort.Tensor("float32", state, shape);
   }
   const results = await session.run(feeds);
   for (const name of inputs) {
-    const output = outputs.find((item) => normalizeName(item).startsWith(normalizeName(name)));
+    const output = matchVadStateOutputName(name, outputs);
     const value = (output && results[output]) || results[name];
     if (value?.data) states.set(name, new Float32Array(value.data));
   }
@@ -77,4 +97,4 @@ async function diagnostic(session, ort, samples) {
     for (const state of states.values()) state.fill(0);
   }
 }
-module.exports = { probability, diagnostic };
+module.exports = { probability, diagnostic, isVadStateTensorName, getVadInputShape };

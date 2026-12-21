@@ -286,24 +286,33 @@ jest.mock('@/components/features/AnimatedSplash', () => ({ AnimatedSplash: () =>
 jest.mock('@/components/ui/PermissionAlert', () => ({ PermissionAlertMount: () => null }));
 jest.mock('@/screens/AuthScreen', () => () => null);
 jest.mock('@/screens/onboarding/OnboardingFlow', () => ({ OnboardingFlow: () => null }));
-
+jest.mock('@/hooks/useRevenueCatIdentity', () => ({ useRevenueCatIdentity: () => undefined }));
+jest.mock('@/hooks/useAffiliateAttribution', () => ({ useAffiliateAttribution: () => undefined }));
 jest.mock('@/hooks/useAnonymousOnboardingSession', () => ({
   useAnonymousOnboardingSession: () => undefined,
 }));
 jest.mock('@/hooks/useGuestPrivateMode', () => ({ useGuestPrivateMode: () => undefined }));
 jest.mock('@/store/useCustomPromptsStore', () => ({ startRetiredPromptSweep: () => undefined }));
 jest.mock('@/store/useUsageStore', () => ({ useUsageStore: { getState: () => ({}) } }));
-jest.mock('@/lib/appResume', () => ({ resolveResumeAction: () => ({}) }));
+jest.mock('@/lib/appResume', () => ({ resolveResumeAction: () => ({ refreshUsage: false }) }));
 jest.mock('@/lib/navigateHome', () => ({ navigateHome: () => undefined }));
 jest.mock('@/db/migrate', () => ({ runMigrations: () => undefined }));
 jest.mock('@/lib/sentry', () => ({
   initSentry: () => undefined,
   Sentry: { wrap: (component: unknown) => component },
 }));
-
+jest.mock('@/lib/appsflyer', () => ({ initAppsFlyer: () => undefined }));
 jest.mock('@/sync/syncEngine', () => ({ initSyncTriggers: () => undefined }));
 jest.mock('@/lib/keyboardFullAccessProbe', () => ({
   startKeyboardFullAccessProbe: () => () => undefined,
+}));
+jest.mock('@/lib/sharedCallImport', () => ({
+  isConfigHydrated: () => true,
+  startSharedCallImportOutbox: () => () => undefined,
+  startSharedCallImportOwnerSync: () => () => undefined,
+}));
+jest.mock('@/lib/sharedCallImportLink', () => ({
+  consumePendingSharedImportId: () => null,
 }));
 jest.mock('@/services/providers/ProviderCredentials', () => ({
   eraseProviderCredentialsFromPreviousInstall: async () => undefined,
@@ -470,7 +479,11 @@ it('restores local startup before cold capture without waiting for account netwo
   expect(mockSnapshotKeyboardTranslation).toHaveBeenCalledWith(expect.any(String), ACCOUNT);
   await restoreAccount();
   await stopRecording();
-  expect(dictations()).toEqual([]);
+  expect(dictations()).toEqual([
+    expect.objectContaining({
+      properties: expect.objectContaining({ word_count: 2, is_practice: false }),
+    }),
+  ]);
 });
 
 it('makes native hotkey starts ready after local hydration and captures their original cached owner', async () => {
@@ -484,7 +497,7 @@ it('makes native hotkey starts ready after local hydration and captures their or
   act(() => mockBackgroundStartedListener!());
   await restoreAccount();
   await stopRecording();
-  expect(dictations()).toHaveLength(0);
+  expect(dictations()).toHaveLength(1);
 });
 
 it.each(['guest', 'anonymous', 'opt-out', 'signed-out'] as const)(
@@ -569,7 +582,7 @@ it('coalesces duplicate URLs and their fallback intent into one recording', asyn
   expect(items.has('keyboard_handoff_intent_at_ms')).toBe(false);
 });
 
-it('delivers cached-account capture without creating a telemetry queue during account changes', async () => {
+it('keeps a cached account capture queued while another account is validated', async () => {
   render(<RootLayout />);
   await restoreLocal();
   await waitFor(() => expect(storage.startNativeRecording).toHaveBeenCalledTimes(1));
@@ -577,12 +590,12 @@ it('delivers cached-account capture without creating a telemetry queue during ac
   await stopRecording();
   expect(dictations()).toHaveLength(0);
   await restoreAccount();
-  await waitFor(() => expect(dictations()).toHaveLength(0));
+  await waitFor(() => expect(dictations()).toHaveLength(1));
   expect(
     mockRequests
       .filter((batch) => batch.events.some((event) => event.event_name === 'dictation_completed'))
       .map((batch) => batch.expected_user_id),
-  ).toEqual([]);
+  ).toEqual(['restored-account']);
 });
 
 it('releases an ordinary native start only after local startup and counts its delivered text', async () => {
@@ -601,7 +614,7 @@ it('releases an ordinary native start only after local startup and counts its de
   expect(items.get('keyboard_recording_job_id')).toBe(nativeJobId);
   await restoreAccount();
   await stopRecording();
-  expect(dictations()).toHaveLength(0);
+  expect(dictations()).toHaveLength(1);
 });
 
 it('lets a queued URL supersede the original native job before native readiness is released', async () => {
@@ -622,7 +635,7 @@ it('lets a queued URL supersede the original native job before native readiness 
   expect(nativeReplays).toBe(0);
   await restoreAccount();
   await stopRecording();
-  expect(dictations()).toHaveLength(0);
+  expect(dictations()).toHaveLength(1);
 });
 
 it('keeps a pending cancellation visible to native replay while releasing readiness', async () => {
@@ -675,5 +688,5 @@ it('waits for the asynchronous local cached session before releasing cold record
   expect(useAuthStore.getState().isInitialized).toBe(false);
   await restoreAccount();
   await stopRecording();
-  expect(dictations()).toHaveLength(0);
+  expect(dictations()).toHaveLength(1);
 });

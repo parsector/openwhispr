@@ -226,6 +226,9 @@ Module._load = function loadWithMocks(request, parent, isMain) {
         getState: () => ({ ...tokenState }),
       };
     }
+    // Chunk retries back off for seconds; the tests only need them to happen.
+    if (request === "./cloudChunkPolicy")
+      return { ...originalLoad.call(this, request, parent, isMain), chunkRetryDelayMs: () => 0 };
     if (request === "./accountScopeBinding")
       return {
         ...originalLoad.call(this, request, parent, isMain),
@@ -274,6 +277,7 @@ function buildFakeThis() {
     [7, { id: 7, audio_duration_ms: 1200 }],
     [8, { id: 8, audio_duration_ms: 1200 }],
     [9, { id: 9, audio_duration_ms: 1200 }],
+    [10, { id: 10, audio_duration_ms: 1200, route_kind: "translation" }],
   ]);
   const target = {
     sessionId: "test-session",
@@ -287,7 +291,7 @@ function buildFakeThis() {
       // 7 is a stored WebM recording, 8 one already in WAV, 9 one too large to
       // upload inline.
       getAudioBuffer: (id) =>
-        id === 7
+        id === 7 || id === 10
           ? Buffer.from([1, 2, 3])
           : id === 8
             ? WAV_BUFFER
@@ -312,6 +316,7 @@ function buildFakeThis() {
     _resolveWhisperVadOptions: () => ({}),
     environmentManager: {
       getOpenAIKey: () => "sk-openai",
+      getGeminiKey: () => "gem-key",
       getGroqKey: () => "gk-groq",
       getMistralKey: () => "mk-mistral",
       getSarvamKey: () => sarvamKey,
@@ -779,6 +784,21 @@ test("retry: no speech from OpenWhispr Cloud is translated like a local engine's
   assert.equal(textUpdates.length, 0);
 });
 
+test("retry: OpenWhispr Cloud out of reach is worded, not shown as net::ERR_*", async (t) => {
+  const result = await withCloudResponse(
+    t,
+    () => {
+      throw new Error("net::ERR_NAME_NOT_RESOLVED");
+    },
+    7
+  );
+  assert.equal(result.success, false);
+  assert.equal(result.code, "PROVIDER_UNREACHABLE");
+  assert.equal(result.messageKey, "providerErrors.unreachable");
+  assert.deepEqual(result.messageParams, { provider: "OpenWhispr" });
+  assert.equal(textUpdates.length, 0);
+});
+
 test("retry: an empty answer from a BYOK engine is no speech, not a missing engine", async (t) => {
   const originalFetchResponse = fetchResponse;
   const originalCortiBehavior = cortiBehavior;
@@ -839,6 +859,36 @@ test("retry: a chunked cloud retry that lost a chunk saves the rest and returns 
   assert.equal(result.warning, "1 of 4 chunks failed");
   assert.equal(textUpdates.length, 1);
   assert.match(textUpdates[0].text, /part/);
+});
+
+test("retry: a long recording whose pieces never reach OpenWhispr Cloud is worded", async (t) => {
+  const result = await withCloudResponse(
+    t,
+    () => {
+      throw new Error("net::ERR_INTERNET_DISCONNECTED");
+    },
+    9
+  );
+  assert.equal(result.success, false);
+  assert.equal(result.code, "PROVIDER_UNREACHABLE");
+  assert.equal(result.messageKey, "providerErrors.unreachable");
+  assert.deepEqual(result.messageParams, { provider: "OpenWhispr" });
+  assert.equal(textUpdates.length, 0);
+});
+
+test("retry: a long recording the cloud answered with errors is not called out of reach", async (t) => {
+  const result = await withCloudResponse(
+    t,
+    (init) => {
+      if (init.body.includes("chunk-001.mp3")) throw new Error("net::ERR_INTERNET_DISCONNECTED");
+      return { status: 400, body: { error: "Bad chunk" } };
+    },
+    9
+  );
+  assert.equal(result.success, false);
+  assert.notEqual(result.code, "PROVIDER_UNREACHABLE");
+  assert.equal(result.messageKey, undefined);
+  assert.match(result.error, /All chunks failed/);
 });
 
 test("retry: a clean chunked cloud retry reports no warning", async (t) => {
@@ -3879,4 +3929,73 @@ test("local Whisper file upload and history retry use account-scoped tiered dict
   assert.equal("initialPrompt" in retryCalls[1], false);
   assert.equal(retryCalls[1].vadEnabled, false);
   assert.equal(textUpdates.at(-1)?.text, "Recovered quiet dictation");
+});
+
+test("retry: gemini forwards smart mode for dictation and forces verbatim for translation", async () => {
+  const prevResponse = fetchResponse;
+  fetchResponse = () => ({
+    ok: true,
+    status: 200,
+    json: async () => ({ status: "completed", output_text: "Clean Gemini retry" }),
+    text: async () => JSON.stringify({ status: "completed", output_text: "Clean Gemini retry" }),
+  });
+  try {
+    const baseSettings = {
+      useLocalWhisper: false,
+      transcriptionMode: "providers",
+      cloudTranscriptionMode: "byok",
+      cloudTranscriptionProvider: "gemini",
+      cloudTranscriptionModel: "gemini-transcribe-1",
+      preferredLanguage: "auto",
+    };
+
+    fetches.length = 0;
+    const smart = await invoke(
+      { ...baseSettings, geminiTranscriptionMode: "smart", keyterms: ["OpenWhispr"] },
+      7
+    );
+    assert.equal(smart.success, true);
+    assert.equal(smart.geminiSmart, true);
+    assert.equal(fetches.length, 1);
+    assert.deepEqual(JSON.parse(fetches[0].init.body).generation_config, {
+      transcription_config: { mode: "smart", custom_vocabulary: ["OpenWhispr"] },
+    });
+
+    fetches.length = 0;
+    const verbatim = await invoke({ ...baseSettings, geminiTranscriptionMode: "verbatim" }, 7);
+    assert.equal(verbatim.success, true);
+    assert.equal(verbatim.geminiSmart, undefined);
+    assert.equal("generation_config" in JSON.parse(fetches[0].init.body), false);
+
+    fetches.length = 0;
+    const translation = await invoke({ ...baseSettings, geminiTranscriptionMode: "smart" }, 10);
+    assert.equal(translation.success, true);
+    assert.equal(translation.geminiSmart, undefined);
+    assert.equal("generation_config" in JSON.parse(fetches[0].init.body), false);
+
+    // Policy blocking Gemini LLM forces verbatim even if the caller passes smart.
+    const prevPolicy = policySnapshot;
+    const { managedPolicy } = require("./harness/policyFixtures");
+    policySnapshot = {
+      success: true,
+      managed: true,
+      policy: managedPolicy({
+        transcription: { allowedModes: ["providers"], allowedByokProviders: ["gemini"] },
+        llm: { allowedModes: ["local"] },
+      }),
+    };
+    await fakeThis.refreshEffectivePolicy();
+    try {
+      fetches.length = 0;
+      const blocked = await invoke({ ...baseSettings, geminiTranscriptionMode: "smart" }, 7);
+      assert.equal(blocked.success, true);
+      assert.equal(blocked.geminiSmart, undefined);
+      assert.equal("generation_config" in JSON.parse(fetches[0].init.body), false);
+    } finally {
+      policySnapshot = prevPolicy;
+      await fakeThis.refreshEffectivePolicy();
+    }
+  } finally {
+    fetchResponse = prevResponse;
+  }
 });

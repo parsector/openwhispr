@@ -5,7 +5,7 @@ import { Checkbox } from "../ui/checkbox";
 import { INPUT_CLASS } from "../ui/input";
 import { Tabs, TabsList, TabsTrigger } from "../ui/tabs";
 import { cn } from "../lib/utils";
-import { DetailRows, PillButton } from "./billing/BillingUi";
+import { DetailRows, PillButton } from "./HelpControls";
 import {
   FEEDBACK_DIAGNOSTIC_KEYS,
   type FeedbackDiagnostics,

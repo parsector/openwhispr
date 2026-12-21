@@ -4,7 +4,11 @@ const speakerScope = require("./noteSpeakerScope");
 const debugLogger = require("./debugLogger");
 const speakerEmbeddings = require("./speakerEmbeddings");
 const { MAX_EMBEDDING_SECONDS } = speakerEmbeddings;
-const { downsample24kTo16k, pcm16ToFloat32 } = require("../utils/audioUtils");
+const {
+  createDownsample24kTo16kState,
+  downsample24kTo16k,
+  pcm16ToFloat32,
+} = require("../utils/audioUtils");
 const { MAX_SPEAKER_COUNT } = require("../constants/speakerDetection.json");
 const { normalizeSpeakerIndexBase } = require("./speakerIndexBase");
 const speakerThresholds = require("./speakerDecisionThresholds");
@@ -73,13 +77,12 @@ const DEFAULT_CANDIDATE_RULE = Object.freeze({
   matchThreshold: AUTO_MATCH_THRESHOLD,
 });
 const LIVE_WINDOW_PADDING_SECONDS = 0.75;
-// The 24 kHz -> 16 kHz resampler restarts on every buffer and only divides
+// The 24 kHz -> 16 kHz resampler preserves stream history and only divides
 // evenly on whole groups of 3 input samples (6 bytes). Capture buffers come in
 // arbitrary sizes (PipeWire quantum, coalesced pipe reads, renderer loopback
 // frames, recovery silence), so a partial group is carried into the next
 // buffer; dropping it pulls the identifier clock behind real time.
 const RESAMPLE_GROUP_BYTES = 6;
-const DEFAULT_VAD_STATE_SHAPE = [2, 1, 64];
 // The VAD graph is tiny (~64 ops per 512-sample window at ~31 Hz); ORT's
 // default thread pool spins one worker per core for no throughput gain.
 const VAD_SESSION_OPTIONS = {
@@ -88,6 +91,7 @@ const VAD_SESSION_OPTIONS = {
   executionMode: "sequential",
 };
 const STREAM_STATE_FIELDS = [
+  "downsampleState",
   "pcmRemainder",
   "audioRemainder",
   "vadStates",
@@ -176,13 +180,7 @@ function addToRunningMean(mean, count, embedding) {
   return next;
 }
 
-function normalizeVadShape(shape) {
-  if (!Array.isArray(shape) || shape.length === 0) {
-    return DEFAULT_VAD_STATE_SHAPE;
-  }
-
-  return shape.map((dim) => (typeof dim === "number" && dim > 0 ? dim : 1));
-}
+const { isVadStateTensorName, getVadInputShape } = require("./voiceVadRuntime");
 
 function getBufferFloat32View(buffer) {
   return new Float32Array(buffer.buffer, buffer.byteOffset, buffer.byteLength / 4);
@@ -198,6 +196,7 @@ class LiveSpeakerIdentifier {
     this.getSpeakerScope = null;
     this.transientDecisions = new Map();
     this.humanClusters = new Set();
+    this.downsampleState = createDownsample24kTo16kState();
     this.pcmRemainder = Buffer.alloc(0);
     this.audioRemainder = new Float32Array(0);
     this.vadStateInputs = [];
@@ -969,16 +968,15 @@ class LiveSpeakerIdentifier {
     if (!ort) return;
 
     this.session = await ort.InferenceSession.create(vadModelPath, VAD_SESSION_OPTIONS);
-    this.vadStateInputs = (this.session.inputNames || []).filter((name) => /state|h|c/i.test(name));
-    this.vadStateOutputs = (this.session.outputNames || []).filter((name) =>
-      /state|h|c/i.test(name)
-    );
+    this.vadStateInputs = (this.session.inputNames || []).filter(isVadStateTensorName);
+    this.vadStateOutputs = (this.session.outputNames || []).filter(isVadStateTensorName);
     this._resetVadRuntimeState();
   }
 
   _resetMeetingState() {
     this.enabledFromSample = 0;
     this.queue = Promise.resolve();
+    this.downsampleState = createDownsample24kTo16kState();
     this.pcmRemainder = Buffer.alloc(0);
     this.audioRemainder = new Float32Array(0);
     this.speechChunks = [];
@@ -1032,6 +1030,7 @@ class LiveSpeakerIdentifier {
     let state = this.streamStates.get(cohort);
     if (!state) {
       state = {
+        downsampleState: createDownsample24kTo16kState(),
         pcmRemainder: Buffer.alloc(0),
         audioRemainder: new Float32Array(0),
         vadStates: new Map(),
@@ -1063,8 +1062,7 @@ class LiveSpeakerIdentifier {
     }
 
     for (const name of this.vadStateInputs) {
-      const metadata = this.session.inputMetadata?.[name];
-      const shape = normalizeVadShape(metadata?.dimensions || metadata?.shape);
+      const shape = getVadInputShape(this.session, name);
       const size = shape.reduce((total, dim) => total * dim, 1);
       this.vadStates.set(name, new Float32Array(size));
     }
@@ -1083,7 +1081,7 @@ class LiveSpeakerIdentifier {
     this.pcmRemainder = Buffer.from(pending.subarray(usableBytes));
     if (!usableBytes) return;
 
-    const downsampled = downsample24kTo16k(pending.subarray(0, usableBytes));
+    const downsampled = downsample24kTo16k(pending.subarray(0, usableBytes), this.downsampleState);
     if (!downsampled.length) return;
 
     this.audioRemainder = appendFloat32(this.audioRemainder, pcm16ToFloat32(downsampled));

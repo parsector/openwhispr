@@ -810,7 +810,7 @@ test("a zero-movement click does not mark the pill as manually positioned", asyn
   const { manager } = makeManager({ visible: true });
   await manager.startWindowDrag();
   await manager.stopWindowDrag();
-  assert.equal(manager._mainWindowPlacementCoordinator._hasManualPosition, false);
+  assert.equal(manager._mainWindowPlacementCoordinator.hasManualPosition(), false);
 });
 
 test("a real drag marks the pill as manually positioned", async () => {
@@ -820,7 +820,7 @@ test("a real drag marks the pill as manually positioned", async () => {
   await manager.startWindowDrag();
   bounds = { x: 120, y: 40, width: 96, height: 96 };
   await manager.stopWindowDrag();
-  assert.equal(manager._mainWindowPlacementCoordinator._hasManualPosition, true);
+  assert.equal(manager._mainWindowPlacementCoordinator.hasManualPosition(), true);
 });
 
 test("did-finish-load marks the companion ready, pushes state, and shows it", () => {

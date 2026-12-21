@@ -94,6 +94,19 @@ const ARABIC_PLURAL_BASES = [
   "skills.toasts.uploaded",
   "skills.upload.fileCount",
   "skills.upload.submitCount",
+  "notes.speaker.turnCount",
+  "notes.speaker.scopeAllTurns",
+  "dictionary.snippets.variablesCount",
+  "agentMode.confirmation.deleteNotesBatchPrompt",
+  "agentMode.confirmation.deleteNotesBatchAllSharedPrompt",
+  "agentMode.confirmation.deleteNotesBatchSomeSharedPrompt",
+  "agentMode.confirmation.deleteNotesBatchConfirm",
+  "agentMode.confirmation.folderTargetSubfolders",
+  "agentMode.confirmation.folderTargetSubfoldersTeam",
+  "agentMode.confirmation.deleteFolderAndNotesPrompt",
+  "agentMode.confirmation.deleteFolderMoveNotesPrompt",
+  "agentMode.confirmation.deleteFolderUnfileNotesPrompt",
+  "agentMode.confirmation.deleteFolderWithNotesConfirm",
 ];
 
 const ARABIC_NUMBER_NEUTRAL_TEMPLATES = {
@@ -149,6 +162,14 @@ function registryDescriptionKeys(node, out = []) {
   }
   return out;
 }
+
+test("packaged UI dictionaries contain only string leaves", () => {
+  for (const language of languages) {
+    for (const [key, value] of flatten(load(language, "translation"))) {
+      assert.equal(typeof value, "string", `${language}: ${key}`);
+    }
+  }
+});
 
 test("every t() key referenced in source resolves in en", () => {
   const keys = new Set();
@@ -320,7 +341,14 @@ test("Arabic defines every CLDR plural category for each counted message", () =>
 // and "many"; without them i18next returns the raw key. Checked for the
 // Dictionary page's strings, which all count words or members.
 test("the dictionary's counted strings define every plural form they need", () => {
-  const needed = { es: ["many"], fr: ["many"], it: ["many"], pt: ["many"], ru: ["few", "many"] };
+  const needed = {
+    es: ["many"],
+    fr: ["many"],
+    it: ["many"],
+    pt: ["many"],
+    ru: ["few", "many"],
+    uk: new Intl.PluralRules("uk").resolvedOptions().pluralCategories,
+  };
   const bases = [...flatten(load("en", "translation")).keys()]
     .filter((key) => key.startsWith("dictionary.") && key.endsWith("_other"))
     .map(stripPlural);
@@ -336,79 +364,51 @@ test("the dictionary's counted strings define every plural form they need", () =
   }
 });
 
-test("Arabic non-count numeric templates remain number-neutral", () => {
-  const ar = flatten(load("ar", "translation"));
-  for (const [key, template] of Object.entries(ARABIC_NUMBER_NEUTRAL_TEMPLATES)) {
-    assert.equal(ar.get(key), template, `${key} reintroduced a fixed Arabic number form`);
-  }
-});
-
-test("Arabic plural counts resolve the exact CLDR form without English fallback", async () => {
+test("Ukrainian counts resolve locally for every translated CLDR category", async () => {
   const i18next = require("i18next");
   const instance = i18next.createInstance();
   await instance.init({
-    lng: "ar",
+    lng: "uk",
     fallbackLng: "en",
     resources: {
-      ar: { translation: load("ar", "translation") },
+      uk: { translation: load("uk", "translation") },
       en: { translation: load("en", "translation") },
     },
     interpolation: { escapeValue: false },
   });
 
-  const counts = [0, 1, 2, 3, 7, 11, 100, 101];
-  const pluralRules = new Intl.PluralRules("ar");
-  for (const base of ARABIC_PLURAL_BASES) {
-    for (const count of counts) {
-      const details = instance.t(base, { count, returnDetails: true });
-      const category = pluralRules.select(count);
-      assert.equal(details.usedLng, "ar", `${base} count=${count} used ${details.usedLng}`);
-      assert.equal(
-        details.exactUsedKey,
-        `${base}_${category}`,
-        `${base} count=${count} did not use the Arabic ${category} form`
-      );
+  const en = flatten(load("en", "translation"));
+  const uk = flatten(load("uk", "translation"));
+  const bases = [...new Set([...en.keys()].filter((key) => PLURAL_SUFFIX.test(key)).map(stripPlural))];
+  const rules = new Intl.PluralRules("uk");
+  const categories = rules.resolvedOptions().pluralCategories;
+  assert.ok(bases.length > 0);
+
+  for (const base of bases) {
+    const replacements = {};
+    for (const category of categories) {
+      const key = `${base}_${category}`;
+      const value = uk.get(key);
+      assert.equal(typeof value, "string", `Missing uk plural: ${key}`);
+      assert.ok(value.trim(), `Empty uk plural: ${key}`);
+      assert.ok(variables(value).includes("count"), `Missing count: ${key}`);
+      for (const name of variables(value)) {
+        if (name !== "count") replacements[name] = `[${name}]`;
+      }
+    }
+    for (const count of [0, 1, 2, 3, 4, 5, 11, 12, 14, 21, 24, 25, 100, 101, 1.5]) {
+      const details = instance.t(base, { ...replacements, count, returnDetails: true });
+      assert.equal(details.usedLng, "uk", `${base} count=${count}`);
+      assert.equal(details.exactUsedKey, `${base}_${rules.select(count)}`);
+      assert.ok(!details.res.includes("{{"), `Unresolved variable: ${base} count=${count}`);
     }
   }
-});
-
-// Teams used to be called groups. The paywall and the workspaces intro use the
-// verb ("group people into teams"), so they sit outside the check.
-const OLD_TEAM_NOUN = {
-  en: /\bgroups?\b/i,
-  es: /grupos?/i,
-  fr: /groupes?/i,
-  de: /gruppen?/i,
-  pt: /grupos?/i,
-  it: /grupp[oi]/i,
-  ru: /групп/i,
-  "zh-CN": /群组|组/,
-  "zh-TW": /群組/,
-  ja: /グループ/,
-  ar: /مجموع/,
-};
-
-const GROUP_FREE_PREFIXES = ["settingsPage.workspace.", "notes.spaces."];
-
-const GROUP_FREE_KEYS = [
-  "notes.structureIntro.teamSpace.description",
-  "workspaces.invite.roleDescription.admin",
-];
-
-const GROUP_VERB_PREFIXES = [];
-
-test("no workspace copy says group", () => {
-  const found = [];
-  for (const locale of Object.keys(OLD_TEAM_NOUN)) {
-    for (const [key, value] of flatten(load(locale, "translation"))) {
-      const inScope =
-        GROUP_FREE_KEYS.includes(key) ||
-        GROUP_FREE_PREFIXES.some((prefix) => key.startsWith(prefix));
-      if (!inScope || GROUP_VERB_PREFIXES.some((prefix) => key.startsWith(prefix))) continue;
-      if (OLD_TEAM_NOUN[locale].test(String(value))) found.push(`${locale}: ${key}`);
-    }
-  }
-  assert.deepEqual(found, []);
+  assert.equal(instance.t("dictionary.shared.locked.wordCount", { count: 21 }), "21 слово");
+  assert.equal(instance.t("dictionary.shared.locked.wordCount", { count: 24 }), "24 слова");
+  assert.equal(instance.t("dictionary.shared.locked.wordCount", { count: 11 }), "11 слів");
+  assert.equal(instance.t("settingsPage.workspace.people.teamsCount", { count: 21 }), "21 команда");
+  assert.equal(instance.t("settingsPage.workspace.people.teamsCount", { count: 24 }), "24 команди");
+  assert.equal(instance.t("settingsPage.workspace.people.teamsCount", { count: 11 }), "11 команд");
 });
 
 test("billing summaries and seat purchases have localized copy, variables and plural forms", () => {
@@ -467,4 +467,77 @@ test("billing summaries and seat purchases have localized copy, variables and pl
       `${lang}/translation`
     );
   }
+});
+
+test("Arabic non-count numeric templates remain number-neutral", () => {
+  const ar = flatten(load("ar", "translation"));
+  for (const [key, template] of Object.entries(ARABIC_NUMBER_NEUTRAL_TEMPLATES)) {
+    assert.equal(ar.get(key), template, `${key} reintroduced a fixed Arabic number form`);
+  }
+});
+
+test("Arabic plural counts resolve the exact CLDR form without English fallback", async () => {
+  const i18next = require("i18next");
+  const instance = i18next.createInstance();
+  await instance.init({
+    lng: "ar",
+    fallbackLng: "en",
+    resources: {
+      ar: { translation: load("ar", "translation") },
+      en: { translation: load("en", "translation") },
+    },
+    interpolation: { escapeValue: false },
+  });
+
+  const counts = [0, 1, 2, 3, 7, 11, 100, 101];
+  const pluralRules = new Intl.PluralRules("ar");
+  for (const base of ARABIC_PLURAL_BASES) {
+    for (const count of counts) {
+      const details = instance.t(base, { count, returnDetails: true });
+      const category = pluralRules.select(count);
+      assert.equal(details.usedLng, "ar", `${base} count=${count} used ${details.usedLng}`);
+      assert.equal(
+        details.exactUsedKey,
+        `${base}_${category}`,
+        `${base} count=${count} did not use the Arabic ${category} form`
+      );
+    }
+  }
+});
+
+// Teams used to be called groups. The paywall and the workspaces intro use the
+// verb ("group people into teams"), so they sit outside the check.
+const OLD_TEAM_NOUN = {
+  en: /\bgroups?\b/i,
+  es: /grupos?/i,
+  fr: /groupes?/i,
+  de: /gruppen?/i,
+  pt: /grupos?/i,
+  it: /grupp[oi]/i,
+  ru: /групп/i,
+  uk: /груп/i,
+  "zh-CN": /群组|组/,
+  "zh-TW": /群組/,
+  ja: /グループ/,
+  ar: /مجموع/,
+};
+const GROUP_FREE_PREFIXES = ["settingsPage.workspace.", "notes.spaces."];
+const GROUP_FREE_KEYS = [
+  "notes.structureIntro.teamSpace.description",
+  "workspaces.invite.roleDescription.admin",
+];
+const GROUP_VERB_PREFIXES = ["settingsPage.workspace.teams.paywall"];
+
+test("no workspace copy says group", () => {
+  const found = [];
+  for (const locale of Object.keys(OLD_TEAM_NOUN)) {
+    for (const [key, value] of flatten(load(locale, "translation"))) {
+      const inScope =
+        GROUP_FREE_KEYS.includes(key) ||
+        GROUP_FREE_PREFIXES.some((prefix) => key.startsWith(prefix));
+      if (!inScope || GROUP_VERB_PREFIXES.some((prefix) => key.startsWith(prefix))) continue;
+      if (OLD_TEAM_NOUN[locale].test(String(value))) found.push(`${locale}: ${key}`);
+    }
+  }
+  assert.deepEqual(found, []);
 });

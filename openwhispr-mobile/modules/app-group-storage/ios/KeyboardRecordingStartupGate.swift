@@ -1,7 +1,7 @@
 // Darwin requests can arrive before JS restores local preferences. Keep only
 // the latest original job, and never revive one stopped or replaced while waiting.
 struct KeyboardRecordingStartupGate {
-  private var pendingJobId: String?
+  private(set) var pendingJobId: String?
 
   mutating func requestStart(
     jobId: String, isReady: Bool, stopRequested: Bool = false, cancelled: Bool = false
@@ -72,5 +72,37 @@ enum DarwinStopRequest {
       return .waitingForStamp
     }
     return requestedAtMs >= clipStartedAtMs ? .stop : .stale
+  }
+}
+
+enum RecordingStopOutcome: Equatable {
+  case transcribe
+  case cancelledBeforeSpeech(releaseWarmMic: Bool)
+  case interruptedBeforeSpeech
+  case stalledZeroFrames
+}
+
+// Decides whether a finished clip should transcribe or be discarded before speech,
+// tearing down a stalled 0-frame pipeline without surfacing a spurious error on user cancel.
+enum RecordingStopPolicy {
+  static func evaluate(
+    isAudioInterruption: Bool,
+    cancelRequested: Bool,
+    writtenFrames: Int64,
+    capturedAudioMs: Double,
+    durationMs: Int64,
+    minSpeechDurationMs: Double
+  ) -> RecordingStopOutcome {
+    let interruptedBeforeSpeech =
+      isAudioInterruption && (writtenFrames == 0 || capturedAudioMs < minSpeechDurationMs)
+    let stalledZeroCapture =
+      !isAudioInterruption && writtenFrames == 0 && durationMs >= Int64(minSpeechDurationMs)
+    if interruptedBeforeSpeech || stalledZeroCapture {
+      if cancelRequested {
+        return .cancelledBeforeSpeech(releaseWarmMic: stalledZeroCapture)
+      }
+      return stalledZeroCapture ? .stalledZeroFrames : .interruptedBeforeSpeech
+    }
+    return .transcribe
   }
 }

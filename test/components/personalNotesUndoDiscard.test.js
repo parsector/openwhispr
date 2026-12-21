@@ -38,14 +38,10 @@ const MOCKS = {
   "./NotesStructureIntroDialog": `export default () => null;`,
   "./ActionManagerDialog": `export default () => null;`,
   "./AddNotesToFolderDialog": `export default () => null;`,
-  "./NotesOnboarding": `export default () => null;`,
   "/hooks/useActionProcessing": `
     export const useActionProcessing = () => ({ state: "idle", actionName: null, runAction(...args) { globalThis.__noteActionCalls?.push(args); } });
   `,
   "/stores/actionStore": `export const getActionName = (action) => action.name;`,
-  "/hooks/useNotesOnboarding": `
-    export const useNotesOnboarding = () => ({ isComplete: !globalThis.__onboarding, complete() {} });
-  `,
   "/hooks/useTeamSpacesCapability": `export const useTeamSpacesCapability = () => false;`,
   "/useAuth": `export const useAuth = () => ({ isLoaded: true, isSignedIn: false, user: globalThis.__user ?? null });`,
   "/hooks/useSpaceRoster": `
@@ -129,14 +125,13 @@ test("the parent supplies acknowledgement only for an editor content commit", as
   assert.deepEqual(acknowledgements, [NOTE.id]);
 });
 
-test("onboarding with a loaded active output cannot mount or acknowledge the editor", async (t) => {
-  globalThis.__onboarding = true;
-  t.after(() => delete globalThis.__onboarding);
+test("a legacy onboarding flag cannot block the editor or acknowledge a cached routine", async (t) => {
   const calls = await mountView(t);
+  globalThis.window.localStorage.setItem("notesOnboardingComplete", "false");
   const acknowledgements = [];
   globalThis.window.electronAPI.markRoutineSeen = async (id) => acknowledgements.push(id);
   await calls.rerender();
-  assert.equal(globalThis.__editorProps, undefined);
+  assert.equal(typeof globalThis.__editorProps.onNoteContentCommitted, "function");
   assert.deepEqual(acknowledgements, []);
   // The parent must not independently acknowledge the cached active identity.
   const fs = require("node:fs");

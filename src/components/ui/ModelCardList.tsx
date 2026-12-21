@@ -47,10 +47,8 @@ const COLOR_CONFIG: Record<
   },
 };
 
-// The default card without its hover lift: a legacy card can't be picked.
 const BLOCKED_CARD_CLASS =
   "border-default bg-surface-secondary dark:border-white/10 dark:bg-white/3";
-const LEGACY_CARD_CLASS = "border-default bg-surface-secondary";
 
 interface ModelCardProps {
   model: ModelCardOption;
@@ -61,6 +59,8 @@ interface ModelCardProps {
   // instead of sitting flush-right like short metadata.
   truncateDescription?: boolean;
   accessory?: ReactNode;
+  // A list driven from its search field keeps its cards out of the Tab order.
+  tabStop?: boolean;
   // Local model actions (optional - when provided, enables local model UI)
   onDownload?: (modelId: string) => void;
   onDelete?: (modelId: string) => void;
@@ -74,6 +74,7 @@ export function ModelCard({
   colorScheme = "purple",
   truncateDescription = false,
   accessory,
+  tabStop = true,
   onDownload,
   onDelete,
   onCancelDownload,
@@ -112,16 +113,26 @@ export function ModelCard({
 
   return (
     <div
-      onClick={handleCardClick}
       title={
         isBlocked ? t(model.policyRefusal?.hintKey ?? "models.policy.modelBlocked") : undefined
       }
-      aria-disabled={isBlocked || undefined}
       className={`relative w-full p-2 rounded-md border text-start transition-colors duration-200 group overflow-hidden ${
         isSelected && !isBlocked ? styles.selected : isBlocked ? BLOCKED_CARD_CLASS : styles.default
       } ${isSelectable ? "cursor-pointer" : ""}`}
     >
-      <div className="flex items-center gap-1.5">
+      <button
+        type="button"
+        aria-label={model.label}
+        aria-pressed={isSelected && !isBlocked}
+        aria-disabled={isBlocked || undefined}
+        disabled={isLocalMode && !isDownloaded}
+        onClick={handleCardClick}
+        tabIndex={tabStop ? undefined : -1}
+        className={`absolute inset-0 w-full rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand-solid ${
+          isSelectable ? "" : "cursor-default!"
+        }`}
+      />
+      <div className="flex items-center gap-1.5 pointer-events-none">
         <div
           className={`w-1.5 h-1.5 rounded-full shrink-0 ${getStatusDotClass()} ${
             isDownloading ? "animate-[spinner-rotate_1s_linear_infinite]" : ""
@@ -164,7 +175,7 @@ export function ModelCard({
           <a
             href={specHref}
             onClick={createExternalLinkHandler(specHref)}
-            className="inline-flex items-center gap-0.5 text-xs text-brand/80 hover:text-brand transition-colors shrink-0"
+            className="relative z-10 pointer-events-auto inline-flex items-center gap-0.5 text-xs text-brand/80 hover:text-brand transition-colors shrink-0"
           >
             {t("models.learnMore")}
             <ExternalLink size={9} />
@@ -182,8 +193,8 @@ export function ModelCard({
           </span>
         )}
 
-        <div className="ms-auto flex items-center gap-1.5 shrink-0">
-          {accessory}
+        <div className="relative z-10 pointer-events-none ms-auto flex items-center gap-1.5 shrink-0">
+          {accessory && <div className="pointer-events-auto">{accessory}</div>}
           {isSelected && !isBlocked && (
             <span className="text-xs font-medium text-brand px-2 py-0.5 bg-brand-solid/10 rounded-sm">
               {t("common.active")}
@@ -194,40 +205,31 @@ export function ModelCard({
             <>
               {isDownloaded ? (
                 <Button
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onDelete?.(model.value);
-                  }}
+                  onClick={() => onDelete?.(model.value)}
                   aria-label={t("common.delete")}
                   size="icon"
                   variant="ghost"
-                  className={`size-6 text-secondary/70 hover:text-red-solid ${isBlocked ? "" : "opacity-0 group-hover:opacity-100 focus-visible:opacity-100"} transition-[color,opacity,transform] active:scale-95`}
+                  className={`pointer-events-auto size-6 text-secondary/70 hover:text-red-solid ${isBlocked ? "" : "opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100"} transition-[color,opacity,transform] active:scale-95`}
                 >
                   <Trash2 size={12} />
                 </Button>
               ) : isDownloading ? (
                 <Button
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onCancelDownload?.(model.value);
-                  }}
+                  onClick={() => onCancelDownload?.(model.value)}
                   disabled={modelIsCancelling}
                   size="sm"
                   variant="outline"
-                  className="h-6 px-2.5 text-xs text-red border-red-solid/25 hover:bg-red-solid/8 dark:hover:bg-red-solid/10"
+                  className="pointer-events-auto h-6 px-2.5 text-xs text-red border-red-solid/25 hover:bg-red-solid/8 dark:hover:bg-red-solid/10"
                 >
                   <X size={11} className="me-0.5" />
                   {modelIsCancelling ? "..." : t("common.cancel")}
                 </Button>
               ) : isBlocked ? null : (
                 <Button
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onDownload?.(model.value);
-                  }}
+                  onClick={() => onDownload?.(model.value)}
                   size="sm"
                   variant="default"
-                  className="h-6 px-2.5 text-xs"
+                  className="pointer-events-auto h-6 px-2.5 text-xs"
                 >
                   <Download size={11} className="me-1" />
                   {t("common.download")}

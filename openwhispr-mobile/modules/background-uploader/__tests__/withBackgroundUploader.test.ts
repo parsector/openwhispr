@@ -1,12 +1,14 @@
 const fs = require('fs');
 const path = require('path');
 const { addBackgroundUploadRecovery } = require('../app.plugin');
+const { addLinkCallbacks } = require('../../../plugins/app-delegate-links/withAppDelegateLinks');
 
 const appDelegate = `import Expo
 import React
 class AppDelegate: ExpoAppDelegate {
   var window: UIWindow?
   func launch() {
+    AppsFlyerAttribution.shared.handleLaunchOptions(nil)
 #if os(iOS) || os(tvOS)
     window = UIWindow(frame: UIScreen.main.bounds)
     factory.startReactNative(withModuleName: "main", in: window, launchOptions: nil)
@@ -37,7 +39,7 @@ ${callback}
     expect(addBackgroundUploadRecovery(result)).toBe(result);
   });
 
-  it('finds the SDK 58 AppDelegate and preserves native scene startup', () => {
+  it('finds the SDK 58 AppDelegate and composes with the link callbacks in either order', () => {
     // Expo SDK 58's template: the class also conforms to ExpoReactNativeFactoryProvider.
     const sdk58 = `internal import Expo
 class AppDelegate: ExpoAppDelegate, ExpoReactNativeFactoryProvider {
@@ -51,8 +53,10 @@ class AppDelegate: ExpoAppDelegate, ExpoReactNativeFactoryProvider {
   }
 }
 `;
-    const linksFirst = addBackgroundUploadRecovery(sdk58);
-    expect(addBackgroundUploadRecovery(linksFirst)).toBe(linksFirst);
+    const linksFirst = addBackgroundUploadRecovery(addLinkCallbacks(sdk58));
+    const recoveryFirst = addLinkCallbacks(addBackgroundUploadRecovery(sdk58));
+
+    expect(linksFirst).toBe(recoveryFirst);
     expect(linksFirst).toContain(
       'class AppDelegate: ExpoAppDelegate, ExpoReactNativeFactoryProvider {\n',
     );

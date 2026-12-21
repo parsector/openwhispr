@@ -1,10 +1,16 @@
 import type { SarvamMode } from "../utils/sarvam.js";
+import type { GeminiTranscriptionMode } from "../utils/gemini.js";
 import type { ModelDefinition } from "../models/ModelRegistry";
 import type { ReasoningConfig } from "../services/BaseReasoningService";
 import type { PermissionGuideState, PermissionGuideAction } from "./permissionGuide";
 import type { TinfoilCatalogModel } from "../models/tinfoilModels";
 import type { UsageResponse } from "../lib/usageStore";
-import type { DictationTone, ToneAppCategory } from "../config/toneStyle";
+import type {
+  AppRuleMatcherDescriptor,
+  DictationTargetResolution,
+  DictationTone,
+  ToneAppCategory,
+} from "../config/toneStyle";
 import type { OrgPolicy, EffectivePolicySnapshot } from "./policy";
 import type { EnterpriseAudioSetupContext, EnterpriseAudioTestLink } from "./enterpriseAudio";
 import type { TechnicalErrorDetailsData } from "../components/ui/useToast";
@@ -68,6 +74,7 @@ import type {
 } from "./sharedDictionary";
 import type { ScopedSharedHintWords, SharedHintWords } from "../utils/sharedDictionaryHints";
 import type { ChineseScriptTarget } from "../utils/chineseScript";
+import type { EnglishVariantTarget } from "../utils/englishSpelling";
 
 import type { SplitLiveSpeakers } from "../utils/transcriptSpeakerState";
 
@@ -110,6 +117,52 @@ export interface CommitmentProposal {
   expires_at: string;
 }
 
+export type AgentSkillId = "openwhispr-cli" | "openwhispr-api";
+
+export type AgentSkillAgentId = "claude-code" | "codex" | "opencode" | "pi";
+
+export type AgentSkillInstallState =
+  "not_installed" | "installed" | "outdated" | "symlink" | "invalid";
+
+export interface AgentSkillTargetStatus {
+  state: AgentSkillInstallState;
+  displayPath: string;
+}
+
+export interface AgentSkillAgentStatus {
+  id: AgentSkillAgentId;
+  name: string;
+  statuses: Record<AgentSkillId, AgentSkillTargetStatus>;
+}
+
+export interface AgentSkillsStatusResult {
+  cli: {
+    onPath: boolean;
+    resolvedPath: string | null;
+  };
+  skills: Record<AgentSkillId, { available: boolean }>;
+  agents: AgentSkillAgentStatus[];
+}
+
+export type AgentSkillActionError =
+  | "invalid"
+  | "unauthorized"
+  | "unavailable"
+  | "exists"
+  | "symlink"
+  | "invalidTarget"
+  | "permission"
+  | "noSpace"
+  | "unknown";
+
+export type AgentSkillInstallResult =
+  | { ok: true; status: AgentSkillTargetStatus }
+  | { ok: false; error: AgentSkillActionError; displayPath?: string };
+
+export type AgentSkillRemoveResult =
+  | { ok: true; removed: boolean; status: AgentSkillTargetStatus }
+  | { ok: false; error: AgentSkillActionError };
+
 export type LocalTranscriptionProvider = "whisper" | "nvidia" | "cohere";
 
 export interface MainWindowInputRegion {
@@ -122,6 +175,7 @@ export interface MainWindowInputRegion {
 }
 
 export type ChineseScriptPreference = "simplified" | "traditional" | "as-transcribed";
+export type EnglishVariantPreference = "as-transcribed" | "en-GB" | "en-US";
 
 export type InferenceMode = "openwhispr" | "providers" | "local" | "self-hosted" | "enterprise";
 
@@ -130,6 +184,8 @@ export interface LocalServerPrefs {
   useCleanupModel: boolean;
   cleanupMode: InferenceMode;
   cleanupModel: string;
+  usesTransforms: boolean;
+  hasEligibleTransforms?: boolean;
   useDictationAgent: boolean;
   dictationAgentMode: InferenceMode;
   dictationAgentModel: string;
@@ -165,6 +221,8 @@ export interface NoteRecordingProviderModel {
 export interface NoteRecordingProvider {
   id: string;
   name: string;
+  model?: string;
+  defaultModel?: string;
   models: NoteRecordingProviderModel[];
 }
 
@@ -185,6 +243,7 @@ export interface DictationRealtimeSessionOptions {
     language?: string;
     locale?: string;
     cleanupScript?: ChineseScriptTarget;
+    cleanupEnglishVariant?: EnglishVariantTarget;
   };
   provider: string;
   baseUrl?: string;
@@ -194,7 +253,9 @@ export interface DictationRealtimeSessionOptions {
   language?: string;
   sampleRate?: number;
   sarvamMode?: SarvamMode;
+  geminiMode?: GeminiTranscriptionMode;
   sarvamCaptureId?: string;
+  liveCaptureId?: string;
   keyterms?: string[];
   environment?: string;
   tenant?: string;
@@ -204,7 +265,7 @@ export interface DictationRealtimeSessionOptions {
 export interface DictationLanguageMetadata {
   language: string | null;
   languageConfidence: number | null;
-  // Sum of detector scores for Orukeet's 25 languages, not a calibrated probability.
+  // Sum of detector scores for Hosted STT's 25 languages, not a calibrated probability.
   languageSupportedScore?: number;
   languageAudioSeconds?: number;
 }
@@ -243,6 +304,45 @@ export type TranscriptionErrorCode =
   | null;
 
 export type MeetingPromptVariant = "detected" | "starting" | "underway" | "commitments";
+
+export type ParticipantNoticeMethod = "posted-by-openwhispr" | "told-by-member";
+
+export type ParticipantNoticeFallbackReason =
+  | "permission_denied"
+  | "unsupported_platform"
+  | "unsupported_client"
+  | "no_active_meeting"
+  | "lobby_waiting"
+  | "ambiguous_meeting"
+  | "chat_disabled"
+  | "private_chat_only"
+  | "draft_present"
+  | "delivery_uncertain"
+  | "chat_unavailable";
+
+export type ParticipantNoticePromptAction = "confirm" | "retry" | "cancel";
+
+export interface MeetingParticipantNoticePrompt {
+  sessionId: string;
+  reason: ParticipantNoticeFallbackReason;
+  client: string | null;
+  notice: string;
+}
+
+export interface MeetingParticipantNoticePosted {
+  sessionId: string;
+  client: string | null;
+}
+
+export interface MeetingParticipantNoticeStatus {
+  sessionId: string;
+  phase: "waiting-lobby" | "posting";
+  client: string | null;
+}
+
+export type MeetingRecordingAdmissionResult =
+  | { success: true; notificationMethod?: ParticipantNoticeMethod }
+  | { success: false; code: string };
 
 /** An app holding the microphone, as meeting detection names it. */
 export interface MeetingDetectionApp {
@@ -401,6 +501,8 @@ export interface TranscriptionItem {
   error_message: string | null;
   error_code: TranscriptionErrorCode;
   route_kind?: string | null;
+  /** The app rule this dictation ran with, so a Retry applies it again. */
+  app_rule_id?: string | null;
   client_transcription_id: string;
   account_id?: string | null;
   cloud_id: string | null;
@@ -1467,8 +1569,8 @@ export interface ScreenRecordingAccessResult {
 
 export type CloudReasonPurpose = "cleanup" | "assistant" | "translation" | "noteFormatting";
 
-// Orukeet's audio language estimate, reported for the backend's per-user gate.
-export interface OrukeetLanguageRoutingTelemetry {
+// Hosted STT's audio language estimate, reported for the backend's per-user gate.
+export interface HostedSttLanguageRoutingTelemetry {
   version: 1;
   mode: "shadow" | "supported-0.30" | "supported-0.10";
   auto: boolean;
@@ -1484,18 +1586,18 @@ export interface OrukeetLanguageRoutingTelemetry {
   selectedFallback: boolean;
   fallbackAvailable: boolean;
 }
-export interface OrukeetCleanupTelemetry {
+export interface HostedSttCleanupTelemetry {
   status: "complete" | "fallback" | "skipped";
-  model?: "gemma-4-12b";
+  model?: string;
   processingMs?: number;
   queueMs?: number;
   firstTextMs?: number;
   inputTokens?: number;
   outputTokens?: number;
 }
-export interface OrukeetTelemetry {
-  orukeetLanguageRouting?: OrukeetLanguageRoutingTelemetry;
-  orukeetCleanup?: OrukeetCleanupTelemetry;
+export interface HostedSttTelemetry {
+  hostedSttLanguageRouting?: HostedSttLanguageRoutingTelemetry;
+  hostedSttCleanup?: HostedSttCleanupTelemetry;
 }
 
 export interface SttDetectedLanguageFields {
@@ -1590,6 +1692,7 @@ export interface LocalModelDownloadStatus {
 
 export interface ParakeetCheckResult {
   runtimes?: { offline: boolean; online: boolean };
+  cohereOnnxSupported?: boolean;
   installed: boolean;
   working: boolean;
   supported?: boolean;
@@ -1690,6 +1793,8 @@ export interface LlamaServerStatus {
   modelName: string | null;
   backend: GpuBackend;
   gpuAccelerated: boolean;
+  gpuFailed: boolean;
+  gpuFailReason: string | null;
 }
 
 export interface VulkanGpuResult {
@@ -1708,7 +1813,8 @@ export interface ComputerProfile {
   appleChip: { generation: number; tier: "" | "Pro" | "Max" | "Ultra" } | null;
   memoryGb: number; // installed GB: a Mac's own figure, Windows' modules, else snapped from usable; 0 = unread
   graphicsName: string | null; // null on Apple chips (UI shows "Built into chip")
-  nvidia: { name: string; vramMb: number | null } | null;
+  // Highest-VRAM Vulkan-vendor GPU read from the OS (may be a low-VRAM iGPU on Windows); gate on vramMb, not presence
+  gpu: { name: string; vramMb: number | null } | null;
   parakeetSupported: boolean; // getParakeetCapability().supported (macOS 15.5 rule)
   systemLanguages: string[]; // preferred system languages, as tags, e.g. ["pt-BR", "en-US"]
 }
@@ -1726,6 +1832,7 @@ export interface LocalSetupSpace {
 export interface LlamaVulkanStatus {
   supported: boolean;
   downloaded: boolean;
+  needsUpdate?: boolean;
   downloading?: boolean;
   error?: string;
 }
@@ -2458,10 +2565,16 @@ declare global {
         section: SettingsTarget | ProviderSettingsTarget
       ) => Promise<{ success: boolean }>;
       captureDictationTarget?: () => Promise<{ success: boolean; pid: number | null }>;
-      captureDictationAppCategory?: () => Promise<ToneAppCategory>;
+      resolveDictationTarget?: (
+        matchers: AppRuleMatcherDescriptor[]
+      ) => Promise<DictationTargetResolution>;
+      listDictationTargetApps?: () => Promise<{
+        installedApps: Array<{ name: string; appId?: string }>;
+      }>;
       onToggleDictation: (callback: () => void) => () => void;
       onToggleVoiceAgent?: (callback: () => void) => () => void;
       onToggleTranslation?: (callback: () => void) => () => void;
+      onRunTransform?: (callback: (payload: { transformId: string }) => void) => () => void;
       onMeetingStartRefused?: (callback: (code: string) => void) => () => void;
       onMeetingRecordingSwitched?: (callback: (stoppedTitle: string) => void) => () => void;
       onStartDictation?: (callback: () => void) => () => void;
@@ -2490,9 +2603,9 @@ declare global {
             dictation?: { mode: string };
             notes?: { mode: string };
             streamingProvider?: string;
-            orukeetPipeline?: "gemma12";
+            hostedSttPipeline?: string;
             geminiPipeline?: "gemma12" | "gemma31";
-            orukeetLanguageRouting?: "off" | "shadow" | "supported-0.30" | "supported-0.10";
+            hostedSttLanguageRouting?: "off" | "shadow" | "supported-0.30" | "supported-0.10";
           } & PolicyFailureMetadata)
         | null
       >;
@@ -2513,6 +2626,8 @@ declare global {
           status?: TranscriptionStatus;
           errorMessage?: string | null;
           errorCode?: TranscriptionErrorCode;
+          routeKind?: string | null;
+          appRuleId?: string;
           clientTranscriptionId?: string;
           analyticsOccurredAt?: string;
         }
@@ -2600,6 +2715,7 @@ declare global {
           preferredLanguage?: string;
           translationSourceLanguage?: string;
           sarvamMode?: SarvamMode;
+          geminiTranscriptionMode?: GeminiTranscriptionMode;
           keyterms?: string[];
           transcriptionMode?: InferenceMode;
           remoteTranscriptionType?: SelfHostedType;
@@ -2618,6 +2734,9 @@ declare global {
         warning?: string;
         // The transcript as the provider rewrote it (AssemblyAI Dictation).
         cleanedText?: string;
+        // True when Gemini Smart mode handled cleanup in the transcription pass.
+        geminiSmart?: boolean;
+        sttLanguage?: string;
         error?: string;
         code?: string;
         messageKey?: string;
@@ -2696,6 +2815,18 @@ declare global {
         versionId: string
       ) => Promise<{ ok: true } | { ok: false; error: SkillWriteError } | SkillInvalidRequest>;
       onSkillsChanged?: (callback: () => void) => () => void;
+      agentSkillsStatus?: (options?: {
+        refresh?: boolean;
+      }) => Promise<AgentSkillsStatusResult | null>;
+      agentSkillsInstall?: (
+        agentId: AgentSkillAgentId,
+        skillId: AgentSkillId,
+        options?: { overwrite?: boolean }
+      ) => Promise<AgentSkillInstallResult>;
+      agentSkillsRemove?: (
+        agentId: AgentSkillAgentId,
+        skillId: AgentSkillId
+      ) => Promise<AgentSkillRemoveResult>;
       setAutoLearnEnabled?: (enabled: boolean) => void;
       onCorrectionsLearned?: (callback: (words: string[]) => void) => () => void;
       undoLearnedCorrections?: (words: string[]) => Promise<{ success: boolean }>;
@@ -3075,6 +3206,8 @@ declare global {
       onNoteDeleted?: (callback: (payload: { id: number }) => void) => () => void;
       onNoteSynced?: (callback: (note: NoteItem) => void) => () => void;
       onNoteRestored?: (callback: (note: { id: number }) => void) => () => void;
+      onFolderCreated?: (callback: (folder: FolderItem) => void) => () => void;
+      onFolderRenamed?: (callback: (folder: FolderItem) => void) => () => void;
       onFolderSynced?: (callback: (folder: FolderItem) => void) => () => void;
       // noteIds: the notes the delete took with the folder (main's own delete and pulled ones).
       onFolderDeleted?: (
@@ -3112,6 +3245,7 @@ declare global {
           language?: string;
           localCleanupPrompt?: string;
           keepLocalModelLoaded: boolean;
+          unloadTranscriptionModelWhenIdle: boolean;
           policySettled: boolean;
         }
       ) => Promise<void>;
@@ -3316,6 +3450,7 @@ declare global {
         agentName: string | null,
         config: any
       ) => Promise<{ success: boolean; text?: string } & Partial<IpcErrorFields>>;
+      cancelAnthropicReasoning?: (requestId?: string) => void;
 
       // Enterprise reasoning (Bedrock, Azure, Vertex, Managed Anthropic)
       processEnterpriseReasoning: (
@@ -3388,7 +3523,7 @@ declare global {
       /** Stops the llamaServerStart tagged `requestId` from waiting, and from swapping its model in. */
       llamaServerCancelStart: (requestId: string) => Promise<void>;
       llamaServerStatus: () => Promise<LlamaServerStatus>;
-      llamaGpuReset: () => Promise<{ success: boolean; error?: string }>;
+      llamaGpuReset: () => Promise<{ success: boolean; willRestart?: boolean; error?: string }>;
       detectVulkanGpu?: () => Promise<VulkanGpuResult>;
       getComputerProfile: () => Promise<ComputerProfile>;
       getLocalSetupSpace: () => Promise<LocalSetupSpace>;
@@ -3403,6 +3538,7 @@ declare global {
         success: boolean;
         deletedCount?: number;
         error?: string;
+        path?: string;
       }>;
       onLlamaVulkanDownloadProgress?: (
         callback: (data: LlamaVulkanDownloadProgress) => void
@@ -3473,7 +3609,11 @@ declare global {
       getPostMigrationState: () => Promise<{ justMigrated: boolean }>;
       getOAuthProtocolRegistered: () => Promise<boolean>;
       getOAuthProtocol: () => Promise<string>;
-      beginDesktopOAuthSignIn?: () => Promise<{ state: string; expiresAt: number }>;
+      beginDesktopOAuthSignIn?: () => Promise<{
+        state: string;
+        codeChallenge: string;
+        expiresAt: number;
+      }>;
       markBundleMigrated: () => Promise<void>;
       markBundleMigrationDismissed: () => Promise<void>;
       getUpdateStatus: () => Promise<UpdateStatusResult>;
@@ -3506,6 +3646,8 @@ declare global {
         supportsPushToTalk: boolean;
         pushToTalkUnavailableReason: string | null;
         linuxInputAccessDenied?: boolean;
+        waylandXWaylandOnly?: boolean;
+        compositorBindCommand?: string;
       }>;
       getHyprlandConfigStatus?: () => Promise<{ canWrite: boolean; path: string } | null>;
 
@@ -3577,6 +3719,7 @@ declare global {
         model?: string;
         language?: string;
         keyterms?: string[];
+        geminiMode?: GeminiTranscriptionMode;
       }) => Promise<ProxyTranscriptionResult>;
 
       // Groq API key management
@@ -3883,8 +4026,8 @@ declare global {
       }) => Promise<ScreenContextImage | null>;
       setScreenContextEnabled?: (enabled: boolean) => Promise<{ success: boolean }>;
       toggleMediaPlayback?: () => Promise<boolean>;
-      pauseMediaPlayback?: () => Promise<boolean>;
-      resumeMediaPlayback?: () => Promise<boolean>;
+      pauseMediaPlayback?: (sessionId: string) => Promise<boolean>;
+      resumeMediaPlayback?: (sessionId: string, restore: boolean) => Promise<boolean>;
       getModelCacheRoot?: () => Promise<string>;
       openWhisperModelsFolder?: () => Promise<{ success: boolean; error?: string }>;
 
@@ -3929,6 +4072,12 @@ declare global {
       onAuthTokenStateChanged?: (
         callback: (state: { generation: number; hasToken: boolean }) => void
       ) => () => void;
+      onBrowserSignInStatus?: (
+        callback: (status: {
+          status: "exchanging" | "failed" | "cancelled";
+          reason?: string;
+        }) => void
+      ) => () => void;
 
       // OpenWhispr Cloud API
       cloudTranscribe?: (
@@ -3944,7 +4093,7 @@ declare global {
           // Why a managed-streaming user's dictation went batch (rollout metric).
           streamingFallbackReason?: string;
         } & SttDetectedLanguageFields &
-          OrukeetTelemetry
+          HostedSttTelemetry
       ) => Promise<
         {
           success: boolean;
@@ -3975,9 +4124,10 @@ declare global {
           language?: string;
           locale?: string;
           cleanupScript?: ChineseScriptTarget;
+          cleanupEnglishVariant?: EnglishVariantTarget;
           streamingFallbackReason?: string;
         } & SttDetectedLanguageFields &
-          OrukeetTelemetry
+          HostedSttTelemetry
       ) => Promise<{
         success: boolean;
         text?: string;
@@ -3990,6 +4140,9 @@ declare global {
         cleanupApplied?: boolean;
         error?: string;
         code?: string;
+        status?: number;
+        messageKey?: string;
+        messageParams?: Record<string, string | number>;
       }>;
       cancelCloudReason?: () => void;
       cloudStreamingUsage?: (
@@ -4010,7 +4163,7 @@ declare global {
           analyticsWordCount?: number;
           analyticsCounterVersion?: number;
         } & SttDetectedLanguageFields &
-          OrukeetTelemetry
+          HostedSttTelemetry
       ) => Promise<{
         success: boolean;
         wordsUsed?: number;
@@ -4056,11 +4209,13 @@ declare global {
           purpose?: "dictation" | "upload";
           fourierAccount?: string;
           language?: string;
+          prompt?: string;
         }
       ) => Promise<
         {
           success: boolean;
           text?: string;
+          segments?: Array<{ text: string; start: number; end: number }>;
           warning?: string;
           failedChunks?: number;
           totalChunks?: number;
@@ -4155,6 +4310,13 @@ declare global {
       getVoiceAgentKey?: () => Promise<string>;
       updateTranslationHotkey?: (hotkey: string) => Promise<{ success: boolean; message?: string }>;
       getTranslationKey?: () => Promise<string>;
+      updateTransformHotkey?: (
+        transformId: string,
+        hotkey: string,
+        label?: string,
+        options?: { labelOnly?: boolean }
+      ) => Promise<{ success: boolean; message?: string }>;
+      getTransformHotkeys?: () => Promise<Record<string, string>>;
       createAgentConversation?: (
         title: string,
         noteId?: number | null,
@@ -4303,15 +4465,23 @@ declare global {
       ) => () => void;
 
       // Gemini Live Streaming
-      geminiStreamingWarmup?: (
-        options?: DictationRealtimeSessionOptions
-      ) => Promise<
-        { success: boolean; alreadyWarm?: boolean; error?: string } & PolicyFailureMetadata
+      geminiStreamingWarmup?: (options?: DictationRealtimeSessionOptions) => Promise<
+        {
+          success: boolean;
+          alreadyWarm?: boolean;
+          supportsLivePartials?: boolean;
+          error?: string;
+        } & PolicyFailureMetadata
       >;
       geminiStreamingStart?: (
         options?: DictationRealtimeSessionOptions & { forceNew?: boolean }
       ) => Promise<
-        { success: boolean; usedWarmConnection?: boolean; error?: string } & PolicyFailureMetadata
+        {
+          success: boolean;
+          usedWarmConnection?: boolean;
+          supportsLivePartials?: boolean;
+          error?: string;
+        } & PolicyFailureMetadata
       >;
       geminiStreamingSend?: (audioBuffer: ArrayBuffer) => void;
       geminiStreamingFinalize?: () => Promise<{
@@ -4527,15 +4697,19 @@ declare global {
 
       // Meeting transcription (streaming, dual-channel)
       meetingTranscriptionPrepare?: (options: {
+        sessionId?: string;
         enterpriseSetupMode?: ManagedEnterpriseRequestContext["setupMode"];
         enterpriseIdentity?: Pick<
           ManagedEnterpriseRequestContext,
           "accountId" | "workspaceId" | "authGeneration"
         >;
         provider?: string;
+        mode?: string;
+        baseUrl?: string;
         model?: string;
         sarvamMode?: SarvamMode;
         language?: string;
+        keyterms?: string[];
       }) => Promise<{ success: boolean; alreadyPrepared?: boolean } & PolicyFailureMetadata>;
       meetingTranscriptionStart?: (options: {
         calendarEventId?: string | null;
@@ -4545,14 +4719,18 @@ declare global {
           "accountId" | "workspaceId" | "authGeneration"
         >;
         provider?: string;
+        mode?: string;
+        baseUrl?: string;
         model?: string;
         sarvamMode?: SarvamMode;
         language?: string;
+        keyterms?: string[];
         noteId?: number | null;
         sessionId: string;
         autoEndEligible: boolean;
         aecEnabled?: boolean;
         speakerIndexBase?: number;
+        sharedMic?: boolean;
         startSource?: MeetingStartSource;
       }) => Promise<
         {
@@ -4572,7 +4750,8 @@ declare global {
       checkMeetingRecordingStart?: (options: {
         noteId: number | null;
         sessionId: string;
-      }) => Promise<{ success: true } | { success: false; code: string }>;
+        reuseRecentNotice?: boolean;
+      }) => Promise<MeetingRecordingAdmissionResult>;
       releaseMeetingRecordingStart?: (sessionId: string) => void;
       onMeetingRecordingAdmissionRevoked?: (
         callback: (data: {
@@ -4580,11 +4759,27 @@ declare global {
           code:
             | "POLICY_EXTERNAL_ATTENDEES"
             | "POLICY_ATTENDEES_UNVERIFIABLE"
+            | "POLICY_PARTICIPANT_NOTIFICATION_REQUIRED"
             | "AUDIO_OPERATION_CANCELLED";
         }) => void
       ) => () => void;
+      onMeetingParticipantNoticePrompt?: (
+        callback: (prompt: MeetingParticipantNoticePrompt) => void
+      ) => () => void;
+      onMeetingParticipantNoticeDismiss?: (
+        callback: (data: { sessionId: string }) => void
+      ) => () => void;
+      onMeetingParticipantNoticePosted?: (
+        callback: (data: MeetingParticipantNoticePosted) => void
+      ) => () => void;
+      onMeetingParticipantNoticeStatus?: (
+        callback: (data: MeetingParticipantNoticeStatus) => void
+      ) => () => void;
+      answerMeetingParticipantNotice?: (
+        sessionId: string,
+        action: ParticipantNoticePromptAction
+      ) => void;
       /** An OpenWhispr Cloud meeting that just stopped used up the month's meeting hours. */
-      onMeetingLimitReached?: (callback: () => void) => () => void;
       isMeetingRecordingDisabled?: () => Promise<boolean>;
       meetingRecordingRefused?: (details: {
         noteId: number | null;
@@ -4760,6 +4955,7 @@ declare global {
           type: "partial" | "final" | "retract";
           timestamp?: number;
           endTimestamp?: number;
+          replaceText?: string;
         }) => void
       ) => () => void;
       onMeetingSpeakerIdentified?: (
@@ -4816,6 +5012,9 @@ declare global {
           }>
         ) => void
       ) => () => void;
+      onMeetingSpeakerNameCleared?: (
+        callback: (data: { speakerId: string; displayName: string }) => void
+      ) => () => void;
       onMeetingSessionSpeakerConfigUpdated?: (
         callback: (config: { enabled: boolean; expectedCount: number; auto?: boolean }) => void
       ) => () => void;
@@ -4824,6 +5023,10 @@ declare global {
       onMeetingSystemAudioSilent?: (
         callback: (data: { systemAudioStrategy: SystemAudioStrategy }) => void
       ) => () => void;
+      onMeetingLocalTranscriptionLagging?: (
+        callback: (data: { backlogSeconds: number }) => void
+      ) => () => void;
+      onMeetingLocalTranscriptionCaughtUp?: (callback: () => void) => () => void;
       onMeetingSystemAudioDegraded?: (callback: () => void) => () => void;
       onMeetingSystemAudioInterrupted?: (
         callback: (data: MeetingSystemAudioInterruption) => void
@@ -4880,6 +5083,8 @@ declare global {
             speakerStatus?: "provisional" | "confirmed" | "suggested" | "locked";
             speakerLocked?: boolean;
             speakerLockSource?: "user" | "diarization" | "suggestion";
+            splitGroupId?: string;
+            splitParentText?: string;
           }>;
           speakerEmbeddings?: Record<string, number[]> | null;
           centroidPersistence?: {
@@ -5113,7 +5318,10 @@ declare global {
         }>
       >;
       applySpeakerCorrection?: (request: {
-        type: "apply" | "split" | "undo";
+        type: "apply" | "split" | "splitTurn" | "undo";
+        splitIndex?: number;
+        expectedText?: string;
+        newSpeaker?: string;
         noteId: number;
         id: string;
         scope?: "row" | "selected" | "cluster";
@@ -5190,7 +5398,13 @@ declare global {
           text?: string;
         } & Partial<DictationLanguageMetadata & IpcErrorFields>
       >;
-      dictationRealtimeStop?: (captureId?: string) => Promise<{ success: boolean; text: string }>;
+      dictationRealtimeStop?: (captureId?: string) => Promise<{
+        success: boolean;
+        text: string;
+        model?: string;
+        finalStatus?: "completed" | "failed" | "aborted";
+      }>;
+      dictationRealtimeAbort?: (captureId: string) => Promise<{ success: boolean }>;
       onDictationRealtimePartial?: (callback: (text: string) => void) => () => void;
       onDictationRealtimeFinal?: (callback: (text: string) => void) => () => void;
       onDictationRealtimeLanguage?: (
@@ -5251,6 +5465,8 @@ declare global {
         enabled: boolean;
         expectedCount: number;
         countIsExplicit?: boolean;
+        sharedMic?: boolean;
+        sessionId?: string | null;
       }) => Promise<{ success: boolean; error?: string }>;
       getWhisperVadConfig?: () => Promise<{
         success: boolean;
@@ -5363,7 +5579,10 @@ declare global {
         code?: string;
       }>;
       dismissDictationPreview?: () => Promise<{ success: boolean }>;
-      updateDictationPreview?: (text: string) => Promise<{ success: boolean }>;
+      updateDictationPreview?: (
+        text: string,
+        opts?: { openSession?: boolean }
+      ) => Promise<{ success: boolean }>;
       completeDictationPreview?: (payload: { text?: string }) => Promise<{ success: boolean }>;
       hideDictationPreview?: () => Promise<{ success: boolean }>;
       sendDictationPreviewAudio?: (data: ArrayBuffer) => void;

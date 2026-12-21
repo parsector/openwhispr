@@ -1,6 +1,7 @@
 import * as FileSystem from 'expo-file-system/legacy';
 import { AppState } from 'react-native';
 import { requiresRealAccount } from '@/lib/accountAccess';
+import { captureDictationContext, recordDictationCompleted } from '@/lib/productEvents';
 import { translationFailureReason } from '@/lib/keyboardTranslation';
 import { countSpokenWords } from '@/lib/wordCount';
 import { normalizeSpokenDurationMs } from '@/lib/dictationStats';
@@ -43,7 +44,7 @@ interface DirectDictationRecord {
   text?: string | null;
   originalText?: string | null;
   cleanupApplied?: boolean | null;
-  /** "cloud", "parakeet-v2" or "parakeet-v3"; none on records from before Local existed. */
+  /** "cloud", "openwhispr-ribbon-1", "parakeet-v2" or "parakeet-v3"; none on records from before Local existed. */
   engine?: string;
   /** The keyboard's target when the dictation started. */
   translationTarget?: string | null;
@@ -178,6 +179,7 @@ export async function drainKeyboardDirectOutbox(
           text: record.text,
           originalText: record.originalText ?? record.text,
           provider,
+          ...(provider === 'local' ? { localOnly: true } : {}),
           requestContext: 'keyboard',
           keyboardTone: (record.tone ?? 'default') as KeyboardTone,
           translatedTo: record.translatedTo ?? undefined,
@@ -310,7 +312,16 @@ function defaultOutboxDeps(): OutboxDeps {
         ? AppGroupStorage.wrapPcmAsWav(`${path}/${pcmName}`, `${path}/${wavName}`)
         : false;
     },
-    recordCompleted: () => {}, // The fork keeps local history without product events.
+    recordCompleted: ({ captureId, words, occurredAt, provider }) =>
+      recordDictationCompleted({
+        context: captureDictationContext(),
+        captureId,
+        words,
+        provider,
+        source: 'keyboard',
+        retranscribe: false,
+        occurredAt,
+      }),
   };
 }
 

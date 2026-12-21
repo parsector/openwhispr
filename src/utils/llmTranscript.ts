@@ -61,19 +61,47 @@ export function resolveLlmSpeakerLabel(
     : "";
 }
 
+export interface BuildLlmTranscriptOptions {
+  coalesceTurns?: boolean;
+}
+
 export function buildLlmTranscript(
   segments: TranscriptSegment[],
   speakerMappings: Record<string, string>,
   selfLabel: string,
   t: Translate,
-  viewerLabel = selfLabel
+  viewerLabel = selfLabel,
+  options?: BuildLlmTranscriptOptions
 ): string {
-  return normalizeTranscriptSegments(segments)
-    .map((s) => {
-      const label = resolveLlmSpeakerLabel(s, speakerMappings, selfLabel, t, viewerLabel);
-      return label ? `${label}: ${s.text}` : s.text;
-    })
-    .join("\n");
+  if (!options?.coalesceTurns) {
+    return normalizeTranscriptSegments(segments)
+      .map((s) => {
+        const label = resolveLlmSpeakerLabel(s, speakerMappings, selfLabel, t, viewerLabel);
+        return label ? `${label}: ${s.text}` : s.text;
+      })
+      .join("\n");
+  }
+  const turns: Array<{ label: string; speakerKey: string; text: string }> = [];
+  for (const segment of normalizeTranscriptSegments(segments)) {
+    const text = segment.text.trim();
+    if (!text) continue;
+    const label = resolveLlmSpeakerLabel(segment, speakerMappings, selfLabel, t, viewerLabel);
+    const speakerKey = JSON.stringify([
+      segment.diarizationRunId,
+      segment.source,
+      segment.speaker,
+      segment.speakerDecision?.acceptedProfileId,
+      segment.speakerLocked,
+      segment.speakerLockSource,
+    ]);
+    const prev = turns[turns.length - 1];
+    if (prev && prev.label === label && prev.speakerKey === speakerKey) {
+      prev.text = `${prev.text} ${text}`;
+    } else {
+      turns.push({ label: label || "", speakerKey, text });
+    }
+  }
+  return turns.map((turn) => (!turn.label ? turn.text : `${turn.label}: ${turn.text}`)).join("\n");
 }
 
 const formatPerson = (name: string | null, email: string | null): string => {

@@ -1,6 +1,7 @@
 // A correction changes a note transcript and its run-scoped mapping in one
 // SQLite transaction. The in-memory identifier is changed only after commit.
 const FIELDS = [
+  "speaker",
   "speakerName",
   "speakerIsPlaceholder",
   "speakerStatus",
@@ -58,7 +59,7 @@ const restore = (row, previous) => {
 const parse = (raw, noteId) => normalizeRowIds(readTranscriptDocument(raw).rows, noteId);
 function applySpeakerCorrection(database, identifier, request) {
   const { noteId, id } = request;
-  if (!noteId || !id || !["apply", "split", "undo"].includes(request.type))
+  if (!noteId || !id || !["apply", "split", "splitTurn", "undo"].includes(request.type))
     return { success: false, error: "invalid_request" };
   let committedMapping = null;
   let committedProfileId = null;
@@ -85,6 +86,11 @@ function applySpeakerCorrection(database, identifier, request) {
     let rows = [...byId.values()];
     let splitReport = null;
     let affectedRowIds = [];
+    if (
+      request.newSpeaker &&
+      !saved.some((row) => row.speaker === request.newSpeaker && !row.deleted)
+    )
+      return { success: false, error: "target_missing" };
     if (request.type === "apply") {
       const { scope, target, name, profileId, email } = request;
       if (
@@ -131,11 +137,20 @@ function applySpeakerCorrection(database, identifier, request) {
             .prepare("SELECT id, display_name, email FROM speaker_profiles ORDER BY id")
             .all()
         : [];
-      const existingProfile =
-        profiles.find((p) => email && normalized(p.email) === normalized(email)) ||
-        profiles.find((p) => normalized(p.display_name) === normalized(name));
+      const emailMatches = profiles.filter(
+        (p) => normalized(email) && normalized(p.email) === normalized(email)
+      );
+      const matches = emailMatches.length
+        ? emailMatches
+        : profiles.filter(
+            (p) =>
+              normalized(p.display_name) === normalized(name) && (!normalized(email) || !p.email)
+          );
+      // An ambiguous label is still a valid note edit. Only an unambiguous
+      // identity may link it to a person.
+      const existingProfile = matches.length === 1 ? matches[0] : null;
       const createdProfile =
-        canPersistIdentity && !existingProfile
+        canPersistIdentity && matches.length === 0
           ? database.createNamedSpeakerProfile(name, email)
           : null;
       const chosenProfileId = profileId ?? existingProfile?.id ?? createdProfile?.id ?? null;
@@ -165,6 +180,7 @@ function applySpeakerCorrection(database, identifier, request) {
         const previous = snapshot(row);
         const next = {
           ...row,
+          ...(request.newSpeaker ? { speaker: request.newSpeaker } : {}),
           speakerName: name || undefined,
           speakerIsPlaceholder: !name,
           speakerStatus: "locked",
@@ -213,6 +229,88 @@ function applySpeakerCorrection(database, identifier, request) {
         if (!result?.success) throw Error(result?.error || "mapping_failed");
         committedMapping = { runId: target.runId, clusterId: target.clusterId, value: after };
       }
+    } else if (request.type === "splitTurn") {
+      const index = saved.findIndex((row) => row.id === request.rowIds?.[0]);
+      const row = saved[index];
+      const cut = request.splitIndex;
+      if (!row || row.deleted || note.deleted_at || row.text !== request.expectedText)
+        return { success: false, error: "transcript_changed" };
+      if (
+        !Number.isSafeInteger(cut) ||
+        cut <= 0 ||
+        cut >= row.text.length ||
+        /[\uDC00-\uDFFF]/u.test(row.text[cut]) ||
+        !row.text.slice(0, cut).trim() ||
+        !row.text.slice(cut).trim()
+      )
+        return { success: false, error: "invalid_split" };
+      const childId = row.id + "-split-" + id;
+      if (byId.has(childId)) return { success: false, error: "invalid_split" };
+      const nextCluster =
+        request.newSpeaker ||
+        "speaker_" +
+          require("./speakerIndexBase").resolveSpeakerIndexBase(
+            0,
+            saved.map((r) => r.speaker)
+          );
+      const first = {
+        ...row,
+        text: row.text.slice(0, cut).trimEnd(),
+        correctionRevision: (row.correctionRevision || 0) + 1,
+      };
+      const second = {
+        ...first,
+        id: childId,
+        text: row.text.slice(cut).trimStart(),
+        parentRowId: row.id,
+        speaker: nextCluster,
+        speakerName: request.name || undefined,
+        speakerLocked: true,
+        speakerLockSource: "user",
+        speakerStatus: "locked",
+        speakerIsPlaceholder: !request.name,
+      };
+      // A character boundary does not establish a new audio alignment.
+      for (const part of [first, second]) {
+        for (const key of [
+          "audioSpan",
+          "audioContentHash",
+          "wordTimings",
+          "speechStart",
+          "speechEnd",
+          "endTimestamp",
+        ])
+          delete part[key];
+      }
+      for (const key of [
+        "speakerAssignment",
+        "speakerDecision",
+        "suggestedName",
+        "suggestedProfileId",
+        "uncertainty",
+        "unknownNumber",
+        "machineReason",
+      ])
+        delete second[key];
+      rows = saved.slice();
+      rows.splice(index, 1, first, second);
+      if (row.speaker) invalidatedClusters.add(row.speaker);
+      affectedRowIds = [row.id, childId];
+      const event = {
+        id,
+        noteId,
+        actor: "user",
+        timestamp: new Date().toISOString(),
+        sequence: log.nextSequence,
+        rowIds: affectedRowIds,
+        reviewedRowIds: affectedRowIds,
+        newClusterId: nextCluster,
+        target: { runId: row.diarizationRunId, clusterId: row.speaker },
+        turnSplit: { original: row, childId, firstText: first.text, secondText: second.text },
+        snapshots: { [row.id]: snapshot(row), [childId]: snapshot(row) },
+      };
+      nextLog = appendAction(log, { kind: "split", id, event });
+      if (!nextLog) rejectFullHistory();
     } else if (request.type === "split") {
       const { target, rowIds } = request;
       if (request.expectedTranscript != null && request.expectedTranscript !== note.transcript)
@@ -321,7 +419,14 @@ function applySpeakerCorrection(database, identifier, request) {
           if (row.diarizationRunId === identifier?.activeRunId && row.speaker)
             invalidatedClusters.add(row.speaker);
       nextLog = removeNewestAction(log);
-      if (action.kind === "split") {
+      if (action.kind === "split" && event.turnSplit) {
+        const { original, childId, firstText, secondText } = event.turnSplit;
+        if (byId.get(original.id)?.text !== firstText || byId.get(childId)?.text !== secondText)
+          return { success: false, error: "transcript_changed" };
+        rows = saved
+          .filter((row) => row.id !== childId)
+          .map((row) => (row.id === original.id ? original : row));
+      } else if (action.kind === "split") {
         rows = rows.map((row) => {
           const previous = event.snapshots?.[row.id];
           if (!previous) return row;
@@ -393,10 +498,10 @@ function applySpeakerCorrection(database, identifier, request) {
           : nextLog.actions.at(-1)?.event?.rowIds || [];
       require("./voiceEnrollment").rowCorrected(database.db, noteId, changedRows);
     }
-    if (request.type === "apply" || request.type === "split")
+    if (request.type !== "undo")
       globalHistory.add(database.db, {
         id,
-        kind: request.type,
+        kind: request.type === "splitTurn" ? "split" : request.type,
         profileId: committedProfileId,
         noteId,
         label: request.type === "split" ? "Split cluster" : request.name || "Unknown",

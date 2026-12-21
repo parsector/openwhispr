@@ -145,6 +145,12 @@ const mergeSpeakerFields = (
   for (const field of SPEAKER_STATE_FIELDS) {
     if (mergedFields[field] === undefined && existingFields[field] !== undefined) {
       if (
+        incoming.parentRowId &&
+        !isTranscriptSpeakerLocked(existing) &&
+        (field === "speakerName" || field === "suggestedName" || field === "suggestedProfileId")
+      )
+        continue;
+      if (
         (field === "speakerName" || field === "speakerStatus") &&
         incoming.speakerIsPlaceholder &&
         !isTranscriptSpeakerLocked(existing) &&
@@ -201,8 +207,62 @@ export const mergeTranscriptSegments = (
   incomingSegments: TranscriptSegment[],
   noteHighWater = 0,
   preserveMatchedNumbers = false,
-  scope: unknown = null
+  scope: unknown = null,
+  splitLiveSpeakers?: SplitLiveSpeakers,
+  reconciledLiveSpeakerIds?: Record<string, string>
 ) => {
+  // Resolve a group once in this recording. Never attach a repeated phrase
+  // to an arbitrary row or propagate the entire parent's audio to a child.
+  const groups = new Map<string, TranscriptSegment[]>();
+  for (const row of incomingSegments) {
+    if (!row.splitGroupId) continue;
+    const group = groups.get(row.splitGroupId) || [];
+    group.push(row);
+    groups.set(row.splitGroupId, group);
+  }
+  incomingSegments = incomingSegments.flatMap((row) => {
+    if (!row.splitGroupId) return [row];
+    const parts = groups.get(row.splitGroupId)!;
+    if (row !== parts[0]) return [];
+    const exact = existingSegments.find((r) => r.id === (row.parentRowId || row.splitGroupId));
+    const previous = existingSegments.find((r) => r.id === parts[1]?.id)?.parentRowId;
+    const matches = existingSegments.filter(
+      (r) => r.source === row.source && r.text === row.splitParentText
+    );
+    const parent =
+      exact ||
+      existingSegments.find((r) => r.id === previous) ||
+      (matches.length === 1 ? matches[0] : undefined);
+    if (parent && isTranscriptSpeakerLocked(parent))
+      return [{ ...parent, timestamp: row.timestamp }];
+    const name = parent?.speakerNameFromUser && parent.speakerName;
+    const mapped =
+      parent?.speaker &&
+      (splitLiveSpeakers?.[parent.speaker]?.speaker ?? reconciledLiveSpeakerIds?.[parent.speaker]);
+    const dominant = parts.slice().sort((a, b) => b.text.length - a.text.length)[0];
+    const namedVoice =
+      mapped ||
+      parts.find((r) => r.speakerName === name)?.speaker ||
+      (parts.some((r) => r.speakerName !== undefined) && !dominant.speakerName
+        ? dominant.speaker
+        : parent?.speaker || dominant.speaker);
+    return parts.map(({ splitGroupId: _group, splitParentText: _text, ...part }, index) => {
+      const chosen = name && part.speaker === namedVoice;
+      return {
+        ...part,
+        id: !index && parent ? parent.id : part.id,
+        parentRowId: parent?.id ?? part.parentRowId,
+        recorderName: parent?.recorderName ?? part.recorderName,
+        speakerName: chosen ? name : part.speakerName || undefined,
+        speakerNameFromUser: chosen ? true : undefined,
+        speakerIsPlaceholder: chosen ? false : part.speakerIsPlaceholder,
+        suggestedName:
+          chosen && part.suggestedName === undefined
+            ? parent?.suggestedName
+            : part.suggestedName || undefined,
+      };
+    });
+  });
   if (incomingSegments.length === 0) {
     return normalizeTranscriptSegments(existingSegments, noteHighWater);
   }
@@ -237,7 +297,24 @@ export const mergeTranscriptSegments = (
   const enrichedByIndex = new Map<number, TranscriptSegment>();
   const unmatchedIncoming: TranscriptSegment[] = [];
 
-  incomingSegments.forEach((segment, index) => {
+  incomingSegments.forEach((segment) => {
+    const source = existingSegments[existingById.get(segment.parentRowId || segment.id) ?? -1];
+    if (source?.speaker && !segment.parentRowId && !isTranscriptSpeakerLocked(source)) {
+      const match = splitLiveSpeakers?.[source.speaker];
+      const mapped = match?.speaker ?? reconciledLiveSpeakerIds?.[source.speaker];
+      if (mapped && segment.speaker) {
+        const name =
+          segment.speaker === mapped && source.speakerNameFromUser
+            ? source.speakerName
+            : segment.speakerName;
+        segment = {
+          ...segment,
+          speakerName: name || undefined,
+          speakerIsPlaceholder: !name,
+          speakerNameFromUser: name ? source.speakerNameFromUser : undefined,
+        };
+      }
+    }
     const parent =
       segment.parentRowId && existingSegments.find((row) => row.id === segment.parentRowId);
     if (
@@ -247,9 +324,10 @@ export const mergeTranscriptSegments = (
       isTranscriptSpeakerLocked(parent)
     )
       return;
+    if (parent && isTranscriptSpeakerLocked(parent) && segment.text !== parent.text) return;
     if (parent) segment = resolveAutomaticSpeaker(parent, parent.speakerDecision, scope, segment);
     const findUnused = (candidates?: number[]) =>
-      candidates?.find((candidateIndex) => !usedIndexes.has(candidateIndex));
+      candidates?.length === 1 && !usedIndexes.has(candidates[0]) ? candidates[0] : undefined;
 
     let matchIndex = segment.id ? existingById.get(segment.id) : undefined;
     if (matchIndex !== undefined && usedIndexes.has(matchIndex)) matchIndex = undefined;
@@ -265,14 +343,18 @@ export const mergeTranscriptSegments = (
     }
 
     if (matchIndex === undefined && !newSplitChild) {
-      const fallbackIndex = existingSegments.findIndex(
-        (candidate, existingIndex) =>
-          !usedIndexes.has(existingIndex) &&
-          !reservedExactIndexes.has(existingIndex) &&
-          candidate.source === segment.source &&
-          candidate.text === segment.text
-      );
-      if (fallbackIndex >= 0) matchIndex = fallbackIndex;
+      const fallbackCandidates = existingSegments
+        .map((_, i) => i)
+        .filter((existingIndex) => {
+          const candidate = existingSegments[existingIndex];
+          return (
+            !usedIndexes.has(existingIndex) &&
+            !reservedExactIndexes.has(existingIndex) &&
+            candidate.source === segment.source &&
+            candidate.text === segment.text
+          );
+        });
+      if (fallbackCandidates.length === 1) matchIndex = fallbackCandidates[0];
     }
 
     if (matchIndex === undefined && !newSplitChild && Number.isFinite(segment.timestamp)) {

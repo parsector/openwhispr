@@ -102,13 +102,6 @@ Local mode never needs an OpenWhispr account or a paid plan. OpenWhispr Cloud in
 
 ## Optional local model residency
 
-Turn on **Keep model loaded** (Settings → Language Models, shown for any
-feature set to Local) to keep whichever local language model is loaded in
-memory after idle periods. The default remains the five-minute idle unload.
+Turn on **Keep model loaded** in **Settings → Speech Models** (for local speech-to-text) or **Settings → Language Models** (for local cleanup, chat, and note formatting) to keep the active local model loaded in memory after idle periods. The default remains the five-minute idle unload.
 
-Residency avoids the next model reload but keeps the model's RAM/VRAM allocated
-and does not speed up token generation. Explicit shutdown, model changes,
-and context growth still release/restart the server normally. This option
-leaves the Local inference timeout, context sizing and cleanup controls
-unchanged. It also applies when other local-language-model features share the
-same server. Turn it off to restore the five-minute idle unload.
+Residency avoids the next model reload at the cost of keeping the model's RAM/VRAM allocated, and does not change inference speed once loaded. Explicit shutdown, model changes, and context growth still release or restart the server normally. Turn it off to restore the five-minute idle unload.

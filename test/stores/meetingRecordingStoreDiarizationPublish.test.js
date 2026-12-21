@@ -1830,6 +1830,8 @@ test("resuming a note keeps seeded lines in store.transcript and merges diarizat
 
 test("a speaker lock applied while the post-stop write is still in flight is persisted before stop finishes", async (t) => {
   const { api, state, notes } = createElectronAPI();
+  let identify;
+  api.onMeetingSpeakerIdentified = cb => { identify = cb; return () => {}; };
   const store = await loadStore(t, api);
   sendDuringStop(api, state, [finalSegment("tail line", 1760000009000)]);
 
@@ -1846,6 +1848,8 @@ test("a speaker lock applied while the post-stop write is still in flight is per
   };
 
   assert.equal(await store.startRecording(START_ARGS), true);
+  // Both turns need the same acoustic identity. Placeholder rows are independent.
+  identify({cohort:"system", speakerId:"speaker_0", displayName:null, startTime:1760000000000, endTime:1760000010000});
   state.segmentCallback(finalSegment("first line", 1760000001000));
   await store.stopRecording();
 
@@ -1857,4 +1861,73 @@ test("a speaker lock applied while the post-stop write is still in flight is per
       ["tail line", "Dana", true],
     ]
   );
+});
+
+test("a split turn from session 1 arriving during session 2 advances sessionSeedLength so session 2 diarization leaves session 1 intact", async (t) => {
+  const { api, state, notes } = createElectronAPI();
+  const { store, parseSeedSegments } = await loadModules(t, api);
+  const note = notes.get(NOTE_ID);
+  const parentText = "Speaker A starts here. Speaker B answers right away.";
+
+  state.stopDiarizationSessionId = "diar-s1";
+  assert.equal(await store.startRecording(START_ARGS), true);
+  state.segmentCallback(finalSegment(parentText, 1760000005000));
+  await store.stopRecording();
+
+  // Start resumed session 2 and record a line that repeats session 1's second split sentence.
+  state.stopDiarizationSessionId = "diar-s2";
+  assert.equal(
+    await store.startRecording({
+      ...START_ARGS,
+      seedSegments: parseSeedSegments(note.transcript),
+    }),
+    true
+  );
+  state.segmentCallback(finalSegment("Speaker B answers right away.", 1760000100000));
+
+  // Session 1's diarization splits 1 live row into 2 (removedCount = -1) while session 2 is recording.
+  state.diarizationCallback({
+    noteId: NOTE_ID,
+    sessionId: "diar-s1",
+    segments: [
+      {
+        ...diarized("Speaker A starts here.", 5.0, "Alice"),
+        speaker: "speaker_0",
+        splitGroupId: "segment-0",
+        splitParentText: parentText,
+      },
+      {
+        ...diarized("Speaker B answers right away.", 11.0, "Bob"),
+        id: "segment-0-part-1",
+        speaker: "speaker_1",
+        splitGroupId: "segment-0",
+        splitParentText: parentText,
+      },
+    ],
+  });
+  await settle();
+
+  await store.stopRecording();
+  state.diarizationCallback({
+    noteId: NOTE_ID,
+    sessionId: "diar-s2",
+    segments: [
+      { ...diarized("Speaker B answers right away.", 2.0, "Carol"), speaker: "speaker_2" },
+    ],
+  });
+  await settle();
+
+  const saved = readTranscriptDocument(notes.get(NOTE_ID).transcript).rows;
+  assert.deepEqual(
+    saved.map((row) => [row.text, row.timestamp, row.speakerName]),
+    [
+      ["Speaker A starts here.", 5.0, "Alice"],
+      ["Speaker B answers right away.", 11.0, "Bob"],
+      ["Speaker B answers right away.", 2.0, "Carol"],
+    ]
+  );
+  for (const row of saved) {
+    assert.equal("splitGroupId" in row, false);
+    assert.equal("splitParentText" in row, false);
+  }
 });

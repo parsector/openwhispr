@@ -1,13 +1,14 @@
 import React from "react";
 
 interface ToggleProps {
+  id?: string;
   checked: boolean;
   onChange: (checked: boolean) => void;
   disabled?: boolean;
   ariaLabel?: string;
 }
 
-export const Toggle = ({ checked, onChange, disabled = false, ariaLabel }: ToggleProps) => {
+export const Toggle = ({ id, checked, onChange, disabled = false, ariaLabel }: ToggleProps) => {
   const getTrackClasses = () => {
     if (disabled) {
       return checked ? "bg-brand-solid/40" : "bg-text-secondary/20";
@@ -19,6 +20,7 @@ export const Toggle = ({ checked, onChange, disabled = false, ariaLabel }: Toggl
 
   return (
     <button
+      id={id}
       type="button"
       role="switch"
       aria-checked={checked}

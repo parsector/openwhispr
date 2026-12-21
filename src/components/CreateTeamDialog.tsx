@@ -51,7 +51,6 @@ export interface CreateTeamDialogProps {
   initialPeople?: WorkspaceMember[];
   /** Fires once the team exists, before the form closes. */
   onCreated?: (team: Team, outcome: { memberCount: number }) => void | Promise<void>;
-  /** The server refused on plan: the host closes this and opens the paywall. */
 }
 
 /** One-step team creation: name it, pick or invite its people, and nothing sends before Create. */

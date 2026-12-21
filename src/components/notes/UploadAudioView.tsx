@@ -51,7 +51,6 @@ import { useUsage } from "../../hooks/useUsage";
 import { requestSignIn } from "../../utils/requestSignIn";
 import { describeProviderError } from "../../utils/describeProviderError";
 import {
-  getAllReasoningModels,
   getBatchTranscriptionModel,
   getTranscriptionProvider,
   getParakeetModelInfo,
@@ -61,8 +60,9 @@ import {
 } from "../../models/ModelRegistry";
 import {
   useSettingsStore,
-  selectIsCloudCleanupMode,
+  selectIsCloudNoteFormattingMode,
   selectPolicyEffectiveSettings,
+  selectResolvedNoteFormatting,
   selectResolvedUploadTranscription,
   getSettings,
 } from "../../stores/settingsStore";
@@ -373,14 +373,22 @@ export default function UploadAudioView({ onNoteCreated, onOpenSettings }: Uploa
   const cortiEnvironment = useSettingsStore((s) => s.cortiEnvironment);
   const cortiTenant = useSettingsStore((s) => s.cortiTenant);
   const preferredLanguage = useSettingsStore((s) => s.preferredLanguage);
-  const isCloudCleanup = useSettingsStore((settings) =>
-    selectIsCloudCleanupMode(selectPolicyEffectiveSettings(settings, policyState))
+  const enterpriseSetupMode = useSettingsStore((s) => s.enterpriseSetupMode);
+  const managedNoteFormatting = useManagedScopeResolution("noteFormatting", enterpriseSetupMode);
+  const noteFormatting = useSettingsStore(
+    useShallow((settings) => {
+      const effectiveSettings = selectPolicyEffectiveSettings(settings, policyState);
+      return {
+        isCloudMode:
+          managedNoteFormatting.kind === "manual" &&
+          selectIsCloudNoteFormattingMode(effectiveSettings),
+        modelId:
+          managedNoteFormatting.kind === "managed"
+            ? managedNoteFormatting.model
+            : selectResolvedNoteFormatting(effectiveSettings).model,
+      };
+    })
   );
-  const effectiveCleanupModel = useSettingsStore((settings) => {
-    const effectiveSettings = selectPolicyEffectiveSettings(settings, policyState);
-    return selectIsCloudCleanupMode(effectiveSettings) ? "" : effectiveSettings.cleanupModel;
-  });
-  const useCleanupModel = useSettingsStore((s) => s.useCleanupModel);
   const enterpriseTranscriptionSetupMode = useSettingsStore(
     (s) => s.enterpriseTranscriptionSetupMode
   );
@@ -396,12 +404,9 @@ export default function UploadAudioView({ onNoteCreated, onOpenSettings }: Uploa
   // OpenRouter uploads (its tab, or a Custom endpoint on its host) go out in
   // 4-minute pieces and Sarvam's in 30-second ones, so no whole-file cap applies
   // and progress is per piece.
-  const uploadInPieces =
-    isByok &&
-    !managedActive &&
-    ((!isSelfHosted && cloudTranscriptionProvider === "sarvam") ||
-      uploadsInChunks(
-        resolveTranscriptionRoute({
+  const byokRoute =
+    isByok && !managedActive
+      ? resolveTranscriptionRoute({
           settings: {
             transcriptionMode,
             remoteTranscriptionUrl,
@@ -410,7 +415,11 @@ export default function UploadAudioView({ onNoteCreated, onOpenSettings }: Uploa
             cloudTranscriptionBaseUrl,
           },
         })
-      ));
+      : null;
+  const uploadInPieces =
+    useLocalWhisper ||
+    (!!byokRoute &&
+      ((!isSelfHosted && cloudTranscriptionProvider === "sarvam") || uploadsInChunks(byokRoute)));
   // Managed audio never reaches the saved personal provider, so its diarize notes don't apply.
   const byokDiarizeProvider =
     isByok && !managedActive && !isSelfHosted ? cloudTranscriptionProvider : null;
@@ -631,13 +640,18 @@ export default function UploadAudioView({ onNoteCreated, onOpenSettings }: Uploa
       cloudTranscriptionProvider === "custom"
         ? t("notes.upload.custom")
         : cloudTranscriptionProvider.charAt(0).toUpperCase() + cloudTranscriptionProvider.slice(1);
-    // Same rule as the upload itself: the batch model replaces only a streaming selection.
+    const routedModel =
+      byokRoute?.transport === "http-batch" || byokRoute?.transport === "proxied"
+        ? byokRoute.model
+        : null;
+    // Some providers, such as Tinfoil, select their model inside the adapter.
     const batchModel = getBatchTranscriptionModel(cloudTranscriptionProvider);
     const selectedId = cloudTranscriptionModel?.trim();
     const selected = getTranscriptionProvider(cloudTranscriptionProvider)?.models.find(
       (option) => option.id === selectedId
     );
-    const model = batchModel && (!selected || selected.streaming) ? batchModel : selectedId;
+    const model =
+      routedModel ?? (batchModel && (!selected || selected.streaming) ? batchModel : selectedId);
     return `${name} · ${model}`;
   };
 
@@ -681,12 +695,11 @@ export default function UploadAudioView({ onNoteCreated, onOpenSettings }: Uploa
     return null;
   };
 
-  const generateTitle = async (text: string): Promise<string> => {
-    if (!useCleanupModel) return "";
+  const generateTitle = async (text: string, requestId?: string): Promise<string> => {
     if (!getSettings().autoGenerateNoteTitle) return "";
-    const model = isCloudCleanup ? "" : effectiveCleanupModel || getAllReasoningModels()[0]?.value;
-    if (!model && !isCloudCleanup) return "";
-    return generateNoteTitle(text, model);
+    const model = noteFormatting.isCloudMode ? "" : noteFormatting.modelId;
+    if (!model && !noteFormatting.isCloudMode) return "";
+    return generateNoteTitle(text, model, requestId ? { requestId } : undefined);
   };
 
   const handleBrowse = async () => {
@@ -842,7 +855,7 @@ export default function UploadAudioView({ onNoteCreated, onOpenSettings }: Uploa
     setChunkProgress(null);
     setDiarizationWarning(false);
 
-    // Managed, OpenRouter and Sarvam uploads go out in pieces, and a single piece
+    // Managed, local, OpenRouter and Sarvam uploads go out in pieces, and a single piece
     // reports nothing until it is done, so the simulated bar covers it.
     const uploadsPieces = managedActive || uploadInPieces;
     const useChunkProgress = uploadsPieces || (isOpenWhisprCloud && isLargeFile);
@@ -904,7 +917,7 @@ export default function UploadAudioView({ onNoteCreated, onOpenSettings }: Uploa
         if (currentFile.fromUrl) {
           title = currentFile.name;
         } else {
-          const aiTitle = sameTitleOwner() ? await generateTitle(res.text) : "";
+          const aiTitle = sameTitleOwner() ? await generateTitle(res.text, requestId) : "";
           if (runId !== runIdRef.current) return;
           title = aiTitle || uploadTitleFallback(res.text, currentFile.name);
         }

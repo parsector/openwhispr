@@ -33,10 +33,8 @@ import {
 } from "../stores/policyRules";
 import { runningPolicyCheck } from "../services/reasoningPolicy";
 import { batchTranscriptionHttpError } from "./transcriptionRoute.ts";
-import { isTranscriptionPolicyRefusal } from "./transcriptionFallback";
 import { dictionaryReachesTranscriptionModel } from "../utils/dictionaryPromptCap.js";
 import { createSelectionCompletionMarker } from "./selectionEditing";
-import { isOpenAiRealtimeSelection, isGeminiLiveSelection } from "./dictationStreamingRouting";
 function isAgentScopeBlocked(settings) {
   return (
     !!settings.useDictationAgent && !!settings.policyBlockedLocalScopes?.includes("dictationAgent")
@@ -51,7 +49,12 @@ import {
   TRUNCATED_OUTPUT_MESSAGE_KEY,
 } from "../services/ai/chatRequestBody";
 import logger from "../utils/logger";
-import { assertValidCleanupOutput } from "../utils/cleanupOutput";
+import { selectionEditFailureKey } from "../utils/selectionEditFailure";
+import {
+  assertValidCleanupOutput,
+  isFillerOnly,
+  isPlausibleCombinedCleanup,
+} from "../utils/cleanupOutput";
 import { isAzureOpenAIEndpoint } from "../utils/urlUtils";
 import { withSessionRefresh } from "../lib/auth";
 import {
@@ -71,6 +74,11 @@ import {
   resolveChineseScriptTarget,
   getCleanupLanguageContext,
 } from "../utils/chineseScript";
+import {
+  applyEnglishSpelling,
+  resolveDetectedEnglishOutputLanguage,
+  resolveEnglishVariantTarget,
+} from "../utils/englishSpelling";
 import {
   createLocalSpeechGateState,
   getLocalSpeechGateDecision,
@@ -142,23 +150,27 @@ import {
 import {
   allowsPersonalDictationCleanup,
   canUseAssemblyAiRewrite,
+  canUseGeminiSmartCleanup,
   getManagedTranscriptionResolution,
   isManagedTranscriptionActive,
 } from "../services/managedTranscription.ts";
+import { resolveEffectiveGeminiMode } from "../utils/gemini.js";
 import { getTranscriptionApiKey } from "../services/fileTranscription";
 import { shouldSkipTranscriptionApiKey } from "./transcriptionAuth";
 import { supportsWhisperSegments } from "./uploadTimestamps";
 import { dropNoSpeechSegments } from "./noSpeechSegments";
 import {
-  isOrukeetStreaming,
+  isHostedSttStreaming,
   isSelfHostedTranscription,
   resolveSelfHostedTranscriptionModel,
 } from "./selfHostedTranscription";
 import {
-  isManagedOrukeetStream,
+  failsOverStreamingSession,
   holdsAudioUntilConnected,
   isSarvamAccountFailure,
   isByokAssemblyAiStream,
+  isByokLiveCaptureStream,
+  isTranscriptionPolicyRefusal,
   resolveStreamingFallbackTarget,
   resolveStreamingStartFallback,
 } from "./transcriptionFallback";
@@ -190,11 +202,22 @@ import {
 import { providerSupportsImages } from "../services/ai/inferenceProviders";
 import { resolveDictationTranslationInference } from "./dictationTranslationInference";
 import { resolvePrompt, appendScreenContextSuffix } from "../config/prompts";
-import { resolveDictationToneStyle } from "../config/toneStyle";
-import { selectionEditToneSentence } from "../config/prompts/toneStyle";
+import {
+  appRuleSttLanguages,
+  applyAppRuleOverrides,
+  findAppRuleById,
+  hasEnabledAppRules,
+  resolveDictationToneStyle,
+  toMainProcessRuleMatchers,
+} from "../config/toneStyle";
+import {
+  resolveCloudCleanupTonePayload,
+  selectionEditToneSentence,
+} from "../config/prompts/toneStyle";
 import { syncService } from "../services/SyncService.js";
 import { evaluateFinishedRecording, withSalvageWarning } from "./recordingValidation";
 import { isEmptyRecording } from "./recordingGuard";
+import { shouldRetryWithoutScreenContext } from "../utils/screenContextFallback";
 import { startRecordingSpool, takeInterruptedRecordings } from "./recordingSpool";
 import {
   analyzeDictionaryPromptFragment,
@@ -209,6 +232,7 @@ import {
   dictionaryPromptLength,
   dictionaryPromptLimit,
   formatDictionaryPrompt,
+  isUnsupportedPromptError,
   joinDictionaryPromptTiers,
   PROMPT_HEAD_TERMS,
   selectDictionaryPromptTiers,
@@ -228,6 +252,7 @@ import {
   getKeytermDictionaryWords,
   limitBatchKeyterms,
   getCloudLlmDictionaryFields,
+  getDictionaryHintWords,
   getKeywordDictionaryWords,
   getLlmDictionaryWords,
   MAX_SHARED_KEYTERMS,
@@ -249,21 +274,33 @@ import {
   isSelectionQuestionResponse,
 } from "./selectionEditing";
 import {
-  REALTIME_MODELS,
+  isOpenAiRealtimeSelection,
+  isGeminiLiveSelection,
+  isElevenLabsRealtimeDictationSelection,
   defaultStreamingProviderName,
-  orukeetDetectedLanguageFields,
-  resolveManagedOrukeetRoute,
+  HOSTED_STT_MODEL,
+  HOSTED_STT_PROVIDER,
+  isHostedSttProviderValue,
+  hostedSttDetectedLanguageFields,
+  resolveHostedSttLanguageRoutingMode,
+  resolveHostedSttPipelineVariant,
+  resolveManagedHostedSttRoute,
   resolveManagedGeminiRoute,
   resolveStreamingProviderName,
   buildStreamingSessionOptions,
   isCloudMeteredStream,
-  evaluateOrukeetLanguageRouting,
-  hasOrukeetExperiment,
+  evaluateHostedSttLanguageRouting,
+  hasHostedSttExperiment,
   STT_EXPERIMENT_CONFIG_TTL_MS,
 } from "./dictationStreamingRouting";
 import { selectedFourierBatch } from "./fourierPilotSelection";
 
 const REASONING_CACHE_TTL = 30000; // 30 seconds
+
+// How long one dictation may wait in all to learn which app it goes into, and
+// how much of that its transcription may wait for a rule's language.
+const TARGET_WAIT_BUDGET_MS = 1500;
+const STT_LANGUAGE_WAIT_MS = 300;
 // A server-side rollout change (a provider switched on or rolled back) must
 // reach a long-running app without a restart.
 const STT_CONFIG_TTL_MS = 15 * 60 * 1000;
@@ -488,7 +525,8 @@ function resolveReasoningRoute(
     ...getCleanupLanguageContext(
       transcriptLanguage ??
         (translationRequested ? settings.translationSourceLanguage : settings.preferredLanguage),
-      settings.chineseScriptPreference
+      settings.chineseScriptPreference,
+      settings.englishVariantPreference
     ),
     inferenceScope: /** @type {const} */ ("dictationCleanup"),
     disableThinking: settings.cleanupDisableThinking,
@@ -626,13 +664,14 @@ const STREAMING_PROVIDERS = {
     onSessionEnd: (cb) => window.electronAPI.onAssemblyAiSessionEnd(cb),
   },
   "openai-realtime": makeDictationRealtimeProvider("openai-realtime"),
+  "elevenlabs-realtime": makeDictationRealtimeProvider("elevenlabs-realtime"),
   sarvam: {
     ...makeDictationRealtimeProvider("sarvam"),
     finalizeAcknowledged: true,
     finalize: () => window.electronAPI.dictationRealtimeFinalize(),
   },
-  orukeet: {
-    ...makeDictationRealtimeProvider("orukeet"),
+  [HOSTED_STT_PROVIDER]: {
+    ...makeDictationRealtimeProvider(HOSTED_STT_PROVIDER),
     finalizeAcknowledged: true,
     finalize: () => window.electronAPI.dictationRealtimeFinalize(),
   },
@@ -790,11 +829,12 @@ const PROXY_TRANSCRIPTION_PROVIDERS = {
   gemini: {
     displayName: "Gemini",
     ipc: () => window.electronAPI?.proxyGeminiTranscription,
-    buildPayload: ({ audioBuffer, model, language, keyterms }) => ({
+    buildPayload: ({ audioBuffer, model, language, keyterms, geminiMode }) => ({
       audioBuffer,
       model,
       language,
       keyterms: keyterms.length > 0 ? keyterms : undefined,
+      ...(geminiMode === "smart" ? { geminiMode: "smart" } : {}),
     }),
     echoPrompt: ({ keyterms }) => keyterms.join(", "),
   },
@@ -868,6 +908,11 @@ const SELECTION_EDIT_FAILURE_COPY = {
   [EMPTY_OUTPUT_MESSAGE_KEY]: "emptyResponse",
   [TRUNCATED_OUTPUT_MESSAGE_KEY]: "truncatedResponse",
 };
+function notifyUsageChanged() {
+  window.electronAPI?.emitSyncEvent?.("usage-changed")?.catch((error) => {
+    logger.error("Failed to notify usage changed", { error: error.message });
+  });
+}
 
 class AudioManager {
   constructor() {
@@ -952,6 +997,8 @@ class AudioManager {
     this.streamingCleanupFns = [];
     this.streamingFinalText = "";
     this.streamingPartialText = "";
+    this.streamingSupportsLivePartials = true;
+    this._geminiLivePartialsByLanguage = new Map();
     this.streamingTextBump = null;
     this.streamingTextDebounce = null;
     this.cachedMicDeviceId = null;
@@ -988,7 +1035,7 @@ class AudioManager {
     this._activeProcessingPipeline = null;
     this.assistantSelectionContext = null;
     this.screenContextPromise = null;
-    this.toneStylePromise = null;
+    this._clearDictationTargetState();
     this.lastToneAppCategory = null;
     this.toneStyleStartDeadline = 0;
     this.selectionCapturePromise = null;
@@ -1106,8 +1153,12 @@ class AudioManager {
   // When translation is unreachable, skipped or fails, the source transcript is
   // what gets pasted, so it must be scripted as the STT language — otherwise a
   // failed ja → zh-CN run would run Japanese through OpenCC (会議の資料 → 会议の数据).
-  getEffectiveOutputLanguage(settings, transcriptLanguage) {
-    if (this.translationRequested && this.translationApplied) {
+  getEffectiveOutputLanguage(
+    settings,
+    transcriptLanguage,
+    effectiveTranslationRequested = this.translationRequested
+  ) {
+    if (effectiveTranslationRequested && this.translationApplied) {
       return settings.translationTargetLanguage || "auto";
     }
     return transcriptLanguage ?? this.getEffectiveSttLanguage(settings);
@@ -1129,26 +1180,52 @@ class AudioManager {
   getEffectiveCleanupLanguageContext(settings, transcriptLanguage) {
     return getCleanupLanguageContext(
       transcriptLanguage ?? this.getEffectiveSttLanguage(settings),
-      settings.chineseScriptPreference
+      settings.chineseScriptPreference,
+      settings.englishVariantPreference
     );
   }
 
   finalizeChineseScript(
     text,
     settings = getSettings(),
-    { afterCleanup = false, transcriptLanguage } = {}
+    { afterCleanup = false, transcriptLanguage, effectiveTranslationRequested } = {}
   ) {
     // A selection edit has already applied its explicit language instruction.
     // A dictation-wide script preference must not rewrite that document again.
     if (this.pendingSelectionEdit) return text;
     const target = resolveChineseScriptTarget(
-      this.getEffectiveOutputLanguage(settings, transcriptLanguage),
+      this.getEffectiveOutputLanguage(
+        settings,
+        transcriptLanguage,
+        effectiveTranslationRequested ?? this.translationRequested
+      ),
       settings.chineseScriptPreference,
       text
     );
     return afterCleanup
       ? applyChineseScriptAfterCleanup(text, target)
       : applyChineseScript(text, target);
+  }
+
+  finalizeEnglishSpelling(
+    text,
+    settings = getSettings(),
+    { transcriptLanguage, detectedLanguage, effectiveTranslationRequested } = {}
+  ) {
+    if (this.pendingSelectionEdit) return text;
+    const outputLanguage = resolveDetectedEnglishOutputLanguage(
+      this.getEffectiveOutputLanguage(settings, transcriptLanguage, effectiveTranslationRequested),
+      detectedLanguage
+    );
+    const target = resolveEnglishVariantTarget(
+      outputLanguage,
+      settings.englishVariantPreference,
+      text
+    );
+    if (!target) return text;
+    return applyEnglishSpelling(text, target, {
+      preserveWords: getDictionaryHintWords(settings),
+    });
   }
 
   // Check the dictionary on its own as well as the full prompt: the echo filter needs
@@ -1278,7 +1355,7 @@ class AudioManager {
     // cancelled voice-agent recording, even after the setting was turned
     // off). A live voice-agent start re-captures right after this call.
     this.screenContextPromise = null;
-    this.toneStylePromise = null;
+    this._clearDictationTargetState();
     // Same for a prefetched selection: bounded to one recording, so a read taken
     // in an earlier app can never be edited in place by this command.
     this.selectionCapturePromise = null;
@@ -1300,10 +1377,25 @@ class AudioManager {
     this.translationApplied = false;
   }
 
+  _clearDictationTargetState() {
+    this._toneStyleCaptureGeneration = (this._toneStyleCaptureGeneration || 0) + 1;
+    this.toneStylePromise = null;
+    this.resolvedDictationTarget = null;
+    this.activeRuleLanguageOverride = null;
+    this.pendingDeliveryOverrides = null;
+    this._targetWaitLeftMs = TARGET_WAIT_BUDGET_MS;
+    this._sttLanguageSent = false;
+  }
+
   // In translation mode the STT hint is the configured source language, not
-  // the UI-wide preferred language; "auto" keeps whisper auto-detection.
+  // the UI-wide preferred language; an explicit per-app language override wins.
   getEffectiveSttLanguage(settings) {
-    if (this.translationRequested) {
+    if (this.activeRuleLanguageOverride) {
+      return this.activeRuleLanguageOverride;
+    }
+    const ruleForcesTranslationOff =
+      this.resolvedDictationTarget?.matchedRule?.overrides?.translationTarget === "off";
+    if (this.translationRequested && !ruleForcesTranslationOff) {
       return settings.translationSourceLanguage || "auto";
     }
     return settings.preferredLanguage;
@@ -1351,34 +1443,130 @@ class AudioManager {
     }
   }
 
-  // Kicked off at dictation start while Tone & Style is on, so the target app
-  // is classified while the user speaks. Only a dictation that captured its
-  // app gets a tone: a retried or re-run transcription has no target.
+  // Kicked off at dictation start while Tone & Style or any app/website rule is active,
+  // so the target app is resolved while the user speaks.
   beginToneStyleCapture() {
+    this._clearDictationTargetState();
+    const settings = getSettings();
+    if (!settings.toneStyleEnabled && !hasEnabledAppRules(settings.appDictationRules)) return;
+    const matchers = toMainProcessRuleMatchers(settings.appDictationRules);
     this.toneStylePromise =
-      window.electronAPI?.captureDictationAppCategory?.()?.catch(() => null) ?? null;
-    // An Orukeet start waits at most 250 ms from here for the app, so the wait
-    // overlaps the mic opening instead of delaying the start cue after it.
+      window.electronAPI?.resolveDictationTarget?.(matchers)?.catch(() => null) ?? null;
+    // A Hosted STT or language-override start waits at most 250 ms from here for
+    // the app, so the wait overlaps the mic opening instead of delaying the cue.
     this.toneStyleStartDeadline = performance.now() + 250;
   }
 
-  // Consumed by the cleanup route, and by an agent command for an answer
-  // typed at the caret or a rewrite of the selection. Translation keeps its
-  // source's tone.
-  async consumeToneStyle() {
+  // The lookup normally lands while the user speaks. All the waits of one
+  // dictation draw on one budget, so a lookup that hangs delays it only once.
+  async resolveActiveDictationTarget(maxWaitMs = Infinity) {
+    if (this.resolvedDictationTarget != null) return this.resolvedDictationTarget;
     const pending = this.toneStylePromise;
-    this.toneStylePromise = null;
-    const settings = getSettings();
-    if (!pending || !settings.toneStyleEnabled) return null;
-    // Classification lands while the user speaks (a Wayland AT-SPI target takes
-    // about a second); the race only guards the paste path if the IPC ever
-    // hangs, and an unknown app reads as other.
-    const appCategory = await Promise.race([
+    if (!pending) return null;
+
+    const generation = this._toneStyleCaptureGeneration;
+    const timedOut = Symbol("timeout");
+    const waitStartedAt = performance.now();
+    const target = await Promise.race([
       pending,
-      new Promise((resolve) => setTimeout(() => resolve(null), 1500)),
+      new Promise((resolve) =>
+        setTimeout(
+          () => resolve(timedOut),
+          Math.max(0, Math.min(maxWaitMs, this._targetWaitLeftMs))
+        )
+      ),
     ]);
-    const toneStyle = resolveDictationToneStyle(settings.toneStyles, appCategory);
-    logger.logReasoning("TONE_STYLE", toneStyle);
+    // Guard against a cancelled/previous recording's late IPC resolution clobbering a new recording.
+    if (generation !== this._toneStyleCaptureGeneration) return null;
+    this._targetWaitLeftMs -= performance.now() - waitStartedAt;
+    if (target === timedOut) return null;
+    if (this.resolvedDictationTarget != null) return this.resolvedDictationTarget;
+
+    this.toneStylePromise = null;
+    const rule = findAppRuleById(getSettings().appDictationRules, target?.matchedRuleId);
+    // Found too late to transcribe in the rule's language: cleanup must not be
+    // told the transcript is in it either.
+    const matchedRule =
+      this._sttLanguageSent && rule?.overrides?.language
+        ? { ...rule, overrides: { ...rule.overrides, language: undefined } }
+        : rule;
+    this.resolvedDictationTarget = { appCategory: target?.appCategory ?? null, matchedRule };
+
+    const { language, autoPaste, keepInClipboard } = matchedRule?.overrides ?? {};
+    if (language) this.activeRuleLanguageOverride = language;
+    if (typeof autoPaste === "boolean" || typeof keepInClipboard === "boolean") {
+      this.pendingDeliveryOverrides = {
+        ...(typeof autoPaste === "boolean" ? { autoPaste } : {}),
+        ...(typeof keepInClipboard === "boolean" ? { keepInClipboard } : {}),
+      };
+    }
+    return this.resolvedDictationTarget;
+  }
+
+  // Tone & Style alone needs the app only once cleanup runs (consumeToneStyle),
+  // so without rules nothing waits for it here.
+  async resolveActiveAppRule(maxWaitMs) {
+    if (!hasEnabledAppRules(getSettings().appDictationRules)) return null;
+    return (await this.resolveActiveDictationTarget(maxWaitMs))?.matchedRule ?? null;
+  }
+
+  _ruleSttLanguages() {
+    const { appDictationRules, preferredLanguage } = getSettings();
+    return appRuleSttLanguages(appDictationRules, this.translationRequested, preferredLanguage);
+  }
+
+  // A rule's language can move a Cloud dictation between streaming and batch
+  // (Hosted STT covers 25 languages), and a Cohere server runs one language, so a
+  // live preview in another would reload the model for the final transcript. Only
+  // then does the start have to know the app before the microphone opens; every
+  // other route settles the language with the audio already running.
+  appRuleMayChangeStart() {
+    if (!this.toneStylePromise) return false;
+    const languages = this._ruleSttLanguages();
+    const { showTranscriptionPreview, localTranscriptionProvider } = getSettings();
+    if (
+      showTranscriptionPreview &&
+      localTranscriptionProvider === "cohere" &&
+      this._runsLocalPreview()
+    ) {
+      return languages.length > 0;
+    }
+    const usesStreaming = this.shouldUseStreaming();
+    return languages.some(
+      (language) => this.shouldUseStreaming(undefined, language) !== usesStreaming
+    );
+  }
+
+  // Runs right before a recording is transcribed, the last moment a rule's
+  // language can count. Only a rule that changes the language is worth a wait.
+  async _settleSttLanguage() {
+    this._sttLanguageSent = false;
+    await this.resolveActiveAppRule(this._ruleSttLanguages().length ? STT_LANGUAGE_WAIT_MS : 0);
+    this._sttLanguageSent = true;
+  }
+
+  // Consumed by the cleanup route, and by an agent command's rewrite of the
+  // selection. An app that can't be told in time reads as other. Filler alone
+  // has nothing to restyle, and Cloud fails a custom prompt that leaves nothing.
+  async consumeToneStyle(text) {
+    if (!this.toneStylePromise && !this.resolvedDictationTarget) return null;
+    const target = await this.resolveActiveDictationTarget();
+    const settings = getSettings();
+    const toneStyle = resolveDictationToneStyle(
+      settings.toneStyles,
+      target?.appCategory ?? null,
+      target?.matchedRule,
+      settings.toneStyleEnabled
+    );
+    if (toneStyle?.customStyle && text !== undefined && isFillerOnly(text)) return null;
+    if (toneStyle) {
+      logger.logReasoning("TONE_STYLE", {
+        appCategory: toneStyle.appCategory,
+        tone: toneStyle.tone,
+        hasCustomStyle: Boolean(toneStyle.customStyle),
+        fromAppRule: Boolean(toneStyle.fromAppRule),
+      });
+    }
     return toneStyle;
   }
 
@@ -1433,7 +1621,7 @@ class AudioManager {
     // Re-check opt-in language experiments frequently so a server rollback
     // takes effect on the next recording after at most 30 s of cached config.
     const ttl =
-      hasOrukeetExperiment(this.sttConfig) || this.sttConfig?.optionalBatchModels?.length
+      hasHostedSttExperiment(this.sttConfig) || this.sttConfig?.optionalBatchModels?.length
         ? STT_EXPERIMENT_CONFIG_TTL_MS
         : STT_CONFIG_TTL_MS;
     return !this.sttConfig || !this.sttConfigFetchedAt || now - this.sttConfigFetchedAt > ttl;
@@ -1443,10 +1631,47 @@ class AudioManager {
     this.sttConfig = null;
     this.sttConfigFetchedAt = null;
     this.sttConfigGeneration += 1;
+    this._geminiLivePartialsByLanguage?.clear();
+  }
+
+  _geminiLivePartialsLanguageKey(settings = getSettings()) {
+    const normalized = buildStreamingSessionOptions({
+      providerName: "gemini",
+      settings,
+      language: this.getEffectiveSttLanguage(settings),
+    }).language;
+    return normalized || "auto";
+  }
+
+  _resolveInitialStreamingPreviewSupport(providerName, settings) {
+    if (!shouldDisplayDictationPreview(settings.showTranscriptionPreview, this.voiceAgentRequested))
+      return "disabled";
+    if (providerName === "tinfoil-realtime") return "disabled";
+    if (providerName === HOSTED_STT_PROVIDER) return "unsupported";
+    if (settings.cloudTranscriptionMode === "byok") return "supported";
+    if (settings.cloudTranscriptionMode === "openwhispr") {
+      if (providerName !== "gemini") return "supported";
+      const cached = this._geminiLivePartialsByLanguage?.get(
+        this._geminiLivePartialsLanguageKey(settings)
+      );
+      if (cached === true) return "supported";
+      if (cached === false) return "unsupported";
+      return "pending";
+    }
+    return "disabled";
   }
 
   getStreamingProvider(name) {
     const provider = STREAMING_PROVIDERS[name];
+    const liveCaptureId = this._activeStreamingConfig?.liveCapture?.id;
+    if ((name === "openai-realtime" || name === "elevenlabs-realtime") && liveCaptureId) {
+      return {
+        ...provider,
+        send: (buffer) => window.electronAPI.dictationRealtimeSend(buffer, liveCaptureId),
+        stop: () => window.electronAPI.dictationRealtimeStop(liveCaptureId),
+        abort: () => window.electronAPI.dictationRealtimeAbort(liveCaptureId),
+      };
+    }
     const captureId = this._activeStreamingConfig?.sarvamCaptureId;
     if (name === "sarvam" && captureId) {
       return {
@@ -1476,6 +1701,7 @@ class AudioManager {
     if (this._activeStreamingConfig?.sarvamCaptureId)
       window.electronAPI?.releaseSarvamDictation?.(this._activeStreamingConfig.sarvamCaptureId);
     this._activeStreamingConfig = null;
+    this._cancelPendingStreamingFinal = null;
     this._connectingCaptureStop = null;
     this._activePipelineOptions = undefined;
     this._assemblyAiAudioQueue?.cancel();
@@ -1945,7 +2171,7 @@ class AudioManager {
             : localTranscriptionProvider === "cohere"
               ? cohereModel
               : whisperModel;
-          const language = getBaseLanguageCode(getSettings().preferredLanguage);
+          const language = getBaseLanguageCode(this.getEffectiveSttLanguage(getSettings()));
           window.electronAPI?.startDictationPreview?.({
             provider: localTranscriptionProvider,
             model,
@@ -1978,6 +2204,7 @@ class AudioManager {
         return this.startRecording(true, sameOwner);
       }
 
+      this._clearDictationTargetState();
       this.onError?.(
         describeMicStartError(error) ?? {
           title: "Recording Error",
@@ -2346,6 +2573,7 @@ class AudioManager {
       chunks: this.audioChunks,
       segments: this._batchSegments,
       mimeType: this.recordingMimeType,
+      historyRoute: this._discardedHistoryRoute(),
     };
   }
 
@@ -2362,6 +2590,7 @@ class AudioManager {
     this.audioChunks = [];
     this._batchSegments = [];
     this.recordingStartTime = null;
+    this._clearDictationTargetState();
     this.onStateChange?.({ isRecording: false, isProcessing: false });
   }
 
@@ -2371,6 +2600,7 @@ class AudioManager {
     chunks,
     segments,
     mimeType,
+    historyRoute,
   }) {
     // This must run after MediaRecorder's final dataavailable event, so decide
     // whether to retain the discarded audio from the snapshot rather than live
@@ -2386,7 +2616,12 @@ class AudioManager {
           const current = new Blob(chunks, { type: mimeType });
           const blob = await this.mergeRecordedSegments([...segments, current]);
           if (blob)
-            await this.saveDiscardedTranscription(blob, durationSeconds, analyticsOccurredAt);
+            await this.saveDiscardedTranscription(
+              blob,
+              durationSeconds,
+              analyticsOccurredAt,
+              await historyRoute
+            );
         } catch (error) {
           const fallback = this.getLargestRecordedSegment([
             ...segments,
@@ -2394,7 +2629,12 @@ class AudioManager {
           ]);
           if (fallback) {
             try {
-              await this.saveDiscardedTranscription(fallback, durationSeconds, analyticsOccurredAt);
+              await this.saveDiscardedTranscription(
+                fallback,
+                durationSeconds,
+                analyticsOccurredAt,
+                await historyRoute
+              );
             } catch (fallbackError) {
               logger.warn(
                 "Failed to save discarded recording fallback",
@@ -2454,7 +2694,10 @@ class AudioManager {
   _settleProcessingPipeline(pipeline) {
     if (this._activeProcessingPipeline !== pipeline) return false;
     this._activeProcessingPipeline = null;
+    // A cancelled pipeline can settle after the next recording has started,
+    // whose app this state then describes.
     if (this.isProcessing) {
+      this._clearDictationTargetState();
       this.isProcessing = false;
       this.onStateChange?.({ isRecording: false, isProcessing: false });
     }
@@ -2477,19 +2720,19 @@ class AudioManager {
       // cannot be aborted. Keep the lifecycle truthfully busy until that await
       // observes the generation change and exits; advertising idle while the
       // stop promise still blocks a new recording makes hotkeys appear broken.
-      if (this._streamingStopPromise) return true;
+      if (this._streamingStopPromise) {
+        if (this._streamingStopMode === "finalize") {
+          window.electronAPI?.dismissDictationPreview?.();
+        }
+        return true;
+      }
 
+      this._clearDictationTargetState();
       this.isProcessing = false;
       this.onStateChange?.({ isRecording: false, isProcessing: false });
       // finalizeBatchRecording's earlier cleanupPreview() call (without
-      // dismiss:true) already put the live-transcript panel in a "hold"
-      // state — meant to keep showing the final/cleanup text, not close it.
-      // onError used to be what actually closed the panel on a failure; the
-      // processAudio cancel guard means onError never fires for a cancel, so
-      // the close has to happen here instead, independent of onError. Only
-      // reached when _streamingStopPromise was falsy above, i.e. never for a
-      // streaming session (recording or finalizing) — its own preview
-      // lifecycle is untouched by this call.
+      // dismiss:true) put the live-transcript panel in a "hold" state, and the
+      // processAudio cancel guard skips onError, so dismiss the preview here.
       window.electronAPI?.dismissDictationPreview?.();
       return true;
     }
@@ -2555,6 +2798,7 @@ class AudioManager {
         }
         settings = getSettings();
       }
+      await this._settleSttLanguage();
       const useLocalWhisper = settings.useLocalWhisper;
       const localProvider = settings.localTranscriptionProvider;
       const whisperModel = settings.whisperModel;
@@ -2659,6 +2903,7 @@ class AudioManager {
       // the whole recording.
       result = withSalvageWarning(result, metadata.salvagedRecording && !result?.decodedRawWav);
 
+      await this.resolveActiveAppRule();
       result = {
         ...result,
         // Every lane's recording names its capture, as OpenWhispr Cloud's
@@ -2678,7 +2923,7 @@ class AudioManager {
       pipeline.resultHandled = this.onTranscriptionComplete?.(result);
 
       if (result?.source === "openwhispr") {
-        window.dispatchEvent(new Event("usage-changed"));
+        notifyUsageChanged();
       }
 
       const roundTripDurationMs = Math.round(performance.now() - pipelineStart);
@@ -3369,14 +3614,15 @@ class AudioManager {
         stack: error.stack,
       });
 
-      // A screenshot the model or transport rejects must not cost the user
-      // their command — rerun it text-only, swapping in the pre-built prompt
+      // Only retry a rejected screenshot. A timeout or lost response may
+      // mean the command already ran. Swap in the pre-built prompt
       // that never had the screen-context suffix. Rebuilding from scratch
       // would drop the selection-edit instructions and completion marker.
       // rawScreenContext/selectionEditReachable are routing-only keys (see
       // processAgentCommand) — keep the retry config clean of them too.
       if (config?.screenContext) {
         throwIfRecordingCancelled(wasCancelled);
+        if (!shouldRetryWithoutScreenContext(error)) throw error;
         const {
           screenContext,
           rawScreenContext,
@@ -3414,6 +3660,41 @@ class AudioManager {
     };
   }
 
+  // What History keeps so a Retry runs the dictation the same way: whether it
+  // was translated, which a rule can decide either way, and the rule itself.
+  _historyRoute(
+    rule = this.resolvedDictationTarget?.matchedRule ?? null,
+    { translationRequested, voiceAgentRequested } = this
+  ) {
+    const effective = applyAppRuleOverrides(
+      getSettings(),
+      rule,
+      translationRequested,
+      voiceAgentRequested
+    );
+    return {
+      routeKind: effective.translationRequested ? "translation" : null,
+      ...(rule ? { appRuleId: rule.id } : {}),
+    };
+  }
+
+  // A cancelled dictation is saved once the manager may belong to the next one,
+  // and its app lookup was usually never read, so everything is taken from this
+  // one before the first await.
+  async _discardedHistoryRoute() {
+    const { resolvedDictationTarget, toneStylePromise } = this;
+    const { translationRequested, voiceAgentRequested } = this;
+    let rule = resolvedDictationTarget?.matchedRule ?? null;
+    if (!resolvedDictationTarget && toneStylePromise) {
+      const target = await Promise.race([
+        toneStylePromise,
+        new Promise((resolve) => setTimeout(() => resolve(null), TARGET_WAIT_BUDGET_MS)),
+      ]);
+      rule = findAppRuleById(getSettings().appDictationRules, target?.matchedRuleId);
+    }
+    return this._historyRoute(rule, { translationRequested, voiceAgentRequested });
+  }
+
   // Consume the directives banked during reasoning so that exactly one
   // transcription result — batch or streaming — carries them.
   _takePendingResultExtras() {
@@ -3423,10 +3704,15 @@ class AudioManager {
         : {}),
       ...(this.pendingSelectionEdit ? { selectionEdit: this.pendingSelectionEdit } : {}),
       ...(this.pendingCleanupFailure ? { cleanupFailure: this.pendingCleanupFailure } : {}),
+      ...(this.pendingDeliveryOverrides
+        ? { deliveryOverrides: this.pendingDeliveryOverrides }
+        : {}),
+      historyRoute: this._historyRoute(),
     };
     this.pendingAssistantConversation = null;
     this.pendingSelectionEdit = null;
     this.pendingCleanupFailure = null;
+    this.pendingDeliveryOverrides = null;
     return extras;
   }
 
@@ -3610,12 +3896,11 @@ class AudioManager {
       }
     } catch (cause) {
       const error = Object.assign(new Error(`Selection edit failed: ${cause.message}`), cause);
-      const failure =
-        SELECTION_EDIT_FAILURE_COPY[cause.messageKey] || SELECTION_EDIT_FAILURE_COPY[cause.code];
       error.code = cause.code || "SELECTION_EDIT_REASONING_FAILED";
-      error.messageKey = failure
-        ? `hooks.audioRecording.selectionEditing.${failure}`
-        : cause.messageKey || "hooks.audioRecording.selectionEditing.reasoningFailed";
+      error.messageKey =
+        selectionEditFailureKey(cause) ||
+        cause.messageKey ||
+        "hooks.audioRecording.selectionEditing.reasoningFailed";
       error.selectionEditFatal = true;
       error.cause = cause;
       throw error;
@@ -3628,12 +3913,12 @@ class AudioManager {
     });
   }
 
-  async isReasoningAvailable() {
+  async isReasoningAvailable(settingsOverride = null) {
     if (typeof window === "undefined") {
       return false;
     }
 
-    const s = getSettings();
+    const s = settingsOverride || getSettings();
     const useReasoning =
       !!s.useCleanupModel || dictationAgentReachable(s) || translationChainReachable(s);
     const now = Date.now();
@@ -3643,11 +3928,12 @@ class AudioManager {
       return managed.kind === "managed" ? `managed:${managed.provider}` : managed.kind;
     }).join("|");
     const cacheValid =
+      !settingsOverride &&
       this.reasoningAvailabilityCache &&
       now < this.reasoningAvailabilityCache.expiresAt &&
       this.cachedReasoningPreference === useReasoning &&
       this.cachedReasoningManagedKey === managedKey;
-    this.cachedReasoningManagedKey = managedKey;
+    if (!settingsOverride) this.cachedReasoningManagedKey = managedKey;
 
     if (cacheValid) {
       return this.reasoningAvailabilityCache.value;
@@ -3658,20 +3944,24 @@ class AudioManager {
     });
 
     if (!useReasoning) {
-      this.reasoningAvailabilityCache = {
-        value: false,
-        expiresAt: now + REASONING_CACHE_TTL,
-      };
-      this.cachedReasoningPreference = useReasoning;
+      if (!settingsOverride) {
+        this.reasoningAvailabilityCache = {
+          value: false,
+          expiresAt: now + REASONING_CACHE_TTL,
+        };
+        this.cachedReasoningPreference = useReasoning;
+      }
       return false;
     }
 
     if (s.useCleanupModel && isCloudCleanupMode()) {
-      this.reasoningAvailabilityCache = {
-        value: true,
-        expiresAt: now + REASONING_CACHE_TTL,
-      };
-      this.cachedReasoningPreference = useReasoning;
+      if (!settingsOverride) {
+        this.reasoningAvailabilityCache = {
+          value: true,
+          expiresAt: now + REASONING_CACHE_TTL,
+        };
+        this.cachedReasoningPreference = useReasoning;
+      }
       return true;
     }
 
@@ -3708,6 +3998,8 @@ class AudioManager {
 
   // Cleanup-then-translate chain shared by batch, cloud, and streaming paths: Step 1
   // (optional cleanup) soft-fails to input; Step 2 translates unless source === target.
+  // Translation keeps its source's tone, so a rule's style goes to the cleanup
+  // step and carries through. Tone & Style's own tones stay out of it.
   async runTranslationChain({
     text,
     settings,
@@ -3716,6 +4008,9 @@ class AudioManager {
     cleanup,
     wasCancelled = neverCancelled,
   }) {
+    const appToneStyle =
+      route.cleanupReachable && !wasCancelled() ? await this.consumeToneStyle(text) : null;
+    const toneStyle = appToneStyle?.fromAppRule ? appToneStyle : null;
     let scriptHandled = false;
     const markScriptHandled = () => {
       scriptHandled = true;
@@ -3726,7 +4021,12 @@ class AudioManager {
           settings,
           route.cleanupConfig?.language
         );
-        const customPrompt = this.getCustomPrompt();
+        const { customPrompt, usesSavedPrompt, toneFields } = resolveCloudCleanupTonePayload(
+          toneStyle,
+          this.getCustomPrompt(),
+          settings.uiLanguage || "en",
+          context
+        );
         const reasonResult = await withSessionRefresh(async () => {
           throwIfRecordingCancelled(wasCancelled);
           const res = await window.electronAPI.cloudReason(currentText, {
@@ -3735,6 +4035,7 @@ class AudioManager {
             purpose: "cleanup",
             ...getCloudLlmDictionaryFields(settings),
             customPrompt,
+            ...toneFields,
             ...context,
             locale: settings.uiLanguage || "en",
             ...(cleanup.meta || {}),
@@ -3746,7 +4047,7 @@ class AudioManager {
           }
           return res;
         });
-        if (!customPrompt && hasTextContent(reasonResult.text)) {
+        if (!usesSavedPrompt && hasTextContent(reasonResult.text)) {
           assertValidCleanupOutput(currentText, reasonResult.text);
         }
         if (context.cleanupScript && reasonResult.cleanupApplied === true) markScriptHandled();
@@ -3758,7 +4059,7 @@ class AudioManager {
           currentText,
           cleanupModel,
           agentName,
-          route.cleanupConfig,
+          { ...route.cleanupConfig, toneStyle },
           { wasCancelled, onScriptHandled: markScriptHandled }
         );
       }
@@ -3819,7 +4120,8 @@ class AudioManager {
 
   // Runs wherever a dictation's route is decided, with the reachability that
   // decision used. The notice reaches the user through the result extras.
-  _noteCleanupRoute(settings, { kind, cleanupReachable }) {
+  _noteCleanupRoute(settings, { kind, cleanupReachable }, { skipCleanup = false } = {}) {
+    if (skipCleanup) return;
     if (
       settings.useCleanupModel &&
       !cleanupReachable &&
@@ -3867,16 +4169,27 @@ class AudioManager {
   async processTranscription(text, source, wasCancelled = neverCancelled, options = {}) {
     try {
       let scriptHandled = false;
+      let effectiveSettings = getSettings();
+      let effectiveTranslationRequested = this.translationRequested;
       const result = await this.processTranscriptionCore(text, source, wasCancelled, {
         ...options,
         onScriptHandled: () => {
           scriptHandled = true;
         },
+        onEffectiveContext: (ctx) => {
+          effectiveSettings = ctx.settings;
+          effectiveTranslationRequested = ctx.translationRequested;
+        },
       });
       if (wasCancelled()) return result;
-      return this.finalizeChineseScript(result, getSettings(), {
+      const scripted = await this.finalizeChineseScript(result, effectiveSettings, {
         afterCleanup: scriptHandled,
         transcriptLanguage: options.transcriptLanguage,
+        effectiveTranslationRequested,
+      });
+      return this.finalizeEnglishSpelling(scripted, effectiveSettings, {
+        transcriptLanguage: options.transcriptLanguage,
+        effectiveTranslationRequested,
       });
     } catch (error) {
       attachTranscript(error, text);
@@ -3888,7 +4201,13 @@ class AudioManager {
     text,
     source,
     wasCancelled = neverCancelled,
-    { cleanedText, transcriptLanguage, onScriptHandled } = {}
+    {
+      cleanedText,
+      geminiSmart = false,
+      transcriptLanguage,
+      onScriptHandled,
+      onEffectiveContext,
+    } = {}
   ) {
     const normalizedText = typeof text === "string" ? text.trim() : "";
 
@@ -3910,7 +4229,20 @@ class AudioManager {
 
     const cleanupModel = getEffectiveCleanupModel();
     const isCloud = isCloudCleanupMode();
-    const settings = getSettings();
+    const baseSettings = getSettings();
+    const matchedRule = await this.resolveActiveAppRule();
+    if (wasCancelled()) return normalizedText;
+    const {
+      settings,
+      translationRequested: effectiveTranslationRequested,
+      skipCleanup,
+    } = applyAppRuleOverrides(
+      baseSettings,
+      matchedRule,
+      this.translationRequested,
+      this.voiceAgentRequested
+    );
+    onEffectiveContext?.({ settings, translationRequested: effectiveTranslationRequested });
     const cleanupProvider = settings.cleanupProvider || "auto";
     const cleanupReachable = !!settings.useCleanupModel && (!!cleanupModel || isCloud);
     const agentName =
@@ -3920,13 +4252,15 @@ class AudioManager {
     // stand in for the cleanup step. Voice-assistant commands and translation
     // still take the verbatim transcript below.
     const providerCleanedText = typeof cleanedText === "string" ? cleanedText.trim() : "";
+    const hasAppRuleStyle = ["preset", "custom"].includes(matchedRule?.style.mode);
     if (
       providerCleanedText &&
       !this.voiceAgentRequested &&
-      !this.translationRequested &&
+      !effectiveTranslationRequested &&
       providerCleanupStandsIn(settings, {
         cleanupReachable,
         providerLlmAllowed: canUseAssemblyAiRewrite(),
+        hasAppRuleStyle,
       })
     ) {
       try {
@@ -3942,8 +4276,21 @@ class AudioManager {
       return providerCleanedText;
     }
     if (
+      geminiSmart &&
+      !this.voiceAgentRequested &&
+      !effectiveTranslationRequested &&
+      providerCleanupStandsIn(settings, {
+        cleanupReachable,
+        providerLlmAllowed: canUseGeminiSmartCleanup(),
+        hasAppRuleStyle,
+      })
+    ) {
+      logger.logReasoning("PROVIDER_CLEANUP_USED", { source });
+      return normalizedText;
+    }
+    if (
       !cleanupReachable &&
-      !(this.translationRequested && translationChainReachable(settings)) &&
+      !(effectiveTranslationRequested && translationChainReachable(settings)) &&
       // A voice-assistant command always routes: standalone commands go to the
       // assistant, which reports a missing model in-conversation.
       !this.voiceAgentRequested
@@ -3951,11 +4298,21 @@ class AudioManager {
       logger.logReasoning("REASONING_SKIPPED", {
         reason: "No cleanup or dictation-agent model available",
       });
-      this._noteCleanupRoute(settings, { kind: "skip", cleanupReachable });
+      if (effectiveTranslationRequested) {
+        this.notifyTranslationFallback("unreachable");
+      }
+      this._noteCleanupRoute(settings, { kind: "skip", cleanupReachable }, { skipCleanup });
       return normalizedText;
     }
 
-    const useReasoning = this.voiceAgentRequested || (await this.isReasoningAvailable());
+    const translatesOnCloud =
+      effectiveTranslationRequested &&
+      isCloudTranslationMode() &&
+      translationChainReachable(settings);
+    const useReasoning =
+      this.voiceAgentRequested ||
+      translatesOnCloud ||
+      (await this.isReasoningAvailable(matchedRule ? settings : null));
     if (wasCancelled()) return normalizedText;
 
     logger.logReasoning("REASONING_CHECK", {
@@ -3966,7 +4323,8 @@ class AudioManager {
     });
     // Nothing can run cleanup although the assistant could, so no route is decided.
     if (!useReasoning) {
-      this._noteCleanupRoute(settings, { kind: "skip", cleanupReachable });
+      if (effectiveTranslationRequested) this.notifyTranslationFallback("unreachable");
+      this._noteCleanupRoute(settings, { kind: "skip", cleanupReachable }, { skipCleanup });
       if (cleanupReachable) this._noteMissingCleanupKey(settings);
     }
 
@@ -3980,15 +4338,19 @@ class AudioManager {
           settings,
           agentName,
           this.voiceAgentRequested,
-          this.translationRequested,
+          effectiveTranslationRequested,
           screenContext,
           undefined,
           transcriptLanguage
         );
-        if (this.translationRequested && route.kind !== "translation") {
+        if (
+          effectiveTranslationRequested &&
+          !this.voiceAgentRequested &&
+          route.kind !== "translation"
+        ) {
           this.notifyTranslationFallback("unreachable");
         }
-        this._noteCleanupRoute(settings, route);
+        this._noteCleanupRoute(settings, route, { skipCleanup });
         if (route.kind === "skip") return normalizedText;
 
         if (route.kind === "translation") {
@@ -4019,7 +4381,7 @@ class AudioManager {
         const targetModel = route.kind === "agent" ? route.model : cleanupModel;
         const reasoningConfig =
           route.kind === "cleanup"
-            ? { ...route.config, toneStyle: await this.consumeToneStyle() }
+            ? { ...route.config, toneStyle: await this.consumeToneStyle(normalizedText) }
             : route.config;
 
         logger.logReasoning("SENDING_TO_REASONING", {
@@ -4260,18 +4622,19 @@ class AudioManager {
     const streamingFallbackReason =
       metadata.streamingFallbackReason ?? this.consumeStreamingFallbackReason(settings);
     if (streamingFallbackReason) opts.streamingFallbackReason = streamingFallbackReason;
-    if (metadata.orukeetLanguageRouting)
-      opts.orukeetLanguageRouting = metadata.orukeetLanguageRouting;
-    if (metadata.orukeetCleanup) opts.orukeetCleanup = metadata.orukeetCleanup;
-    // Orukeet's audio estimate rides along for the backend's per-user gate
+    if (metadata.hostedSttLanguageRouting)
+      opts.hostedSttLanguageRouting = metadata.hostedSttLanguageRouting;
+    if (metadata.hostedSttCleanup) opts.hostedSttCleanup = metadata.hostedSttCleanup;
+    // Hosted STT's audio estimate rides along for the backend's per-user gate
     // only. It is never the declared `language`: /api/transcribe picks models
     // by declared language, and the fallback must be the request the user
-    // would make without Orukeet.
+    // would make without Hosted STT.
     const detectedLanguageFields = metadata.detectedLanguageFields || {};
     Object.assign(opts, detectedLanguageFields);
     // Only cloud cleanup writes a combined STT log; translation alone does not.
     // A voice assistant recording never runs cleanup, so this upload is its log.
-    if (settings.useCleanupModel && isCloudCleanup && !this.voiceAgentRequested) {
+    const isRawRule = this.resolvedDictationTarget?.matchedRule?.style?.mode === "raw";
+    if (settings.useCleanupModel && isCloudCleanup && !this.voiceAgentRequested && !isRawRule) {
       opts.sendLogs = "false";
     }
 
@@ -4291,6 +4654,10 @@ class AudioManager {
       if (!res.success) {
         const err = new Error(res.error || "Cloud transcription failed");
         err.code = res.code;
+        // Main words a request that never reached the cloud (no connection).
+        for (const key of ["messageKey", "messageParams", "technicalDetails", "surface"]) {
+          if (res[key] !== undefined) err[key] = res[key];
+        }
         // The recording is kept by saveFailedTranscription, so point the user
         // at History rather than leaving them with a raw main-process string.
         if (res.code === "CHUNK_LOSS_EXCEEDED") {
@@ -4309,28 +4676,50 @@ class AudioManager {
     const rawText = this.stripTrailingDictionaryEcho(result.text, dictionaryPrompt);
     let processedText = rawText;
     let scriptHandled = false;
+    let finalizeSettings = settings;
+    let finalizeTranslationRequested = this.translationRequested;
     if (processedText) {
       const reasoningStart = performance.now();
       const agentName = getAgentName();
       const screenContext = this.voiceAgentRequested ? await this.consumeScreenContext() : null;
       throwIfRecordingCancelled(wasCancelled, rawText);
+      const matchedRule = await this.resolveActiveAppRule();
+      throwIfRecordingCancelled(wasCancelled, rawText);
+      const {
+        settings: effectiveSettings,
+        translationRequested: effectiveTranslationRequested,
+        skipCleanup,
+      } = applyAppRuleOverrides(
+        settings,
+        matchedRule,
+        this.translationRequested,
+        this.voiceAgentRequested
+      );
+      finalizeSettings = effectiveSettings;
+      finalizeTranslationRequested = effectiveTranslationRequested;
       const route = resolveReasoningRoute(
         processedText,
-        settings,
+        effectiveSettings,
         agentName,
         this.voiceAgentRequested,
-        this.translationRequested,
+        effectiveTranslationRequested,
         screenContext,
         result.sttLanguage
       );
-      if (this.translationRequested && route.kind !== "translation") {
+      if (
+        effectiveTranslationRequested &&
+        !this.voiceAgentRequested &&
+        route.kind !== "translation"
+      ) {
         this.notifyTranslationFallback("unreachable");
       }
-      this._noteCleanupRoute(settings, route);
+      this._noteCleanupRoute(effectiveSettings, route, { skipCleanup });
       // A cancelled upload can still resolve after the next dictation started;
       // reading the tone then would take that dictation's app.
       const toneStyle =
-        route.kind === "cleanup" && !wasCancelled() ? await this.consumeToneStyle() : null;
+        route.kind === "cleanup" && !wasCancelled()
+          ? await this.consumeToneStyle(processedText)
+          : null;
 
       try {
         if (route.kind === "agent") {
@@ -4346,22 +4735,30 @@ class AudioManager {
           );
           if (hasTextContent(reasoned)) processedText = reasoned;
         } else if (route.kind === "cleanup" && isCloudCleanup) {
-          const customPrompt = this.getCustomPrompt();
-          const context = this.getEffectiveCleanupLanguageContext(settings);
+          const context = this.getEffectiveCleanupLanguageContext(
+            effectiveSettings,
+            route.config.language
+          );
+          const { customPrompt, usesSavedPrompt, toneFields } = resolveCloudCleanupTonePayload(
+            toneStyle,
+            this.getCustomPrompt(),
+            effectiveSettings.uiLanguage || "en",
+            context
+          );
           const reasonResult = await withSessionRefresh(async () => {
             throwIfRecordingCancelled(wasCancelled);
             const res = await window.electronAPI.cloudReason(processedText, {
               agentName,
               promptMode: "cleanup",
               purpose: "cleanup",
-              ...getCloudLlmDictionaryFields(settings),
+              ...getCloudLlmDictionaryFields(effectiveSettings),
               customPrompt,
-              ...toneStyle,
+              ...toneFields,
               ...context,
-              locale: settings.uiLanguage || "en",
+              locale: effectiveSettings.uiLanguage || "en",
               streamingFallbackReason,
-              orukeetLanguageRouting: metadata.orukeetLanguageRouting,
-              orukeetCleanup: metadata.orukeetCleanup,
+              hostedSttLanguageRouting: metadata.hostedSttLanguageRouting,
+              hostedSttCleanup: metadata.hostedSttCleanup,
               ...detectedLanguageFields,
               sttProvider: result.sttProvider,
               sttModel: result.sttModel,
@@ -4382,7 +4779,7 @@ class AudioManager {
 
           // Cloud cleanup can return success with empty text; keep the raw transcription instead of wiping it.
           if (reasonResult.success && hasTextContent(reasonResult.text)) {
-            if (!customPrompt) assertValidCleanupOutput(processedText, reasonResult.text);
+            if (!usesSavedPrompt) assertValidCleanupOutput(processedText, reasonResult.text);
             processedText = reasonResult.text;
             scriptHandled = !!context.cleanupScript && reasonResult.cleanupApplied === true;
           }
@@ -4406,7 +4803,7 @@ class AudioManager {
         } else if (route.kind === "translation") {
           const chainResult = await this.runTranslationChain({
             text: processedText,
-            settings,
+            settings: effectiveSettings,
             agentName,
             route,
             wasCancelled,
@@ -4415,8 +4812,8 @@ class AudioManager {
                   mode: "cloudReason",
                   meta: {
                     streamingFallbackReason,
-                    orukeetLanguageRouting: metadata.orukeetLanguageRouting,
-                    orukeetCleanup: metadata.orukeetCleanup,
+                    hostedSttLanguageRouting: metadata.hostedSttLanguageRouting,
+                    hostedSttCleanup: metadata.hostedSttCleanup,
                     ...detectedLanguageFields,
                     sttProvider: result.sttProvider,
                     sttModel: result.sttModel,
@@ -4460,10 +4857,15 @@ class AudioManager {
       timings.reasoningProcessingDurationMs = Math.round(performance.now() - reasoningStart);
     }
 
+    const scriptedText = await this.finalizeChineseScript(processedText, finalizeSettings, {
+      afterCleanup: scriptHandled,
+      effectiveTranslationRequested: finalizeTranslationRequested,
+    });
     return {
       success: true,
-      text: await this.finalizeChineseScript(processedText, settings, {
-        afterCleanup: scriptHandled,
+      text: this.finalizeEnglishSpelling(scriptedText, finalizeSettings, {
+        detectedLanguage: result.sttLanguage,
+        effectiveTranslationRequested: finalizeTranslationRequested,
       }),
       rawText,
       source: "openwhispr",
@@ -4585,6 +4987,29 @@ class AudioManager {
         const audioBuffer = await optimizedAudio.arrayBuffer();
         requestController.signal.throwIfAborted();
         const priorityDictionary = this.getCustomDictionaryPromptTiers().flat().join(", ") || null;
+        const geminiSmartAllowed = providerName === "gemini" ? canUseGeminiSmartCleanup() : false;
+        let geminiMode = "verbatim";
+        if (providerName === "gemini") {
+          if (metadata.geminiMode !== undefined) {
+            geminiMode =
+              metadata.geminiMode === "smart" && geminiSmartAllowed ? "smart" : "verbatim";
+          } else {
+            const matchedRule = await this.resolveActiveAppRule();
+            const ruleOverrides = applyAppRuleOverrides(
+              apiSettings,
+              matchedRule,
+              this.translationRequested,
+              this.voiceAgentRequested
+            );
+            geminiMode = resolveEffectiveGeminiMode(ruleOverrides.settings, {
+              voiceAgentRequested: this.voiceAgentRequested,
+              translationRequested: ruleOverrides.translationRequested,
+              providerLlmAllowed: geminiSmartAllowed,
+              cleanupReachable: Boolean(getEffectiveCleanupModel() || isCloudCleanupMode()),
+              hasAppRuleStyle: ["preset", "custom"].includes(matchedRule?.style.mode),
+            });
+          }
+        }
         const proxyArgs = {
           audioBuffer,
           durationSeconds,
@@ -4596,6 +5021,7 @@ class AudioManager {
           dictionaryPrompt: proxyDictionaryPrompt,
           sarvamMode: metadata.sarvamMode,
           sarvamCaptureId: metadata.sarvamCaptureId,
+          geminiMode,
           priorityDictionaryPrompt: this.getWhisperPrompt(apiSettings, priorityDictionary),
           keyterms: limitBatchKeyterms(this.getKeyterms()),
         };
@@ -4654,6 +5080,9 @@ class AudioManager {
           ...(transcriptLanguage && { transcriptLanguage }),
           // A rewrite of a transcript that recited the dictionary still carries the recital.
           cleanedText: proxyText === result.text ? result.cleanedText : undefined,
+          ...(providerName === "gemini" && proxyPayload.geminiMode === "smart"
+            ? { geminiSmart: true }
+            : {}),
         });
         timings.reasoningProcessingDurationMs = Math.round(performance.now() - reasoningStart);
 
@@ -4730,14 +5159,23 @@ class AudioManager {
       formData.append("file", uploadAudio, `audio.${extension}`);
       formData.append("model", model);
 
-      if (route.language && model !== "orukeet-v0.1.0") {
+      if (route.language && model !== HOSTED_STT_MODEL) {
         formData.append("language", route.language);
       }
 
       const endpoint = this.getTranscriptionEndpoint(route);
-      // OpenRouter drops `prompt` on this path (see dictionaryPromptCap), so the
-      // dictionary stays on the device there and nothing can echo it back.
-      const sendsDictionary = dictionaryReachesTranscriptionModel(endpoint);
+      const selfHostedRoute =
+        selection.mode === "self-hosted" ||
+        route.provider === "self-hosted" ||
+        route.provider === "custom";
+      const promptRouteKey = `${endpoint}\0${model ?? ""}`;
+      // OpenRouter drops `prompt`, Parakeet / Hosted STT reject or ignore it,
+      // and a self-hosted endpoint that already rejected `prompt` this session
+      // stays prompt-free — in every case nothing can echo the dictionary back.
+      let sendsDictionary =
+        model !== HOSTED_STT_MODEL &&
+        dictionaryReachesTranscriptionModel(endpoint, { model }) &&
+        !(selfHostedRoute && this._promptUnsupportedRoutes?.has(promptRouteKey));
 
       // gpt-transcribe takes the dictionary on its own keywords[] channel (see
       // dictionaryKeywords), highest priority first so the keyword cap only ever
@@ -4784,7 +5222,7 @@ class AudioManager {
       const promptTruncated = (promptDictionary?.length ?? 0) < (uncutDictionary?.length ?? 0);
       // Echoes are classified against this exact string (see dictionaryPromptCap).
       const dictionaryPrompt = this.getWhisperPrompt(apiSettings, promptDictionary);
-      if (dictionaryPrompt && sendsDictionary && model !== "orukeet-v0.1.0") {
+      if (dictionaryPrompt && sendsDictionary) {
         if (promptTruncated) {
           logger.debug(
             "Custom dictionary prompt truncated",
@@ -4853,6 +5291,8 @@ class AudioManager {
             "file",
             "model",
             formData.has("language") ? "language" : null,
+            formData.has("prompt") ? "prompt" : null,
+            formData.has("keywords[]") ? "keywords[]" : null,
             shouldStream ? "stream" : null,
             requestsSegments ? "response_format" : null,
           ].filter(Boolean),
@@ -4874,25 +5314,29 @@ class AudioManager {
         route.provider === "self-hosted"
           ? selfHostedSttRequest(getSettings().selfHostedSttHeaders?.dictation, headers)
           : { headers, redirect: "follow" };
-      let response;
-      try {
-        response = await fetch(endpoint, {
-          method: "POST",
-          headers: request.headers,
-          body: formData,
-          // Chromium reports a refused redirect as a network failure; "manual" returns it as a
-          // response, so it can be named.
-          redirect: request.redirect === "error" ? "manual" : request.redirect,
-          signal: requestController.signal,
-        });
-      } catch (err) {
-        throw asProviderError(err, providerErrorContext);
-      }
-      if (response.type === "opaqueredirect") {
-        throw providerError(PROVIDER_ERROR_CODES.REDIRECTED, providerErrorContext);
-      }
+      const postTranscription = async () => {
+        let res;
+        try {
+          res = await fetch(endpoint, {
+            method: "POST",
+            headers: request.headers,
+            body: formData,
+            // Chromium reports a refused redirect as a network failure; "manual" returns it as a
+            // response, so it can be named.
+            redirect: request.redirect === "error" ? "manual" : request.redirect,
+            signal: requestController.signal,
+          });
+        } catch (err) {
+          throw asProviderError(err, providerErrorContext);
+        }
+        if (res.type === "opaqueredirect") {
+          throw providerError(PROVIDER_ERROR_CODES.REDIRECTED, providerErrorContext);
+        }
+        return res;
+      };
 
-      const responseContentType = response.headers.get("content-type") || "";
+      let response = await postTranscription();
+      let responseContentType = response.headers.get("content-type") || "";
 
       logger.debug(
         "Transcription API response received",
@@ -4906,24 +5350,49 @@ class AudioManager {
       );
 
       if (!response.ok) {
-        const errorText = await response.text();
-        logger.error(
-          "Transcription API error response",
-          {
-            status: response.status,
-            errorText: redactProviderBody(errorText),
-          },
-          "transcription"
-        );
-        throw Object.assign(
-          providerHttpError({
-            ...providerErrorContext,
-            status: response.status,
-            body: errorText,
-            headers: response.headers,
-          }),
-          batchTranscriptionHttpError(response.status, endpoint)
-        );
+        let errorText = await response.text();
+        if (
+          selfHostedRoute &&
+          formData.has("prompt") &&
+          isUnsupportedPromptError(response.status, errorText)
+        ) {
+          logger.warn(
+            "Self-hosted transcription endpoint rejected prompt; retrying without prompt",
+            { endpoint, model, status: response.status },
+            "transcription"
+          );
+          formData.delete("prompt");
+          sendsDictionary = false;
+          requestController.signal.throwIfAborted();
+          response = await postTranscription();
+          responseContentType = response.headers.get("content-type") || "";
+          if (response.ok) {
+            // Only a prompt-free success shows that the prompt was the problem.
+            this._promptUnsupportedRoutes ??= new Set();
+            this._promptUnsupportedRoutes.add(promptRouteKey);
+          } else {
+            errorText = await response.text();
+          }
+        }
+        if (!response.ok) {
+          logger.error(
+            "Transcription API error response",
+            {
+              status: response.status,
+              errorText: redactProviderBody(errorText),
+            },
+            "transcription"
+          );
+          throw Object.assign(
+            providerHttpError({
+              ...providerErrorContext,
+              status: response.status,
+              body: errorText,
+              headers: response.headers,
+            }),
+            batchTranscriptionHttpError(response.status, endpoint)
+          );
+        }
       }
 
       let result;
@@ -4998,7 +5467,7 @@ class AudioManager {
         timings.transcriptionProcessingDurationMs = Math.round(performance.now() - apiCallStart);
         const rawText = this.stripTrailingDictionaryEcho(
           result.text,
-          model === "orukeet-v0.1.0" || !sendsDictionary ? null : sentDictionaryPrompt
+          sendsDictionary ? sentDictionaryPrompt : null
         );
 
         const reasoningStart = performance.now();
@@ -5284,7 +5753,7 @@ class AudioManager {
   async saveTranscription(
     text,
     rawText = null,
-    { clientTranscriptionId, analyticsOccurredAt } = {}
+    { clientTranscriptionId, analyticsOccurredAt, historyRoute } = {}
   ) {
     const { dataRetentionEnabled, audioRetentionDays } = getEffectiveRetentionPreferences();
     if (!dataRetentionEnabled) {
@@ -5319,7 +5788,7 @@ class AudioManager {
     try {
       const result = await window.electronAPI.saveTranscription(text, rawText, {
         clientTranscriptionId: eventId,
-        routeKind: this.translationRequested ? "translation" : null,
+        ...(historyRoute ?? this._historyRoute()),
         analyticsOccurredAt: occurredAt.toISOString(),
       });
       if (result?.id) syncService.debouncedPush("transcription", result.id);
@@ -5378,7 +5847,7 @@ class AudioManager {
           status: "failed",
           errorMessage,
           errorCode,
-          routeKind: this.translationRequested ? "translation" : null,
+          ...this._historyRoute(),
           ...(clientTranscriptionId ? { clientTranscriptionId } : {}),
           ...(metadata?.analyticsOccurredAt
             ? { analyticsOccurredAt: metadata.analyticsOccurredAt }
@@ -5441,12 +5910,12 @@ class AudioManager {
     }
   }
 
-  async saveDiscardedTranscription(blob, durationSeconds, analyticsOccurredAt = null) {
+  async saveDiscardedTranscription(blob, durationSeconds, analyticsOccurredAt, historyRoute) {
     let savedId = null;
     try {
       const result = await window.electronAPI.saveTranscription("", null, {
         status: "discarded",
-        routeKind: this.translationRequested ? "translation" : null,
+        ...historyRoute,
         ...(analyticsOccurredAt ? { analyticsOccurredAt } : {}),
       });
       if (!result?.id) return;
@@ -5558,37 +6027,35 @@ class AudioManager {
     };
   }
 
-  shouldUseStreaming(isSignedInOverride) {
+  shouldUseStreaming(isSignedInOverride, sttLanguage) {
     const s = getSettings();
+    const language = sttLanguage ?? this.getEffectiveSttLanguage(s);
     if (s.useLocalWhisper) return false;
 
     // Managed enterprise STT is batch-only and outranks personal streaming
     // setups; an error resolution must fail closed on the batch path too.
     if (getManagedTranscriptionResolution()) return false;
 
-    if (
-      this.sttConfig?.optionalBatchModels &&
-      selectedFourierBatch(this.sttConfig, s, this.getEffectiveSttLanguage(s))
-    )
+    if (this.sttConfig?.optionalBatchModels && selectedFourierBatch(this.sttConfig, s, language))
       return false;
 
-    if (isOrukeetStreaming(s)) return Boolean(s.customTranscriptionApiKey);
+    if (isHostedSttStreaming(s)) return Boolean(s.customTranscriptionApiKey);
 
     // Self-hosted transcription is batch HTTP to the user's server, never cloud realtime WS.
     if (isSelfHostedTranscription(s)) return false;
 
     if (
       s.cloudTranscriptionMode === "openwhispr" &&
-      this.sttConfig?.streamingProvider === "orukeet"
+      isHostedSttProviderValue(this.sttConfig?.streamingProvider)
     ) {
       // A language the model does not cover takes the batch path, which
       // carries the language, instead of a socket that would ignore it.
-      const route = resolveManagedOrukeetRoute({
+      const route = resolveManagedHostedSttRoute({
         settings: s,
         sttConfig: this.sttConfig,
-        language: this.getEffectiveSttLanguage(s),
+        language,
       });
-      return route === "orukeet" && Boolean(isSignedInOverride ?? s.isSignedIn);
+      return route === HOSTED_STT_PROVIDER && Boolean(isSignedInOverride ?? s.isSignedIn);
     }
 
     if (resolveManagedGeminiRoute({ settings: s, sttConfig: this.sttConfig }) === "gemini") {
@@ -5622,6 +6089,13 @@ class AudioManager {
       if (!isGeminiLiveSelection(s)) return false;
       if (s.cloudTranscriptionMode === "byok") return !!s.geminiApiKey;
       return !!(isSignedInOverride ?? s.isSignedIn);
+    }
+
+    if (s.cloudTranscriptionMode === "byok" && s.cloudTranscriptionProvider === "elevenlabs") {
+      return (
+        isElevenLabsRealtimeDictationSelection(s) &&
+        Boolean(getTranscriptionApiKey("elevenlabs", s))
+      );
     }
 
     // Realtime-only providers (BYOK) stream over their own WSS and have no batch
@@ -5662,10 +6136,11 @@ class AudioManager {
       voiceAgentRequested = this.voiceAgentRequested,
       translationRequested = this.translationRequested,
       appCategory = null,
+      matchedRule = null,
     } = {}
   ) {
     const hasPipeline =
-      this.sttConfig?.orukeetPipeline === "gemma12" ||
+      resolveHostedSttPipelineVariant(this.sttConfig) === "gemma12" ||
       this.sttConfig?.geminiPipeline === "gemma12" ||
       this.sttConfig?.geminiPipeline === "gemma31";
     if (
@@ -5679,14 +6154,29 @@ class AudioManager {
       translationRequested
     )
       return undefined;
+    const languageContext = this.getEffectiveCleanupLanguageContext(settings);
     return {
       agentName: getAgentName() || "",
       ...getCloudLlmDictionaryFields(settings),
-      customPrompt: this.getCustomPrompt(),
-      ...(this.cleanupTakesTone(settings)
-        ? resolveDictationToneStyle(settings.toneStyles, appCategory)
-        : {}),
-      ...this.getEffectiveCleanupLanguageContext(settings),
+      ...(() => {
+        const toneStyle =
+          matchedRule || this.cleanupTakesTone(settings)
+            ? resolveDictationToneStyle(
+                settings.toneStyles,
+                appCategory,
+                matchedRule,
+                settings.toneStyleEnabled
+              )
+            : null;
+        const { customPrompt, toneFields } = resolveCloudCleanupTonePayload(
+          toneStyle,
+          this.getCustomPrompt(),
+          settings.uiLanguage || "en",
+          languageContext
+        );
+        return { customPrompt, ...toneFields };
+      })(),
+      ...languageContext,
       locale: settings.uiLanguage || "en",
     };
   }
@@ -5704,31 +6194,35 @@ class AudioManager {
     try {
       const providerName = this.getStreamingProviderName();
       const provider = STREAMING_PROVIDERS[providerName];
+      let warmupSessionOptions = null;
       const [, wsResult] = await Promise.all([
         this.cacheMicrophoneDeviceId(),
         withSessionRefresh(async () => {
           const settings = getSettings();
-          const res = await provider.warmup(
-            buildStreamingSessionOptions({
-              providerName,
-              settings,
-              language: settings.preferredLanguage,
-              keyterms: this.getKeyterms(),
-              voiceAgentRequested: this.voiceAgentRequested,
-              // Warmup runs while idle, so the socket is for an ordinary
-              // dictation into the app the last start learned in time (Tone &
-              // Style). With no app known, a start whose cleanup takes a tone
-              // mints no combined cleanup, so neither does warmup.
-              pipelineOptions:
-                this.cleanupTakesTone(settings) && !this.lastToneAppCategory
-                  ? undefined
-                  : this.getPipelineCleanupOptions(settings, {
-                      voiceAgentRequested: false,
-                      translationRequested: false,
-                      appCategory: this.lastToneAppCategory,
-                    }),
-            })
-          );
+          warmupSessionOptions = buildStreamingSessionOptions({
+            providerName,
+            settings,
+            language: settings.preferredLanguage,
+            keyterms: this.getKeyterms(),
+            voiceAgentRequested: false,
+            translationRequested: false,
+            geminiSmartAllowed: providerName === "gemini" ? canUseGeminiSmartCleanup() : false,
+            cleanupReachable: Boolean(getEffectiveCleanupModel() || isCloudCleanupMode()),
+            // Warmup runs while idle, so the socket is for an ordinary
+            // dictation into the app the last start learned in time (Tone &
+            // Style). With no app known, a start whose cleanup takes a tone
+            // mints no combined cleanup, so neither does warmup.
+            pipelineOptions:
+              (this.cleanupTakesTone(settings) || hasEnabledAppRules(settings.appDictationRules)) &&
+              !this.lastToneAppCategory
+                ? undefined
+                : this.getPipelineCleanupOptions(settings, {
+                    voiceAgentRequested: false,
+                    translationRequested: false,
+                    appCategory: this.lastToneAppCategory,
+                  }),
+          });
+          const res = await provider.warmup(warmupSessionOptions);
           // Throw error to trigger retry if AUTH_EXPIRED
           if (!res.success && res.code) {
             const err = new Error(res.error || "Warmup failed");
@@ -5740,6 +6234,16 @@ class AudioManager {
       ]);
 
       if (wsResult.success) {
+        if (
+          providerName === "gemini" &&
+          warmupSessionOptions?.mode === "openwhispr" &&
+          typeof wsResult.supportsLivePartials === "boolean"
+        ) {
+          (this._geminiLivePartialsByLanguage ??= new Map()).set(
+            warmupSessionOptions.language || "auto",
+            wsResult.supportsLivePartials
+          );
+        }
         // Pre-load AudioWorklet module so first recording is faster
         try {
           const audioContext = await this.getOrCreateAudioContext();
@@ -5935,8 +6439,9 @@ class AudioManager {
       });
       return { needsFallback: true };
     }
+    const activeProvider = this.getActiveStreamingProviderName();
     const fallbackReason = resolveStreamingStartFallback({
-      providerName: this.getActiveStreamingProviderName(),
+      providerName: activeProvider,
       cloudTranscriptionMode: getSettings().cloudTranscriptionMode,
       result: res,
     });
@@ -5944,7 +6449,10 @@ class AudioManager {
       // The cached config advertised a route the server no longer grants: drop
       // it so the next recording refetches instead of retrying a denied route.
       if (res.code === "FEATURE_NOT_ENABLED") this.invalidateSttConfig();
-      this.streamingFallbackReason = fallbackReason;
+      if (activeProvider === HOSTED_STT_PROVIDER) {
+        this.streamingFallbackReason = fallbackReason;
+      }
+      this._streamingStartFallbackReason = fallbackReason;
       logger.warn(
         "Streaming session unavailable, falling back to batch recording",
         { code: res.code, status: res.status, reason: fallbackReason, error: res.error },
@@ -5961,13 +6469,13 @@ class AudioManager {
     throw err;
   }
 
-  // Why this cloud upload is batch instead of the managed Orukeet stream, for
+  // Why this cloud upload is batch instead of the managed Hosted STT stream, for
   // the rollout's fallback-rate metric. Cleared on read: it describes one recording.
   consumeStreamingFallbackReason(settings) {
     const reason = this.streamingFallbackReason;
     this.streamingFallbackReason = null;
     if (reason) return reason;
-    const route = resolveManagedOrukeetRoute({
+    const route = resolveManagedHostedSttRoute({
       settings,
       sttConfig: this.sttConfig,
       language: this.getEffectiveSttLanguage(settings),
@@ -5983,6 +6491,7 @@ class AudioManager {
     let usedPreparedCapture = false;
     let sessionId = null;
     let providerName = null;
+    let streamingPreviewOpened = false;
     let startWasCancelled = () => false;
     this._startInProgress = true;
     try {
@@ -6004,6 +6513,7 @@ class AudioManager {
       sessionId = (this._streamingSessionGeneration || 0) + 1;
       this._streamingSessionGeneration = sessionId;
       this.streamingFallbackReason = null;
+      this._streamingStartFallbackReason = null;
       this._streamingFailoverReason = null;
       this._streamingSpeechGateState = createLocalSpeechGateState();
       this._activeStreamingSessionId = sessionId;
@@ -6013,6 +6523,19 @@ class AudioManager {
       const ownsSession = () => this._activeStreamingSessionId === sessionId && sameOwner();
       const cancellationGeneration = this._streamingCancellationGeneration;
       startWasCancelled = () => cancellationGeneration !== this._streamingCancellationGeneration;
+      const captureSettings = getSettings();
+      const isLiveCapture = isByokLiveCaptureStream({
+        providerName,
+        cloudTranscriptionMode: captureSettings.cloudTranscriptionMode,
+        cloudTranscriptionModel: captureSettings.cloudTranscriptionModel,
+      });
+      if (isLiveCapture) {
+        this._activeStreamingConfig.liveCapture = {
+          id: crypto.randomUUID(),
+          provider: captureSettings.cloudTranscriptionProvider || "openai",
+          model: captureSettings.cloudTranscriptionModel,
+        };
+      }
       if (providerName === "sarvam") {
         const captureId = crypto.randomUUID();
         const settings = getSettings();
@@ -6041,7 +6564,7 @@ class AudioManager {
         window.electronAPI?.reserveSarvamDictation?.(captureId);
       }
 
-      // Sarvam's sender closes over the recording ID reserved above.
+      // Scoped senders close over their recording ID.
       const provider = this.getStreamingProvider(providerName);
       const assemblyAiAudioQueue = isByokAssemblyAiStream({
         providerName,
@@ -6137,9 +6660,16 @@ class AudioManager {
       // to; stop finishes that recorder before a refused commit can arrive.
       const holdUntilConnected = holdsAudioUntilConnected({
         providerName,
-        cloudTranscriptionMode: getSettings().cloudTranscriptionMode,
+        cloudTranscriptionMode: captureSettings.cloudTranscriptionMode,
+        cloudTranscriptionModel: captureSettings.cloudTranscriptionModel,
       });
-      const failsOver = Boolean(this.streamingFallbackRecorder) && holdUntilConnected;
+      const failsOver =
+        Boolean(this.streamingFallbackRecorder) &&
+        failsOverStreamingSession({
+          providerName,
+          cloudTranscriptionMode: captureSettings.cloudTranscriptionMode,
+          cloudTranscriptionModel: captureSettings.cloudTranscriptionModel,
+        });
       // These routes cue the user before their session exists, and main can drop
       // what reaches a connection it replaces (a warmup for another route, a failed
       // one, a session retry). So the audio waits here until the session has started.
@@ -6174,6 +6704,7 @@ class AudioManager {
       //    events are lost during the connect handshake.
       this.streamingFinalText = "";
       this.streamingPartialText = "";
+      this.streamingSupportsLivePartials = true;
       this.streamingTextBump = null;
       this.streamingTextDebounce = null;
 
@@ -6187,13 +6718,16 @@ class AudioManager {
       const finalCleanup = provider.onFinal((text) => {
         if (!ownsSession()) return;
         // text = accumulated final text from streaming provider.
-        // Extract just the new segment (delta from previous accumulated final).
-        const prevLen = this.streamingFinalText.length;
+        // Extract just the new segment (delta from previous accumulated final),
+        // or notify on any non-prefix revision or cleared partial (e.g. Gemini Smart
+        // rewriting, clearing, or trimming a filler-only turn).
+        const prevText = this.streamingFinalText;
+        const hadPartial = Boolean(this.streamingPartialText);
         this.streamingFinalText = text;
         this.streamingPartialText = "";
         this.streamingTextBump?.();
-        const newSegment = text.slice(prevLen);
-        if (newSegment) {
+        const newSegment = text.startsWith(prevText) ? text.slice(prevText.length) : text;
+        if (newSegment || text !== prevText || hadPartial) {
           this.onStreamingCommit?.(newSegment);
         }
       });
@@ -6206,10 +6740,10 @@ class AudioManager {
         }
         logger.error("Streaming provider error", { error }, "streaming");
         assemblyAiAudioQueue?.cancel();
-        // Managed Orukeet refuses a second concurrent recording on the account
-        // and can drop a socket mid-recording. The fallback recorder has the
-        // whole capture, so keep recording and let stop upload it to Cloud
-        // rather than cutting the user off behind an error.
+        // Managed Hosted STT refuses a second concurrent recording on the account,
+        // and any of these sockets can drop mid-recording. The fallback recorder
+        // has the whole capture, so keep recording and let stop upload it rather
+        // than cutting the user off behind an error.
         if (failsOver) {
           this._streamingFailoverReason ??= "stream_no_final";
           return;
@@ -6256,6 +6790,30 @@ class AudioManager {
       this.isRecording = true;
       this.recordingStartTime = Date.now();
       this.onStateChange?.({ isRecording: true, isProcessing: false, isStreaming: true });
+      const openStreamingPreview = () => {
+        if (streamingPreviewOpened) return;
+        streamingPreviewOpened = true;
+        void window.electronAPI
+          ?.updateDictationPreview?.("", { openSession: true })
+          ?.catch((error) =>
+            logger.warn("Failed to open streaming transcription preview", {
+              error: error?.message,
+            })
+          );
+      };
+      const initialPreviewSupport = this._resolveInitialStreamingPreviewSupport(
+        providerName,
+        captureSettings
+      );
+      if (initialPreviewSupport === "supported") {
+        this.streamingSupportsLivePartials = true;
+        if (!this.stopRequestedDuringStreamingStart) {
+          openStreamingPreview();
+        }
+      } else if (initialPreviewSupport === "unsupported") {
+        this.streamingSupportsLivePartials = false;
+        window.electronAPI?.hideDictationPreview?.();
+      }
       await this.beginMicRecovery(stream);
 
       // A combined cleanup's prompt is fixed when its session is minted, so when
@@ -6266,17 +6824,24 @@ class AudioManager {
       // then (a Wayland AT-SPI target takes about a second) gets no combined
       // cleanup: /api/reason cleans up in its tone at stop.
       const pipelineSettings = getSettings();
-      if (
-        providerName === "orukeet" &&
-        this.cleanupTakesTone(pipelineSettings) &&
-        this.getPipelineCleanupOptions(pipelineSettings)
-      ) {
+      const needsPipelineToneWait =
+        (providerName === HOSTED_STT_PROVIDER || providerName === "gemini") &&
+        (this.cleanupTakesTone(pipelineSettings) ||
+          hasEnabledAppRules(pipelineSettings.appDictationRules)) &&
+        this.getPipelineCleanupOptions(pipelineSettings);
+      const needsLanguageWait =
+        Boolean(this.toneStylePromise) && this._ruleSttLanguages().length > 0;
+      let earlyTarget = null;
+      if (needsPipelineToneWait || needsLanguageWait) {
         heldFrames ??= [];
         const waitMs = Math.max(0, this.toneStyleStartDeadline - performance.now());
-        this.lastToneAppCategory = await Promise.race([
-          this.toneStylePromise,
-          new Promise((resolve) => setTimeout(() => resolve(null), waitMs)),
-        ]);
+        earlyTarget = await this.resolveActiveDictationTarget(waitMs);
+      }
+      this._sttLanguageSent = true;
+      if (providerName === "sarvam" && this._activeStreamingConfig) {
+        this._activeStreamingConfig.sarvamInputLanguage = resolveSarvamInputLanguage(
+          this.getEffectiveSttLanguage(getSettings())
+        );
       }
       if (startWasCancelled()) {
         // cancelStreamingRecording waits for this settlement before it
@@ -6284,17 +6849,33 @@ class AudioManager {
         this._settleStreamingStart();
         return false;
       }
+      if (needsPipelineToneWait || needsLanguageWait) {
+        this.lastToneAppCategory = earlyTarget?.appCategory ?? null;
+      }
+      const earlyTranslation = earlyTarget?.matchedRule?.overrides?.translationTarget;
+      const ruleDisablesCombinedCleanup =
+        earlyTarget?.matchedRule?.style?.mode === "raw" ||
+        earlyTarget?.matchedRule?.style?.mode === "custom" ||
+        Boolean(earlyTranslation && earlyTranslation !== "off");
       this._activePipelineOptions =
-        this.cleanupTakesTone(pipelineSettings) && !this.lastToneAppCategory
+        ruleDisablesCombinedCleanup ||
+        ((this.cleanupTakesTone(pipelineSettings) ||
+          hasEnabledAppRules(pipelineSettings.appDictationRules)) &&
+          !this.lastToneAppCategory)
           ? undefined
           : this.getPipelineCleanupOptions(pipelineSettings, {
               appCategory: this.lastToneAppCategory,
+              matchedRule: earlyTarget?.matchedRule ?? null,
             });
 
       // 4. Connect WebSocket.
       const result = await withSessionRefresh(async () => {
-        if (!sameOwner()) throw new DOMException("Transcription cancelled", "AbortError");
-        const streamingSettings = getSettings();
+        if (!sameOwner() || startWasCancelled())
+          throw new DOMException("Transcription cancelled", "AbortError");
+        const streamingSettings =
+          providerName === "openai-realtime" || providerName === "elevenlabs-realtime"
+            ? captureSettings
+            : getSettings();
         const { useLocalWhisper } = streamingSettings;
         const sessionOptions = buildStreamingSessionOptions({
           providerName,
@@ -6304,16 +6885,47 @@ class AudioManager {
             this.getEffectiveSttLanguage(streamingSettings),
           keyterms: this.getKeyterms(),
           voiceAgentRequested: this.voiceAgentRequested,
+          translationRequested: this.translationRequested,
+          geminiSmartAllowed: providerName === "gemini" ? canUseGeminiSmartCleanup() : false,
+          cleanupReachable: Boolean(getEffectiveCleanupModel() || isCloudCleanupMode()),
           pipelineOptions: this._activePipelineOptions,
         });
         // Decided from the credentials this session opens with, so a mode
         // switch before stop cannot move its words in or out of Cloud usage.
         this._streamingMeteredByCloud = isCloudMeteredStream(sessionOptions);
+        if (isLiveCapture)
+          sessionOptions.liveCaptureId = this._activeStreamingConfig.liveCapture.id;
         if (providerName === "sarvam") {
           this._activeStreamingConfig.sarvamMode = sessionOptions.sarvamMode;
           sessionOptions.sarvamCaptureId = this._activeStreamingConfig.sarvamCaptureId;
         }
+        if (providerName === "gemini") {
+          this._activeStreamingConfig.geminiMode = sessionOptions.geminiMode;
+        }
         const res = await provider.start(sessionOptions);
+        if (providerName === HOSTED_STT_PROVIDER) {
+          this.streamingSupportsLivePartials = false;
+        } else {
+          this.streamingSupportsLivePartials = res?.supportsLivePartials !== false;
+        }
+        if (providerName === "gemini" && sessionOptions.mode === "openwhispr" && res?.success) {
+          (this._geminiLivePartialsByLanguage ??= new Map()).set(
+            sessionOptions.language || "auto",
+            this.streamingSupportsLivePartials
+          );
+        }
+        if (!this.streamingSupportsLivePartials) {
+          if (streamingPreviewOpened || captureSettings.showTranscriptionPreview) {
+            window.electronAPI?.hideDictationPreview?.();
+          }
+        } else if (
+          (initialPreviewSupport === "pending" || initialPreviewSupport === "unsupported") &&
+          res?.success &&
+          !startWasCancelled() &&
+          !this.stopRequestedDuringStreamingStart
+        ) {
+          openStreamingPreview();
+        }
         // The user is gone: no upgrade prompt, session refresh or retry for this answer.
         if (startWasCancelled()) return res;
 
@@ -6327,14 +6939,20 @@ class AudioManager {
         return false;
       }
 
+      if (result.needsFallback && streamingPreviewOpened) {
+        window.electronAPI?.hideDictationPreview?.();
+      }
+
+      const startFallbackReason =
+        this._streamingStartFallbackReason || this.streamingFallbackReason;
+      this._streamingStartFallbackReason = null;
       // Even after release, the fallback recorder holds the original capture.
       // Reopening the microphone would lose it and record past the hotkey.
       if (
         result.needsFallback &&
-        (this._connectingCaptureStop ||
-          (this.streamingFallbackReason && this.streamingFallbackRecorder))
+        (this._connectingCaptureStop || (startFallbackReason && this.streamingFallbackRecorder))
       ) {
-        this._streamingFailoverReason = this.streamingFallbackReason || "session_unavailable";
+        this._streamingFailoverReason = startFallbackReason || "session_unavailable";
         this.streamingFallbackReason = null;
         heldFrames = null;
         logger.info(
@@ -6401,6 +7019,10 @@ class AudioManager {
 
       this._settleStreamingStart();
       this.stopRequestedDuringStreamingStart = false;
+      if (streamingPreviewOpened) {
+        streamingPreviewOpened = false;
+        window.electronAPI?.hideDictationPreview?.();
+      }
 
       // A stream the pipeline never took ownership of would leak the device
       // (and, when prepared, keep the mic indicator lit) — release it here.
@@ -6486,6 +7108,7 @@ class AudioManager {
         this.isProcessing = false;
       }
       await this.cleanupStreaming();
+      this._clearDictationTargetState();
       this.isRecording = false;
       this.isProcessing = false;
       this.recordingStartTime = null;
@@ -6595,15 +7218,26 @@ class AudioManager {
   }
 
   stopStreamingCaptureDuringStart() {
-    if (!this.streamingStartInProgress || !this._assemblyAiAudioQueue) return false;
+    const liveCaptureId = this._activeStreamingConfig?.liveCapture?.id;
+    if (!this.streamingStartInProgress || (!this._assemblyAiAudioQueue && !liveCaptureId))
+      return false;
     if (!this.isRecording) {
-      if (this._earlyStreamingCaptureStop || this._streamingStopPromise) return false;
+      if (
+        this._earlyStreamingCaptureStop ||
+        this._connectingCaptureStop ||
+        this._streamingStopPromise
+      )
+        return false;
       // A release before the capture report must also close a mic that is open
       // while Chromium is still preparing the audio context or worklet.
       void this.cancelStreamingRecording();
       return true;
     }
     this.stopRequestedDuringStreamingStart = true;
+    if (liveCaptureId) {
+      this.stopConnectingCapture();
+      return true;
+    }
     this.isRecording = false;
     this.isProcessing = true;
     this.micRecovery.stop();
@@ -6624,7 +7258,8 @@ class AudioManager {
     if (this.streamingStartInProgress) {
       if (this.stopStreamingCaptureDuringStart()) return true;
       this.stopRequestedDuringStreamingStart = true;
-      if (this.isRecording && this.getActiveStreamingProviderName() === "sarvam") {
+      const activeProvider = this.getActiveStreamingProviderName();
+      if (this.isRecording && (activeProvider === "sarvam" || activeProvider === "gemini")) {
         this.stopConnectingCapture();
       }
       logger.debug("Streaming stop requested while start is in progress", {}, "streaming");
@@ -6677,7 +7312,7 @@ class AudioManager {
     this.pendingAssistantConversation = null;
     this.pendingCleanupFailure = null;
     this.screenContextPromise = null;
-    this.toneStylePromise = null;
+    this._clearDictationTargetState();
     this.selectionCapturePromise = null;
   }
 
@@ -6696,6 +7331,7 @@ class AudioManager {
     const sessionId = this._activeStreamingSessionId;
     const spool = this._takeRecordingSpool();
     const providerName = this.getActiveStreamingProviderName();
+    const provider = this.getStreamingProvider(providerName);
     const cancelPromise = (async () => {
       this._requestStreamingCancellation();
       this.stopRequestedDuringStreamingStart = false;
@@ -6709,14 +7345,20 @@ class AudioManager {
       this._streamingFallbackSegments = [];
       this.onStateChange?.({ isRecording: false, isProcessing: true, isStreaming: false });
 
+      // Abort the captured Live session before awaiting startup. A cancellation
+      // sent before dispatch is harmless, and the cancelled start never dispatches.
+      const liveAbort = provider.abort?.().catch(() => {});
       // Esc is live during a per-recording cold connect, which can take seconds.
       // Stopping aborts the mint and socket, so the start settles now and the pill
       // doesn't sit busy until the connect times out.
+      const cancelSettings = getSettings();
       if (
+        !liveAbort &&
         this.streamingStartInProgress &&
         holdsAudioUntilConnected({
           providerName,
-          cloudTranscriptionMode: getSettings().cloudTranscriptionMode,
+          cloudTranscriptionMode: cancelSettings.cloudTranscriptionMode,
+          cloudTranscriptionModel: cancelSettings.cloudTranscriptionModel,
         })
       ) {
         void this.getStreamingProvider(providerName)
@@ -6733,7 +7375,7 @@ class AudioManager {
           this.micRecovery.stop();
           this.cleanupStreamingAudio();
           this.cleanupStreamingListeners(sessionId);
-          return this.getStreamingProvider(providerName).stop?.();
+          return liveAbort || this.getStreamingProvider(providerName).stop?.();
         })
         .catch((error) => {
           logger.debug(
@@ -6781,6 +7423,8 @@ class AudioManager {
     }
 
     const providerName = this.getActiveStreamingProviderName();
+    const provider = this.getStreamingProvider(providerName);
+    const liveCapture = this._activeStreamingConfig?.liveCapture;
     const cancellationGeneration = this._streamingCancellationGeneration;
     const sameOwner =
       this._activeStreamingConfig?.sameOwner ??
@@ -6791,6 +7435,8 @@ class AudioManager {
     let cancelledSocketStop;
     let fallbackBlob = null;
     let finalText = "";
+    // What a dropped Gemini session had heard, kept in case the upload fails too.
+    let droppedStreamText = "";
     const durationSeconds = this.recordingStartTime
       ? ((this._connectingCaptureStop?.endedAt ??
           this._earlyStreamingCaptureStop?.stoppedAt ??
@@ -6800,6 +7446,7 @@ class AudioManager {
       : null;
     const analyticsOccurredAt = new Date(this.recordingStartTime || Date.now());
     const keepFencedTranscript = (overrideTranscript) => {
+      window.electronAPI?.dismissDictationPreview?.();
       const fencedText =
         typeof overrideTranscript === "string"
           ? overrideTranscript
@@ -6815,12 +7462,13 @@ class AudioManager {
       return true;
     };
     const abandonFinalization = async () => {
+      window.electronAPI?.dismissDictationPreview?.();
       if (!sameOwner()) keepFencedTranscript();
       this.cleanupStreamingAudio();
       this.cleanupStreamingListeners(sessionId);
       this._streamingFallbackSegments = [];
       try {
-        await (cancelledSocketStop || this.getStreamingProvider(providerName).stop?.());
+        await (cancelledSocketStop || (provider.abort ? provider.abort() : provider.stop?.()));
       } catch (error) {
         logger.debug(
           "Streaming disconnect after cancellation failed",
@@ -6832,6 +7480,13 @@ class AudioManager {
     };
 
     const stoppedCapture = this._earlyStreamingCaptureStop;
+    if (liveCapture) {
+      this._cancelPendingStreamingFinal = () => {
+        this._cancelPendingStreamingFinal = null;
+        this._streamingFlushResolve?.();
+        cancelledSocketStop = provider.abort().catch(() => {});
+      };
+    }
 
     // Enter processing synchronously, before any mic/provider await. This is
     // the authoritative guard that makes a second hotkey a no-op for the full
@@ -6858,7 +7513,6 @@ class AudioManager {
     const t0 = performance.now();
     finalText = this.streamingFinalText || "";
 
-    const provider = this.getStreamingProvider(providerName);
     // Sarvam's session.end can take up to 15 seconds. Closing its socket settles
     // the pending final immediately, including when the user cancels processing.
     const finalizeAcknowledgedStream = async () => {
@@ -6877,11 +7531,21 @@ class AudioManager {
     };
     let acknowledgedFinal = null;
     let finalAcknowledged = false;
-    let orukeetFinal = null;
+    let hostedSttFinal = null;
     let pipelineFinal = null;
+    let liveAudioFlushed = true;
     // The worklet emits PCM followed by "flushed" on the same message port.
-    // IPC sends and the finalize invoke preserve that order in the main process.
-    if (
+    // IPC sends and the finalization invoke preserve that order in the main process.
+    if (liveCapture) {
+      try {
+        const flush = await (this._connectingCaptureStop?.flush ?? this.flushStreamingWorklet());
+        liveAudioFlushed = flush?.success !== false;
+      } catch {
+        liveAudioFlushed = false;
+      }
+      if (wasCancelled()) return abandonFinalization();
+    } else if (
+      !this._streamingFailoverReason &&
       provider.finalizeAcknowledged &&
       (this.streamingProcessor || this._connectingCaptureStop?.flush)
     ) {
@@ -6923,9 +7587,10 @@ class AudioManager {
     const tAudioCleanup = performance.now();
 
     if (delivery.batchFallback) {
+      window.electronAPI?.dismissDictationPreview?.();
       this.isStreaming = false;
       this.cleanupStreamingListeners(sessionId);
-      await provider.stop().catch((error) => {
+      await (provider.abort ? provider.abort() : provider.stop()).catch((error) => {
         logger.debug("Streaming disconnect error", { error: error.message }, "streaming");
       });
       if (wasCancelled()) return keepFencedTranscript();
@@ -6948,7 +7613,7 @@ class AudioManager {
     //    still holds at once.
     if (this._assemblyAiAudioQueue) {
       this._assemblyAiAudioQueue.flush();
-    } else if (!provider.finalizeAcknowledged) {
+    } else if (!provider.finalizeAcknowledged && !liveCapture) {
       await new Promise((resolve) => setTimeout(resolve, 120));
     }
     if (wasCancelled()) return abandonFinalization();
@@ -6957,24 +7622,32 @@ class AudioManager {
 
     // 3. Finalize tells the provider to process any buffered audio and send final results.
     //    Wait for the transcript to settle before disconnecting.
-    if (provider.finalizeAcknowledged) {
+    if (this._streamingFailoverReason) {
+      // Mid-recording socket failover already stopped forwarding audio; skip
+      // provider finalization so the full fallback capture is transcribed.
+    } else if (provider.finalizeAcknowledged) {
       const result = await (acknowledgedFinal || finalizeAcknowledgedStream());
       finalAcknowledged = result?.success === true;
-      if (finalAcknowledged && (providerName === "orukeet" || providerName === "gemini")) {
+      if (
+        finalAcknowledged &&
+        (providerName === HOSTED_STT_PROVIDER || providerName === "gemini")
+      ) {
         pipelineFinal = result;
       }
-      if (finalAcknowledged && providerName === "orukeet") orukeetFinal = result;
+      if (finalAcknowledged && providerName === HOSTED_STT_PROVIDER) hostedSttFinal = result;
       if (finalAcknowledged && typeof result.text === "string") {
         this.streamingFinalText = result.text;
       }
       if (!result?.success) {
         if (providerName === "sarvam" && result && isSarvamAccountFailure(result))
           this._activeStreamingConfig.sarvamFailure = errorFromIpcResult(result);
+        if (providerName === "gemini") this._streamingFailoverReason ??= "stream_no_final";
         logger.warn("Streaming finalization failed", { error: result?.error }, "streaming");
       }
     } else if (provider.awaitsFinalTranscript) {
       provider.finalize?.();
-      await this.awaitStreamingTextSettled(provider.finalCeilingMs);
+      // Live-capture streams finalize inside stop() when buffered audio is committed.
+      if (!liveCapture) await this.awaitStreamingTextSettled(provider.finalCeilingMs);
     } else {
       provider.finalize?.();
       await new Promise((resolve) => setTimeout(resolve, 300));
@@ -6982,40 +7655,62 @@ class AudioManager {
     if (wasCancelled()) return abandonFinalization();
     const tForceEndpoint = performance.now();
 
-    const stopResult = await provider.stop().catch((e) => {
+    const stopResult = await (liveAudioFlushed ? provider.stop() : provider.abort()).catch((e) => {
       logger.debug("Streaming disconnect error", { error: e.message }, "streaming");
       return { success: false };
     });
     const tTerminate = performance.now();
 
-    finalText =
-      (provider.preferStopTranscript && stopResult?.text) || this.streamingFinalText || "";
-
-    if (!finalText && this.streamingPartialText) {
-      finalText = this.streamingPartialText;
-      logger.debug("Using partial text as fallback", { textLength: finalText.length }, "streaming");
-    }
-
-    if (!finalText && stopResult?.text) {
-      finalText = stopResult.text;
-      logger.debug(
-        "Using disconnect result text as fallback",
-        { textLength: finalText.length },
-        "streaming"
-      );
-    }
-
-    if (providerName === "sarvam") {
+    const liveHadPreview = Boolean(liveCapture && this.streamingPartialText);
+    if (liveCapture) {
+      this._cancelPendingStreamingFinal = null;
+      finalAcknowledged =
+        liveAudioFlushed && stopResult?.success === true && stopResult.finalStatus === "completed";
+      finalText = finalAcknowledged ? stopResult.text || "" : "";
+      this._streamingFailoverReason = finalAcknowledged ? null : "stream_no_final";
+    } else if (providerName === "sarvam") {
       // A partial or an earlier utterance omits the tail when the socket drops.
       finalText = finalAcknowledged ? this.streamingFinalText : "";
       if (!finalAcknowledged) this._streamingFailoverReason ??= "stream_no_final";
+    } else if (this._streamingFailoverReason) {
+      // Discard any partial pre-drop transcript so the full fallback recording is uploaded.
+      finalText = "";
+      if (providerName === "gemini") {
+        const heardText =
+          stopResult?.text || this.streamingFinalText || this.streamingPartialText || "";
+        if (fallbackBlob?.size) droppedStreamText = heardText;
+        else finalText = heardText;
+      }
+    } else {
+      finalText =
+        (provider.preferStopTranscript && stopResult?.text) || this.streamingFinalText || "";
+      if (!finalText && this.streamingPartialText) {
+        finalText = this.streamingPartialText;
+        logger.debug(
+          "Using partial text as fallback",
+          { textLength: finalText.length },
+          "streaming"
+        );
+      }
+      if (!finalText && stopResult?.text) {
+        finalText = stopResult.text;
+        logger.debug(
+          "Using disconnect result text as fallback",
+          { textLength: finalText.length },
+          "streaming"
+        );
+      }
     }
     this.cleanupStreamingListeners(sessionId);
     if (wasCancelled()) return keepFencedTranscript();
 
+    const sessionModel = stopResult?.model || liveCapture?.model || pipelineFinal?.model;
+    const streamingSttModel =
+      sessionModel || (providerName === "gemini" ? "gemini-3.5-transcribe-live" : "nova-3");
     logger.info(
       "Streaming stop timing",
       {
+        ...(sessionModel ? { model: sessionModel } : {}),
         durationSeconds,
         audioCleanupMs: Math.round(tAudioCleanup - t0),
         flushWaitMs: Math.round(tForceEndpoint - tAudioCleanup),
@@ -7029,10 +7724,6 @@ class AudioManager {
 
     const stSettings = getSettings();
     const meteredByCloud = this._streamingMeteredByCloud;
-    const streamingSttModel =
-      stopResult?.model ||
-      pipelineFinal?.model ||
-      (providerName === "gemini" ? "gemini-3.5-transcribe-live" : "nova-3");
     const streamingSttProcessingMs = Number.isFinite(pipelineFinal?.asrFinalMs)
       ? Math.round(pipelineFinal.asrFinalMs)
       : Math.round(tTerminate - t0);
@@ -7058,37 +7749,37 @@ class AudioManager {
     let batchWarning = null;
     let batchFallbackResult = null;
     let failureReport = null;
-    const isOrukeetStream = providerName === "orukeet";
-    const detectedLanguageFields = isOrukeetStream
-      ? orukeetDetectedLanguageFields(orukeetFinal)
+    const isHostedSttStream = providerName === HOSTED_STT_PROVIDER;
+    const detectedLanguageFields = isHostedSttStream
+      ? hostedSttDetectedLanguageFields(hostedSttFinal)
       : {};
-    const languageRouting = evaluateOrukeetLanguageRouting({
+    const languageRouting = evaluateHostedSttLanguageRouting({
       language: streamingSttLanguage,
-      final: orukeetFinal,
+      final: hostedSttFinal,
       mode:
-        isOrukeetStream && stSettings.cloudTranscriptionMode === "openwhispr"
-          ? (this._activeStreamingConfig || this.sttConfig)?.orukeetLanguageRouting
+        isHostedSttStream && stSettings.cloudTranscriptionMode === "openwhispr"
+          ? resolveHostedSttLanguageRoutingMode(this._activeStreamingConfig || this.sttConfig)
           : undefined,
     });
-    const orukeetLanguageRouting = languageRouting.comparison
+    const hostedSttLanguageRouting = languageRouting.comparison
       ? {
           ...languageRouting.comparison,
           fallbackAvailable:
             fallbackBlob?.size > 0 && resolveStreamingFallbackTarget(stSettings) === "cloud",
         }
       : undefined;
-    const orukeetCleanup = pipelineFinal?.cleanup;
-    const orukeetTelemetry = { orukeetLanguageRouting, orukeetCleanup };
+    const hostedSttCleanup = pipelineFinal?.cleanup;
+    const hostedSttTelemetry = { hostedSttLanguageRouting, hostedSttCleanup };
     // A request whose text isn't the combined cleanup (a language fallback, a
     // cleanup redone through /api/reason, an agent command) must not report a
-    // completed Gemma cleanup as its own.
+    // completed pipeline cleanup as its own.
     const uncombinedTelemetry = {
-      orukeetLanguageRouting,
-      orukeetCleanup: orukeetCleanup?.status === "complete" ? undefined : orukeetCleanup,
+      hostedSttLanguageRouting,
+      hostedSttCleanup: hostedSttCleanup?.status === "complete" ? undefined : hostedSttCleanup,
     };
-    if (isOrukeetStream && languageRouting.comparison) {
+    if (isHostedSttStream && languageRouting.comparison) {
       logger.info(
-        "Orukeet language routing comparison",
+        "Hosted STT language routing comparison",
         {
           ...languageRouting.comparison,
           fallbackAvailable:
@@ -7098,26 +7789,26 @@ class AudioManager {
       );
     }
 
-    // Orukeet renders speech outside its 25 languages as confident nonsense.
+    // Hosted STT renders speech outside its 25 languages as confident nonsense.
     // With a confident final estimate, send the kept recording through Cloud
-    // as the same "auto" request the user makes without Orukeet, before any
+    // as the same "auto" request the user makes without Hosted STT, before any
     // cleanup spends a call on the discarded text.
     if (
-      isOrukeetStream &&
+      isHostedSttStream &&
       fallbackBlob?.size > 0 &&
       resolveStreamingFallbackTarget(stSettings) === "cloud" &&
       languageRouting.fallback
     ) {
       logger.info(
-        "Orukeet detected an unsupported language, re-transcribing through Cloud",
+        "Hosted STT detected an unsupported language, re-transcribing through Cloud",
         detectedLanguageFields,
         "streaming"
       );
-      // Orukeet's text is the nonsense this path exists to catch, so it is
+      // Hosted STT's text is the nonsense this path exists to catch, so it is
       // never kept: a failed re-transcription ends as a batch recording's would.
       const failLanguageFallback = (error) => {
         logger.error(
-          "Language re-transcription failed, discarding the Orukeet transcript",
+          "Language re-transcription failed, discarding the Hosted STT transcript",
           { error: error.message, code: error.code },
           "streaming"
         );
@@ -7128,7 +7819,7 @@ class AudioManager {
           outcome.keepAudio && Boolean(this.lastAudioBlob)
         );
         if (outcome.keepAudio) {
-          // error.transcript is Cloud's re-transcription, never Orukeet's text.
+          // error.transcript is Cloud's re-transcription, never Hosted STT's text.
           delivery.resultHandled = this.saveFailedTranscription(
             error.message,
             error.code || null,
@@ -7138,6 +7829,7 @@ class AudioManager {
         }
       };
       try {
+        await this._settleSttLanguage();
         const batchResult = await this.processWithOpenWhisprCloud(
           fallbackBlob,
           {
@@ -7177,31 +7869,69 @@ class AudioManager {
     let usedCloudReasoning = false;
     let combinedCleanup = false;
     let scriptHandled = false;
+    let finalizeStSettings = stSettings;
+    let finalizeStTranslationRequested = this.translationRequested;
     // The Cloud batch path already ran its own cleanup, agent or translation.
     if (finalText && !usedBatchFallback) {
       const reasoningStart = performance.now();
       const agentName = getAgentName();
       const screenContext = this.voiceAgentRequested ? await this.consumeScreenContext() : null;
       if (wasCancelled()) return keepFencedTranscript();
+      const matchedRule = await this.resolveActiveAppRule();
+      if (wasCancelled()) return keepFencedTranscript();
+      const {
+        settings: effectiveStSettings,
+        translationRequested: effectiveTranslationRequested,
+        skipCleanup,
+      } = applyAppRuleOverrides(
+        stSettings,
+        matchedRule,
+        this.translationRequested,
+        this.voiceAgentRequested
+      );
+      finalizeStSettings = effectiveStSettings;
+      finalizeStTranslationRequested = effectiveTranslationRequested;
       const route = resolveReasoningRoute(
         finalText,
-        stSettings,
+        effectiveStSettings,
         agentName,
         this.voiceAgentRequested,
-        this.translationRequested,
+        effectiveTranslationRequested,
         screenContext,
         streamingSttLanguage,
         transcriptLanguage
       );
-      if (this.translationRequested && route.kind !== "translation") {
+      if (
+        effectiveTranslationRequested &&
+        !this.voiceAgentRequested &&
+        route.kind !== "translation"
+      ) {
         this.notifyTranslationFallback("unreachable");
       }
-      this._noteCleanupRoute(stSettings, route);
+      const hasAppRuleStyle = ["preset", "custom"].includes(matchedRule?.style.mode);
+      const geminiSmartStandsIn =
+        providerName === "gemini" &&
+        this._activeStreamingConfig?.geminiMode === "smart" &&
+        !this.voiceAgentRequested &&
+        !effectiveTranslationRequested &&
+        providerCleanupStandsIn(effectiveStSettings, {
+          cleanupReachable: route.cleanupReachable,
+          providerLlmAllowed: canUseGeminiSmartCleanup(),
+          hasAppRuleStyle,
+        });
+      if (!geminiSmartStandsIn) {
+        this._noteCleanupRoute(effectiveStSettings, route, { skipCleanup });
+      }
       const isCloudCleanup = isCloudCleanupMode();
-      const toneStyle = route.kind === "cleanup" ? await this.consumeToneStyle() : null;
+      const toneStyle =
+        !geminiSmartStandsIn && route.kind === "cleanup"
+          ? await this.consumeToneStyle(finalText)
+          : null;
 
       try {
-        if (route.kind === "agent") {
+        if (geminiSmartStandsIn) {
+          logger.logReasoning("PROVIDER_CLEANUP_USED", { source: "gemini-streaming" });
+        } else if (route.kind === "agent") {
           const reasoned = await this.processAgentCommand(
             finalText,
             route.model,
@@ -7219,36 +7949,48 @@ class AudioManager {
             "streaming"
           );
         } else if (route.kind === "cleanup" && isCloudCleanup) {
-          const customPrompt = this.getCustomPrompt();
-          const context = this.getEffectiveCleanupLanguageContext(stSettings, transcriptLanguage);
+          const context = this.getEffectiveCleanupLanguageContext(
+            effectiveStSettings,
+            route.config.language
+          );
+          const { customPrompt, usesSavedPrompt, toneFields } = resolveCloudCleanupTonePayload(
+            toneStyle,
+            this.getCustomPrompt(),
+            effectiveStSettings.uiLanguage || "en",
+            context
+          );
           // ASR finished but the combined cleanup didn't: paste the raw text, as
-          // any other failed cleanup does.
-          if (pipelineFinal?.cleanupError) {
+          // any other failed cleanup does. Graceful status:"fallback" still falls
+          // through to /api/reason below.
+          if (pipelineFinal?.cleanupError && pipelineFinal?.cleanupStatus !== "fallback") {
             throw Object.assign(
               new Error(`Combined cleanup did not finish: ${pipelineFinal.cleanupError}`),
               { messageKey: "app.toasts.cleanupFailed.title" }
             );
           }
           combinedCleanup =
+            matchedRule?.style.mode !== "custom" &&
             pipelineFinal?.cleanupStatus === "complete" &&
             pipelineFinal.cleanupOptions?.cleanupScript === context.cleanupScript &&
+            pipelineFinal.cleanupOptions?.cleanupEnglishVariant === context.cleanupEnglishVariant &&
             JSON.stringify(pipelineFinal.cleanupOptions) ===
               JSON.stringify(this._activePipelineOptions) &&
             typeof pipelineFinal.cleanupText === "string" &&
-            hasTextContent(pipelineFinal.cleanupText);
+            hasTextContent(pipelineFinal.cleanupText) &&
+            (usesSavedPrompt || isPlausibleCombinedCleanup(finalText, pipelineFinal.cleanupText));
           const reasonResult = combinedCleanup
-            ? { success: true, text: pipelineFinal.cleanupText, model: orukeetCleanup?.model }
+            ? { success: true, text: pipelineFinal.cleanupText, model: hostedSttCleanup?.model }
             : await withSessionRefresh(async () => {
                 throwIfRecordingCancelled(wasCancelled);
                 const res = await window.electronAPI.cloudReason(finalText, {
                   agentName,
                   promptMode: "cleanup",
                   purpose: "cleanup",
-                  ...getCloudLlmDictionaryFields(stSettings),
+                  ...getCloudLlmDictionaryFields(effectiveStSettings),
                   customPrompt,
-                  ...toneStyle,
+                  ...toneFields,
                   ...context,
-                  locale: stSettings.uiLanguage || "en",
+                  locale: effectiveStSettings.uiLanguage || "en",
                   sttProvider: providerName,
                   sttModel: streamingSttModel,
                   sttProcessingMs: streamingSttProcessingMs,
@@ -7270,7 +8012,7 @@ class AudioManager {
 
           usedCloudReasoning = !combinedCleanup;
           if (reasonResult.success && hasTextContent(reasonResult.text)) {
-            if (!customPrompt) assertValidCleanupOutput(finalText, reasonResult.text);
+            if (!usesSavedPrompt) assertValidCleanupOutput(finalText, reasonResult.text);
             finalText = reasonResult.text;
             scriptHandled =
               !!context.cleanupScript && (combinedCleanup || reasonResult.cleanupApplied === true);
@@ -7309,7 +8051,7 @@ class AudioManager {
         } else if (route.kind === "translation") {
           const chainResult = await this.runTranslationChain({
             text: finalText,
-            settings: stSettings,
+            settings: effectiveStSettings,
             agentName,
             route,
             wasCancelled,
@@ -7378,6 +8120,8 @@ class AudioManager {
     // length, unless it was the silence the batch speech gate skips.
     const failoverSilent =
       Boolean(failoverReason) &&
+      !liveHadPreview &&
+      !droppedStreamText &&
       getLocalSpeechGateDecision(this._streamingSpeechGateState).reason === "silence";
     if (failoverSilent) {
       logger.info("Speech gate skipped the failed-over upload", { failoverReason }, "streaming");
@@ -7391,8 +8135,9 @@ class AudioManager {
       // A transcript the fallback produced before a later step failed is
       // reported and kept like the batch pipeline's.
       if (!failoverReason && outcome.report && !error.transcript) return;
+      const transcript = error.transcript || droppedStreamText;
       failureReport = limitRefusalReport(
-        outcome.report,
+        outcome.report && transcript ? { ...outcome.report, transcript } : outcome.report,
         outcome.keepAudio && fallbackBlob?.size > 0
       );
       if (error.code === "AUTH_CONTEXT_CHANGED") this.lastAudioBlob = null;
@@ -7401,12 +8146,16 @@ class AudioManager {
           error.message,
           error.code || null,
           { durationSeconds, analyticsOccurredAt: analyticsOccurredAt.toISOString() },
-          { transcript: error.transcript, clientTranscriptionId: error.transcriptClientId }
+          { transcript, clientTranscriptionId: error.transcriptClientId }
         );
       }
     };
     if (this._activeStreamingConfig?.sarvamFailure) {
       failBatchFallback(this._activeStreamingConfig.sarvamFailure);
+    } else if (liveCapture && !finalAcknowledged && !fallbackBlob?.size) {
+      failBatchFallback(
+        new Error("Live transcription ended before receiving the final transcript")
+      );
     } else if (
       !finalText &&
       (failoverReason ? !failoverSilent : !finalAcknowledged && durationSeconds > 2) &&
@@ -7414,11 +8163,16 @@ class AudioManager {
     ) {
       const current = getSettings();
       const target = resolveStreamingFallbackTarget(current);
+      const captureRoute = liveCapture
+        ? { provider: liveCapture.provider, model: liveCapture.model }
+        : providerName === "sarvam"
+          ? { provider: "sarvam", model: this._activeStreamingConfig?.sarvamModel }
+          : null;
       if (
-        providerName === "sarvam" &&
+        captureRoute &&
         (target !== "byok" ||
-          current.cloudTranscriptionProvider !== "sarvam" ||
-          current.cloudTranscriptionModel !== this._activeStreamingConfig?.sarvamModel ||
+          (current.cloudTranscriptionProvider || "openai") !== captureRoute.provider ||
+          current.cloudTranscriptionModel !== captureRoute.model ||
           current.useLocalWhisper ||
           isSelfHostedTranscription(current) ||
           getManagedTranscriptionResolution())
@@ -7438,6 +8192,7 @@ class AudioManager {
           "streaming"
         );
         try {
+          await this._settleSttLanguage();
           // Cloud records usage server-side via /api/transcribe; BYOK has no metering.
           const batchResult =
             target === "cloud"
@@ -7446,11 +8201,9 @@ class AudioManager {
                   {
                     durationSeconds,
                     analyticsOccurredAt: analyticsOccurredAt.toISOString(),
-                    // The tag feeds the Orukeet rollout's fallback rate; other
-                    // providers still fall back, just untagged. Only managed
-                    // Orukeet fails over, and its reason outlives the cached
-                    // config a refused start drops.
-                    ...(failoverReason || isOrukeetStream
+                    // The tag feeds the Hosted STT rollout's fallback rate; other
+                    // providers still fall back, just untagged.
+                    ...(isHostedSttStream
                       ? { streamingFallbackReason: failoverReason || "stream_no_final" }
                       : {}),
                   },
@@ -7464,6 +8217,9 @@ class AudioManager {
                       sarvamMode: this._activeStreamingConfig?.sarvamMode,
                       sarvamInputLanguage: streamingInputLanguage,
                       sarvamCaptureId: this._activeStreamingConfig?.sarvamCaptureId,
+                    }),
+                    ...(providerName === "gemini" && {
+                      geminiMode: this._activeStreamingConfig?.geminiMode,
                     }),
                   },
                   wasCancelled
@@ -7488,9 +8244,15 @@ class AudioManager {
     if (finalText) {
       // A batch fallback has already finalized its text before returning here.
       if (!usedBatchFallback) {
-        finalText = await this.finalizeChineseScript(finalText, stSettings, {
+        finalText = await this.finalizeChineseScript(finalText, finalizeStSettings, {
           afterCleanup: scriptHandled,
           transcriptLanguage,
+          effectiveTranslationRequested: finalizeStTranslationRequested,
+        });
+        finalText = this.finalizeEnglishSpelling(finalText, finalizeStSettings, {
+          transcriptLanguage,
+          detectedLanguage: detectedLanguageFields.sttDetectedLanguage,
+          effectiveTranslationRequested: finalizeStTranslationRequested,
         });
         if (wasCancelled()) return keepFencedTranscript();
       }
@@ -7507,8 +8269,8 @@ class AudioManager {
         provider: batchFallbackResult?.source || `${providerName}-streaming`,
         model: batchFallbackResult ? null : streamingSttModel || null,
       };
-      if (wasCancelled()) return true;
-      if (wasCancelled()) return true;
+      await this.resolveActiveAppRule();
+      if (wasCancelled()) return keepFencedTranscript();
       delivery.resultHandled = this.onTranscriptionComplete?.({
         success: true,
         text: finalText,
@@ -7516,7 +8278,6 @@ class AudioManager {
         source: batchFallbackResult?.source || `${providerName}-streaming`,
         clientTranscriptionId,
         analyticsOccurredAt: resultAnalyticsOccurredAt,
-        // The upgrade prompt opens on these, as after a batch recording.
         ...(batchFallbackResult?.limitReached
           ? {
               limitReached: true,
@@ -7546,7 +8307,7 @@ class AudioManager {
                   sttProcessingMs: streamingSttProcessingMs,
                   sttLanguage: streamingSttLanguage,
                   ...detectedLanguageFields,
-                  ...(combinedCleanup ? orukeetTelemetry : uncombinedTelemetry),
+                  ...(combinedCleanup ? hostedSttTelemetry : uncombinedTelemetry),
                   audioSizeBytes: streamingAudioBytesSent || undefined,
                   audioFormat: "linear16",
                   clientTotalMs,
@@ -7566,11 +8327,11 @@ class AudioManager {
           } catch (err) {
             logger.error("Failed to report streaming usage", { error: err.message }, "streaming");
           }
-          window.dispatchEvent(new Event("usage-changed"));
+          notifyUsageChanged();
         })();
       } else if (batchFallbackResult?.source === "openwhispr") {
         // /api/transcribe recorded the Cloud upload's words.
-        window.dispatchEvent(new Event("usage-changed"));
+        notifyUsageChanged();
       }
 
       logger.info(
@@ -7584,6 +8345,7 @@ class AudioManager {
     }
 
     this.isProcessing = false;
+    this._clearDictationTargetState();
     this.onStateChange?.({ isRecording: false, isProcessing: false, isStreaming: false });
 
     if (wasCancelled()) return true;
@@ -7723,6 +8485,7 @@ class AudioManager {
     this.streamingCleanupFns = [];
     this.streamingFinalText = "";
     this.streamingPartialText = "";
+    this.streamingSupportsLivePartials = true;
     this.streamingTextBump = null;
     clearTimeout(this.streamingTextDebounce);
     this.streamingTextDebounce = null;
@@ -7739,7 +8502,7 @@ class AudioManager {
 
   cleanup() {
     // Read before cleanupStreaming ends the session below.
-    const streamingProviderName = this.getActiveStreamingProviderName();
+    const streamingProvider = this.getStreamingProvider(this.getActiveStreamingProviderName());
     const recorder = this.mediaRecorder;
     const recorderOwned = this.microphoneCapture?.owns?.(recorder?.stream) ?? false;
     this.micRecovery.stop();
@@ -7768,7 +8531,8 @@ class AudioManager {
       this.workletBlobUrl = null;
     }
     try {
-      this.getStreamingProvider(streamingProviderName).stop?.();
+      const disconnect = streamingProvider?.abort ?? streamingProvider?.stop;
+      disconnect?.()?.catch(() => {});
     } catch (e) {
       // Ignore errors during cleanup (page may be unloading)
     }

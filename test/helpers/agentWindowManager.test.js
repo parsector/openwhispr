@@ -15,6 +15,8 @@ const plasmaCorrections = new Map();
 let plasmaRefreshes = 0;
 const screenListeners = new Map();
 const created = [];
+let uiLanguage = "en";
+const localizedMenus = [];
 
 const contains = (area, point) =>
   point.x >= area.x &&
@@ -47,6 +49,9 @@ class FakeBrowserWindow {
   }
   on(event, listener) {
     this.listeners.set(event, listener);
+  }
+  setTitle(title) {
+    this.title = title;
   }
   setContentProtection(value) {
     this.calls.push(["setContentProtection", value]);
@@ -104,7 +109,12 @@ Module._load = function loadWithStubs(request, parent, isMain) {
   if (request === "electron") {
     return {
       BrowserWindow: FakeBrowserWindow,
-      Menu: { buildFromTemplate: () => ({ popup() {} }) },
+      Menu: {
+        buildFromTemplate: (template) => {
+          localizedMenus.push(template);
+          return { popup() {} };
+        },
+      },
       screen: {
         getAllDisplays: () => displays,
         getCursorScreenPoint: () => cursor,
@@ -115,6 +125,16 @@ Module._load = function loadWithStubs(request, parent, isMain) {
     };
   }
   if (request === "./debugLogger") return { warn() {}, debug() {}, info() {} };
+  if (request === "./i18nMain") {
+    const en = require("../../src/locales/en/translation.json");
+    const uk = require("../../src/locales/uk/translation.json");
+    return {
+      i18nMain: {
+        t: (key) =>
+          key.split(".").reduce((value, part) => value[part], uiLanguage === "uk" ? uk : en),
+      },
+    };
+  }
   if (request === "./plasmaWorkAreas") {
     return {
       plasmaWorkAreas: {
@@ -179,6 +199,21 @@ async function openedManager({ platform = "darwin", windowManager = createWindow
 }
 
 const fromAgent = (win) => ({ sender: win.webContents, senderFrame: win.webContents.mainFrame });
+
+test("only a focused or listening agent window blocks a selection transform", async () => {
+  const { manager, win } = await openedManager();
+  assert.equal(win.visible, true);
+  assert.equal(manager.blocksSelectionTransforms(), false, "open beside the app being edited");
+
+  win.focused = true;
+  assert.equal(manager.blocksSelectionTransforms(), true);
+  win.focused = false;
+
+  for (const voiceState of ["recording", "transcribing"]) {
+    manager.voiceState = voiceState;
+    assert.equal(manager.blocksSelectionTransforms(), true, voiceState);
+  }
+});
 
 for (const platform of ["darwin", "win32", "linux"]) {
   test(`a dragged dock keeps dictation clearance on drag and reopen on ${platform}`, async (t) => {
@@ -468,6 +503,30 @@ test("on Windows the window sits above the whole dictation window, which takes e
   assert.equal(win.bounds.y + win.bounds.height, 768);
 });
 
+test("Windows nudges the pill's size on every show so button presses reach it again", async () => {
+  for (const [platform, expected] of [
+    ["win32", 2],
+    ["darwin", 0],
+    ["linux", 0],
+  ]) {
+    cursor = { x: 100, y: 100 };
+    const { manager, win } = await openedManager({ platform });
+    const shown = { ...win.bounds };
+    assert.equal(manager.hide(fromAgent(win)), true);
+    win.calls.length = 0;
+
+    // Shown again at the same bounds: nothing else resizes it (#3723).
+    manager.handleHotkey();
+    await new Promise((resolve) => setImmediate(resolve));
+    const setBounds = win.calls.filter(([name]) => name === "setBounds").map(([, b]) => b);
+    assert.equal(setBounds.length, expected, platform);
+    if (expected) {
+      assert.deepEqual(setBounds, [{ ...shown, width: shown.width + 1 }, shown]);
+    }
+    assert.deepEqual(win.bounds, shown, platform);
+  }
+});
+
 test("Ask assistant opens on the cursor's display, not the last dictation target's", async () => {
   cursor = { x: 100, y: 100 };
   created.length = 0;
@@ -711,6 +770,24 @@ test("the dictation window hears when the agent takes and releases the mic", asy
     ["agent-recording-changed", true],
     ["agent-recording-changed", false],
   ]);
+});
+
+test("main hears each step of the agent's take once, including a crash that ends it", async () => {
+  const states = [];
+  const windowManager = createWindowManager({
+    onAgentVoiceStateChanged: (state) => states.push(state),
+  });
+  const { manager, win } = await openedManager({ windowManager });
+
+  manager.setVoiceState(fromAgent(win), "recording", "take-1");
+  manager.setVoiceState(fromAgent(win), "recording", "take-1");
+  manager.setVoiceState(fromAgent(win), "transcribing", "take-1");
+  manager.setVoiceState(fromAgent(win), "idle", "take-1");
+  assert.deepEqual(states, ["recording", "transcribing", "idle"]);
+
+  manager.setVoiceState(fromAgent(win), "recording", "take-2");
+  win.contentsListeners.get("render-process-gone")({}, { reason: "crashed" });
+  assert.equal(states.at(-1), "idle");
 });
 
 test("a crashed renderer releases the mic and the next press recreates the window", async () => {
@@ -967,4 +1044,36 @@ test("a Slack window title that can't be read is no title, and nothing is left u
   assert.equal(await manager.slackWindowTitle(fromAgent(win)), null);
   await new Promise((resolve) => setImmediate(resolve));
   assert.deepEqual(unhandled, []);
+});
+
+test("assistant window title and copy menu follow the selected UI language", () => {
+  const manager = new AgentWindowManager(createWindowManager(), { platform: "win32" });
+  try {
+    // Safe no-op before a window is created.
+    manager.refreshLocalizedUi();
+
+    uiLanguage = "uk";
+    manager.prewarm();
+    const win = manager.window;
+    assert.equal(win.options.title, "Асистент");
+    win.contentsListeners.get("did-finish-load")();
+    assert.equal(win.title, "Асистент");
+    win.contentsListeners.get("context-menu")({}, { selectionText: "текст" });
+    assert.deepEqual(localizedMenus.at(-1), [{ role: "copy", label: "Копіювати" }]);
+
+    uiLanguage = "en";
+    manager.refreshLocalizedUi();
+    assert.equal(win.title, "Assistant");
+    win.contentsListeners.get("context-menu")({}, { selectionText: "text" });
+    assert.deepEqual(localizedMenus.at(-1), [{ role: "copy", label: "Copy" }]);
+
+    // Safe no-op once the window is destroyed.
+    win.destroyed = true;
+    uiLanguage = "uk";
+    manager.refreshLocalizedUi();
+    assert.equal(win.title, "Assistant");
+  } finally {
+    uiLanguage = "en";
+    localizedMenus.length = 0;
+  }
 });

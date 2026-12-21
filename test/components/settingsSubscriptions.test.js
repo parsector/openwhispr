@@ -86,6 +86,7 @@ test("SettingsProvider owns initialization and external synchronization once", a
           chineseScriptPreference: "as-transcribed",
           uiLanguage: "en",
           keepLocalModelLoaded: true,
+          unloadTranscriptionModelWhenIdle: false,
           notificationsEnabled: true,
           notifyMeetingDetection: true,
           notifyCalendarReminders: true,
@@ -106,6 +107,20 @@ test("SettingsProvider owns initialization and external synchronization once", a
             useDictationAgent: state.useDictationAgent,
             dictationAgentMode: state.dictationAgentMode,
             dictationAgentModel: state.dictationAgentModel,
+          };
+        }
+        export function selectDictationSpeechPrefs(state) {
+          const model = state.useLocalWhisper
+            ? state.localTranscriptionProvider === "nvidia"
+              ? state.parakeetModel
+              : state.localTranscriptionProvider === "cohere"
+                ? state.cohereModel
+                : state.whisperModel
+            : "";
+          return {
+            useLocalWhisper: state.useLocalWhisper,
+            localTranscriptionProvider: state.localTranscriptionProvider,
+            model: model || undefined,
           };
         }
         globalThis.__settingsLifecycleStore = useSettingsStore;

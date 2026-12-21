@@ -70,6 +70,7 @@ import { MeetingTranscriptChat, SelectionBar } from "./MeetingTranscriptChat";
 import {
   dismissConnectionStartFailure,
   useMeetingRecordingStore,
+  useIsNoteDiarizing,
   mergeCommittedSpeakerRows,
   restoreSpeakerIdentityCache,
   getActiveRecordingSessionId,
@@ -266,6 +267,11 @@ interface NoteEditorProps {
   onExportTranscript?: (format: "txt" | "srt" | "json" | "md", recorderLabel?: string) => void;
   enhancement?: Enhancement;
   /** Runs a template, or an action that edits the summary, on this note. */
+  pendingSummaryAction?: ActionItem | null;
+  onQueuePendingSummary?: (noteId: number, action: ActionItem) => void;
+  onClearPendingSummary?: (noteId: number) => void;
+  sessionSharedMic?: boolean;
+  onSetSessionSharedMic?: (sharedMic: boolean) => void;
   onRunNoteAction?: (action: ActionItem) => void;
   onManageActions?: (kind: ActionKind) => void;
   actionProcessingState?: ActionProcessingState;
@@ -312,7 +318,11 @@ export default function NoteEditor({
   actionName,
   actionProgress,
   onCancelAction,
-  diarizationSessionId,
+  pendingSummaryAction,
+  onQueuePendingSummary,
+  onClearPendingSummary,
+  sessionSharedMic,
+  onSetSessionSharedMic,
   onLiveSpeakerLock,
   sessionDiarizationEnabled,
   sessionExpectedCount,
@@ -408,7 +418,41 @@ export default function NoteEditor({
   const [folderSearch, setFolderSearch] = useState("");
   const [isCreatingFolder, setIsCreatingFolder] = useState(false);
   const [newFolderName, setNewFolderName] = useState("");
-  const [isDiarizing, setIsDiarizing] = useState(false);
+  const isDiarizing = useIsNoteDiarizing(note.id);
+  const [localPendingSummariesByNote, setLocalPendingSummariesByNote] = useState<
+    Record<number, ActionItem>
+  >({});
+  const isPendingSummaryControlled =
+    onQueuePendingSummary !== undefined || onClearPendingSummary !== undefined;
+  const activePendingSummary = isPendingSummaryControlled
+    ? (pendingSummaryAction ?? null)
+    : (localPendingSummariesByNote[note.id] ?? null);
+  const queuePendingSummaryForNote = useCallback(
+    (targetNoteId: number, action: ActionItem) => {
+      if (onQueuePendingSummary) {
+        onQueuePendingSummary(targetNoteId, action);
+        return;
+      }
+      setLocalPendingSummariesByNote((prev) => ({ ...prev, [targetNoteId]: action }));
+    },
+    [onQueuePendingSummary]
+  );
+  const clearPendingSummaryForNote = useCallback(
+    (targetNoteId: number) => {
+      if (onClearPendingSummary) {
+        onClearPendingSummary(targetNoteId);
+        return;
+      }
+      setLocalPendingSummariesByNote((prev) => {
+        if (!(targetNoteId in prev)) return prev;
+        const next = { ...prev };
+        delete next[targetNoteId];
+        return next;
+      });
+    },
+    [onClearPendingSummary]
+  );
+  const isWaitingForSummaryDiarization = Boolean(activePendingSummary && isDiarizing);
   const [shareDialogOpen, setShareDialogOpen] = useState(false);
   const [shareIntent, setShareIntent] = useState<"open" | "copy-link">("open");
   const [membersDialogOpen, setMembersDialogOpen] = useState(false);
@@ -851,7 +895,6 @@ export default function NoteEditor({
         setChatMode("hidden");
         setChatDraft("");
         setDiarizedSegments(null);
-        setIsDiarizing(false);
         setSpeakerMappings({});
         let reviewTarget: { noteId?: number; rowId?: string } | null = null;
         try {
@@ -930,16 +973,6 @@ export default function NoteEditor({
     }
   }, [note.title]);
 
-  const prevRecordingForDiarizationRef = useRef(false);
-  useEffect(() => {
-    if (prevRecordingForDiarizationRef.current && !isRecording && diarizationSessionId) {
-      const cancelScheduledUpdate = scheduleUiUpdate(() => setIsDiarizing(true));
-      prevRecordingForDiarizationRef.current = isRecording;
-      return cancelScheduledUpdate;
-    }
-    prevRecordingForDiarizationRef.current = isRecording;
-  }, [diarizationSessionId, isRecording, scheduleUiUpdate]);
-
   // Persistence happens in meetingRecordingStore's module-level listener
   // (#1495); this only mirrors a published result into the rendered note's UI.
   const completedDiarization = useMeetingRecordingStore((s) => s.completedDiarization);
@@ -948,12 +981,51 @@ export default function NoteEditor({
     // Consume so a remount can't repaint this overlay over newer edits; the
     // transcript itself is already persisted.
     useMeetingRecordingStore.setState({ completedDiarization: null });
-    setIsDiarizing(false);
 
     const enriched = completedDiarization.segments;
     if (enriched.length === 0) return;
     setDiarizedSegments(enriched);
   }, [completedDiarization, note.id, setDiarizedSegments]);
+  // If the user requested a summary while diarization was in flight, run it once
+  // speaker labels finish finalizing so placeholder names aren't baked into the summary.
+  useEffect(() => {
+    if (
+      !activePendingSummary ||
+      isDiarizing ||
+      completedDiarization?.noteId === note.id ||
+      isRecording ||
+      isProcessing ||
+      isActionRunning ||
+      !canEditNote
+    ) {
+      return;
+    }
+    clearPendingSummaryForNote(note.id);
+    onRunNoteAction?.(activePendingSummary);
+  }, [
+    activePendingSummary,
+    canEditNote,
+    clearPendingSummaryForNote,
+    completedDiarization?.noteId,
+    isActionRunning,
+    isDiarizing,
+    isProcessing,
+    isRecording,
+    note.id,
+    onRunNoteAction,
+  ]);
+
+  const requestNoteAction = useCallback(
+    (action: ActionItem) => {
+      const isSummaryAction = action.kind === "template" || action.output === "summary";
+      if (isDiarizing && isSummaryAction) {
+        queuePendingSummaryForNote(note.id, action);
+        return;
+      }
+      onRunNoteAction?.(action);
+    },
+    [isDiarizing, note.id, onRunNoteAction, queuePendingSummaryForNote]
+  );
 
   const persistDisplaySegments = useCallback(
     async (nextSegments: TranscriptSegment[], updateOverlay = true) => {
@@ -975,7 +1047,10 @@ export default function NoteEditor({
 
   const commitSpeakerCorrection = useCallback(
     async (request: {
-      type: "apply" | "split" | "undo";
+      type: "apply" | "split" | "splitTurn" | "undo";
+      splitIndex?: number;
+      expectedText?: string;
+      newSpeaker?: string;
       id: string;
       scope?: "row" | "selected" | "cluster";
       rowIds?: string[];
@@ -1048,13 +1123,19 @@ export default function NoteEditor({
             await persistLiveTranscript();
           }
         } else {
+          const changesStructure =
+            request.type === "splitTurn" ||
+            (request.type === "undo" &&
+              result.affectedRowIds?.some((id) => !committed.some((r) => r.id === id)));
           setDiarizedSegments(
-            restoreTranscriptSpeakerRows(
-              before,
-              committed,
-              speakerScopeNoteRef.current,
-              result.affectedRowIds || []
-            )
+            changesStructure
+              ? committed
+              : restoreTranscriptSpeakerRows(
+                  before,
+                  committed,
+                  speakerScopeNoteRef.current,
+                  result.affectedRowIds || []
+                )
           );
         }
         if (
@@ -1113,20 +1194,27 @@ export default function NoteEditor({
         (row) => row.speaker === speakerId && (!recorderName || row.recorderName === recorderName)
       );
       if (!anchor) return;
-      const rowIds = rows
-        .filter(
-          (row) =>
-            row.speaker === speakerId &&
-            row.diarizationRunId === anchor.diarizationRunId &&
-            (!recorderName || row.recorderName === recorderName)
-        )
+      const cluster = rows.filter(
+        (row) =>
+          row.speaker === speakerId &&
+          row.diarizationRunId === anchor.diarizationRunId &&
+          (!recorderName || row.recorderName === recorderName)
+      );
+      const hasUnlocked = cluster.some((row) => !row.speakerLocked);
+      const mixed = new Set(cluster.map((row) => row.speakerName)).size > 1;
+      const rowIds = cluster
+        .filter((row) => {
+          if (hasUnlocked) return !row.speakerLocked;
+          if (!mixed) return true;
+          return profileId != null && row.suggestedProfileId === profileId;
+        })
         .map((row) => row.id);
+      if (!rowIds.length) return;
       const separateRecorderSession =
-        !!recorderName &&
         rowIds.length !==
-          rows.filter(
-            (row) => row.speaker === speakerId && row.diarizationRunId === anchor.diarizationRunId
-          ).length;
+        rows.filter(
+          (row) => row.speaker === speakerId && row.diarizationRunId === anchor.diarizationRunId
+        ).length;
       await commitSpeakerCorrection({
         type: "apply",
         id: crypto.randomUUID(),
@@ -1263,6 +1351,78 @@ export default function NoteEditor({
       selectedSegmentIds,
     ]
   );
+
+  // Every roster gesture uses the same transaction, admission checks and
+  // action log as the row correction menu.
+  const rosterActions: Partial<React.ComponentProps<typeof MeetingTranscriptChat>> = canEditNote
+    ? {
+        onAssignSegment: (id, name, email, profileId) =>
+          handleAssignSpeakerScope("row", id, name, profileId, email),
+        onAssignSegmentCluster: (id, target) =>
+          void commitSpeakerCorrection({
+            type: "apply",
+            id: crypto.randomUUID(),
+            scope: "row",
+            rowIds: [id],
+            newSpeaker: target.speakerId,
+            name: target.isMapped ? correctionDisplayName(target.displayName) : null,
+          }),
+        onRenameRosterEntry: (entry, name, email, profileId) =>
+          void commitSpeakerCorrection({
+            type: "apply",
+            id: crypto.randomUUID(),
+            scope: "selected",
+            rowIds: entry.segmentIds,
+            name: correctionDisplayName(name),
+            email,
+            profileId,
+          }),
+        onMergeSpeakers: (speakerId, target) => {
+          const rowIds = displaySegments
+            .filter((r) => r.speaker === speakerId && !r.speakerLocked)
+            .map((r) => r.id);
+          if (rowIds.length)
+            void commitSpeakerCorrection({
+              type: "apply",
+              id: crypto.randomUUID(),
+              scope: "selected",
+              rowIds,
+              name: target.isMapped ? correctionDisplayName(target.displayName) : null,
+              newSpeaker: target.speakerId,
+            });
+        },
+        onMergeRosterEntry: (entry, target) => {
+          const rowIds = displaySegments
+            .filter((r) => entry.segmentIds.includes(r.id) && !r.speakerLocked)
+            .map((r) => r.id);
+          if (rowIds.length)
+            void commitSpeakerCorrection({
+              type: "apply",
+              id: crypto.randomUUID(),
+              scope: "selected",
+              rowIds,
+              name: target.isMapped ? correctionDisplayName(target.displayName) : null,
+              newSpeaker: target.speakerId,
+            });
+        },
+        onSplitSegment:
+          isRecording || isDiarizing
+            ? undefined
+            : (rowId, splitIndex, second) => {
+                const original = displaySegments.find((row) => row.id === rowId);
+                if (!original) return;
+                void commitSpeakerCorrection({
+                  type: "splitTurn",
+                  id: crypto.randomUUID(),
+                  rowIds: [rowId],
+                  expectedText: original.text,
+                  splitIndex,
+                  newSpeaker: second.speakerId,
+                  name: second.isMapped ? correctionDisplayName(second.speakerName) : null,
+                });
+              },
+      }
+    : {};
 
   const handleUndoSpeakerCorrection = useCallback(
     async (correctionId: string) => {
@@ -1452,9 +1612,18 @@ export default function NoteEditor({
       }
       // Uncover the summary the action rewrites; a docked chat already sits beside it.
       if (chatMode === "floating") closeChat();
-      onRunNoteAction?.(action);
+      requestNoteAction(action);
     },
-    [chatMode, closeChat, handleChatAction, note.id, onFlushPendingSaves, onRunNoteAction, t, toast]
+    [
+      chatMode,
+      closeChat,
+      handleChatAction,
+      note.id,
+      onFlushPendingSaves,
+      requestNoteAction,
+      t,
+      toast,
+    ]
   );
   const offersActions =
     !isLiveTranscript &&
@@ -1883,7 +2052,7 @@ export default function NoteEditor({
                       <TemplatePicker
                         templates={templates}
                         current={noteTemplate}
-                        onRun={(template) => onRunNoteAction?.(template)}
+                        onRun={(template) => requestNoteAction(template)}
                         onManage={() => onManageActions?.("template")}
                         disabled={isActionRunning}
                         alignTo={summaryTabRef}
@@ -2134,10 +2303,13 @@ export default function NoteEditor({
                   sessionDiarizationEnabled={sessionDiarizationEnabled}
                   sessionExpectedCount={sessionExpectedCount}
                   userTouchedStepper={userTouchedStepper}
+                  sessionSharedMic={sessionSharedMic}
+                  onSetSessionSharedMic={canEditNote ? onSetSessionSharedMic : undefined}
                   onSetSessionDiarizationEnabled={
                     canEditNote ? onSetSessionDiarizationEnabled : undefined
                   }
                   onSetSessionExpectedCount={canEditNote ? onSetSessionExpectedCount : undefined}
+                  {...rosterActions}
                   onMapSpeaker={canEditNote ? handleMapSpeaker : undefined}
                   onAssignSpeakerScope={canEditNote ? handleAssignSpeakerScope : undefined}
                   onSplitCluster={canEditNote && !isRecording ? handleSplitCluster : undefined}
@@ -2162,10 +2334,13 @@ export default function NoteEditor({
                   sessionDiarizationEnabled={sessionDiarizationEnabled}
                   sessionExpectedCount={sessionExpectedCount}
                   userTouchedStepper={userTouchedStepper}
+                  sessionSharedMic={sessionSharedMic}
+                  onSetSessionSharedMic={canEditNote ? onSetSessionSharedMic : undefined}
                   onSetSessionDiarizationEnabled={
                     canEditNote ? onSetSessionDiarizationEnabled : undefined
                   }
                   onSetSessionExpectedCount={canEditNote ? onSetSessionExpectedCount : undefined}
+                  {...rosterActions}
                   onMapSpeaker={canEditNote ? handleMapSpeaker : undefined}
                   onAssignSpeakerScope={canEditNote ? handleAssignSpeakerScope : undefined}
                   onSplitCluster={canEditNote && !isRecording ? handleSplitCluster : undefined}
@@ -2232,10 +2407,33 @@ export default function NoteEditor({
             )}
           </div>
           <ActionProcessingOverlay
-            state={actionProcessingState ?? "idle"}
-            actionName={actionName ?? null}
+            state={
+              isWaitingForSummaryDiarization ? "processing" : (actionProcessingState ?? "idle")
+            }
+            actionName={
+              isWaitingForSummaryDiarization && activePendingSummary
+                ? (getActionName(activePendingSummary, t) ?? actionName ?? null)
+                : (actionName ?? null)
+            }
+            statusLabel={
+              isWaitingForSummaryDiarization
+                ? t("notes.speaker.waitingForSpeakersBeforeSummary")
+                : null
+            }
             progress={actionProgress ?? null}
-            onCancel={onCancelAction}
+            onRunNow={
+              isWaitingForSummaryDiarization && activePendingSummary && canEditNote
+                ? () => {
+                    clearPendingSummaryForNote(note.id);
+                    onRunNoteAction?.(activePendingSummary);
+                  }
+                : undefined
+            }
+            onCancel={
+              isWaitingForSummaryDiarization
+                ? () => clearPendingSummaryForNote(note.id)
+                : onCancelAction
+            }
           />
           <div
             className="absolute bottom-0 left-0 right-0 h-20 pointer-events-none"
@@ -2290,7 +2488,7 @@ export default function NoteEditor({
                   savedTemplateId={note.enhancement_template_id}
                   templates={templates}
                   disabled={isActionRunning}
-                  onRun={(template) => onRunNoteAction?.(template)}
+                  onRun={(template) => requestNoteAction(template)}
                   onManage={() => onManageActions?.("template")}
                 />
               )

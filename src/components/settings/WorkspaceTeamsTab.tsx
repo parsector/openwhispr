@@ -42,7 +42,7 @@ export default function WorkspaceTeamsTab({
   // decides what pressing it does.
   const canCreate = teamCreationFor(workspace) !== "unavailable";
 
-  // The one place that decides what Create does: the form, or the paywall below Business.
+  // Recheck the workspace entitlement before opening the form.
   const openCreate = (): void => {
     const creation = teamCreationFor(workspace);
     if (creation === "allowed") setCreateOpen(true);

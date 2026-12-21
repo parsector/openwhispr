@@ -18,7 +18,7 @@ on:
         type: string
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   build:
@@ -78,6 +78,7 @@ jobs:
           path: meeting-aec-helper-${{ matrix.platform }}-${{ matrix.arch }}.*
 
       - name: Create or update release
+        if: false # Helper releases are disabled in the fork.
         uses: softprops/action-gh-release@v3
         with:
           tag_name: meeting-aec-helper-v${{ inputs.version || '1.0.0' }}

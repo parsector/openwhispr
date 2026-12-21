@@ -5,7 +5,7 @@ import {
   BarChart3,
   MessageSquare,
   NotebookPen,
-  BookOpen,
+  Pencil,
   Upload,
   Blocks,
   Clock,
@@ -55,7 +55,7 @@ export function useControlPanelNavItems(): ControlPanelNavItem[] {
     ...(policyActionsAllowed
       ? [{ id: "upload" as const, label: t("sidebar.upload"), icon: Upload }]
       : []),
-    { id: "dictionary", label: t("sidebar.dictionary"), icon: BookOpen },
+    { id: "dictionary", label: t("sidebar.writing"), icon: Pencil },
     { id: "integrations", label: t("sidebar.integrations"), icon: Blocks },
   ];
 }

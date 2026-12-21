@@ -143,32 +143,43 @@ guard CommandLine.arguments.count > pidArgumentIndex,
 
 monitoredPid = targetPid
 
-// Reports the target's window rect so the caller can tell which display the user
-// is working on. Asks the window server rather than accessibility on purpose:
-// AXFocusedWindow is unavailable in exactly the apps whose accessibility tree
-// stays dormant (Chromium), and window bounds need no Screen Recording
-// permission — only window *titles* do.
+// Reports the target's frontmost window rect so the caller can tell which
+// display the user is working on. Asks the window server rather than
+// accessibility on purpose: AXFocusedWindow is unavailable in exactly the apps
+// whose accessibility tree stays dormant (Chromium), and window bounds need no
+// Screen Recording permission — only window *titles* do.
 if windowBoundsMode {
+    let minimumContentWindowSide = 120.0
+    let minimumVisibleAlpha = 0.01
     let options: CGWindowListOption = [.optionOnScreenOnly, .excludeDesktopElements]
     let windows = CGWindowListCopyWindowInfo(options, kCGNullWindowID) as? [[String: Any]] ?? []
-    // Largest window rather than frontmost: layer 0 still includes the full-width
-    // toolbar strips Arc-family browsers float above their content, and one of
-    // those spanning another display would name the wrong screen.
-    var best: (x: Int, y: Int, width: Int, height: Int, area: Double)?
+    // CGWindowListCopyWindowInfo is front-to-back; pick the frontmost visible
+    // content window (>= 120pt) and skip invisible helper or toolbar strips.
+    var frontmostContent: (x: Int, y: Int, width: Int, height: Int)?
+    var fallbackLargest: (x: Int, y: Int, width: Int, height: Int, area: Double)?
     for window in windows {
         guard let ownerPid = window[kCGWindowOwnerPID as String] as? pid_t, ownerPid == targetPid,
               let layer = window[kCGWindowLayer as String] as? Int, layer == 0,
               let bounds = window[kCGWindowBounds as String] as? [String: Any],
               let x = bounds["X"] as? Double, let y = bounds["Y"] as? Double,
-              let width = bounds["Width"] as? Double, let height = bounds["Height"] as? Double
+              let width = bounds["Width"] as? Double, let height = bounds["Height"] as? Double,
+              x.isFinite, y.isFinite, width.isFinite, height.isFinite, width >= 1, height >= 1
         else { continue }
+        let alpha = window[kCGWindowAlpha as String] as? Double ?? 1.0
+        guard alpha > minimumVisibleAlpha else { continue }
+
+        let candidate = (Int(x), Int(y), Int(width), Int(height))
+        if width >= minimumContentWindowSide && height >= minimumContentWindowSide {
+            frontmostContent = candidate
+            break
+        }
         let area = width * height
-        if area > (best?.area ?? 0) {
-            best = (Int(x), Int(y), Int(width), Int(height), area)
+        if area > (fallbackLargest?.area ?? 0) {
+            fallbackLargest = (candidate.0, candidate.1, candidate.2, candidate.3, area)
         }
     }
 
-    guard let window = best else {
+    guard let window = frontmostContent ?? fallbackLargest.map({ ($0.x, $0.y, $0.width, $0.height) }) else {
         writeOutput("NO_WINDOW")
         exit(1)
     }
@@ -179,14 +190,13 @@ if windowBoundsMode {
 // Names the target app and the page a browser shows, so dictation cleanup can
 // match the tone to where the text goes. The window title comes from
 // accessibility, which needs no Screen Recording permission (only window
-// server titles do); the page URL comes from the focused element's web area,
-// which Safari exposes and Chromium exposes once its tree is awake. Only the
-// URL's host is printed. Anything unreadable is left out.
+// server titles do). The page URL comes from the window, which Chromium names
+// even while its tree is dormant, else from the focused element's web area.
+// Only the URL's host is printed. Anything unreadable is left out.
 if appContextMode {
-    if let app = NSRunningApplication(processIdentifier: targetPid) {
-        if let name = app.localizedName { writeTextOutput("APP_NAME", name) }
-        if let bundleId = app.bundleIdentifier { writeTextOutput("BUNDLE_ID", bundleId) }
-    }
+    let runningApp = NSRunningApplication(processIdentifier: targetPid)
+    if let name = runningApp?.localizedName { writeTextOutput("APP_NAME", name) }
+    if let bundleId = runningApp?.bundleIdentifier { writeTextOutput("BUNDLE_ID", bundleId) }
 
     // Set on the system-wide element, the timeout covers every element read
     // below, so a busy app can't hold the dictation for the 6 s default.
@@ -198,13 +208,31 @@ if appContextMode {
             ? value : nil
     }
 
-    if let window = attribute(app, kAXFocusedWindowAttribute),
-       let title = attribute(window as! AXUIElement, kAXTitleAttribute) as? String,
+    let window = attribute(app, kAXFocusedWindowAttribute).map { $0 as! AXUIElement }
+    if let title = window.flatMap({ attribute($0, kAXTitleAttribute) }) as? String,
        !title.isEmpty {
         writeTextOutput("WINDOW_TITLE", title)
     }
 
-    var element = attribute(app, kAXFocusedUIElementAttribute).map { $0 as! AXUIElement }
+    // Document apps put a file URL here.
+    if let document = window.flatMap({ attribute($0, kAXDocumentAttribute) }) as? String,
+       let url = URL(string: document), url.scheme == "http" || url.scheme == "https",
+       let host = url.host {
+        writeOutput("URL_HOST:\(host)")
+        exit(0)
+    }
+
+    // The first read after Safari opens gets no answer but wakes it. Other apps
+    // may never answer, and waiting on them would hold up the dictation.
+    var focused = attribute(app, kAXFocusedUIElementAttribute)
+    if runningApp?.bundleIdentifier?.hasPrefix("com.apple.Safari") == true {
+        for _ in 0..<5 where focused == nil {
+            usleep(30_000)
+            focused = attribute(app, kAXFocusedUIElementAttribute)
+        }
+    }
+
+    var element = focused.map { $0 as! AXUIElement }
     for _ in 0..<40 {
         guard let current = element else { break }
         if elementRole(current) == "AXWebArea" {

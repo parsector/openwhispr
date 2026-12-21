@@ -40,7 +40,10 @@ jest.mock('@/store/useTranscriptStore', () => ({
     getState: () => ({ isLoaded: true, transcripts: [], addTranscript: mockSave }),
   },
 }));
-
+jest.mock('@/lib/productEvents', () => ({
+  captureDictationContext: jest.fn(),
+  recordDictationCompleted: jest.fn(),
+}));
 jest.mock('../../../modules/app-group-storage/src', () => ({
   AppGroupStorage: { getAppGroupContainerPath: () => '/group' },
 }));
@@ -450,6 +453,7 @@ describe('drainKeyboardDirectOutbox', () => {
         text: 'send it to my email',
         originalText: 'send it to my email',
         provider: 'local',
+        localOnly: true,
         requestContext: 'keyboard',
         keyboardTone: 'formal',
         duration: 4,

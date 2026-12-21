@@ -23,7 +23,7 @@ on:
         type: string
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   build:
@@ -71,7 +71,7 @@ jobs:
           path: windows-key-listener-win32-x64.zip
 
       - name: Create or update release
-        if: github.event_name != 'pull_request'
+        if: false # Helper releases are disabled in the fork.
         uses: softprops/action-gh-release@v3
         with:
           tag_name: windows-key-listener-v${{ inputs.version || '1.0.0' }}

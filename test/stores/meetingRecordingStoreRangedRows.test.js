@@ -299,3 +299,52 @@ test("a delayed local final uses the evidence retained for its outstanding decod
   assert.equal(rows()[0].speaker, "speaker_0");
   assert.equal(rows()[0].speakerName, "Ana");
 });
+
+test("a single live turn correction survives re-identification and cluster renames without claiming other turns", async (t) => {
+  const { store, identify, final, rows } = await startMeeting(t);
+  identify(A(T, T + 6500));
+  final({
+    text: "Hey Chad, ready to ship?",
+    source: "system",
+    timestamp: T + 500,
+    endTimestamp: T + 3500,
+  });
+  final({
+    text: "Yeah, push it now.",
+    source: "system",
+    timestamp: T + 3800,
+    endTimestamp: T + 6500,
+  });
+
+  // Name speaker_0 "Josh" across the cluster first.
+  store.lockSpeaker("speaker_0", "Josh");
+  assert.equal(rows()[0].speakerName, "Josh");
+  assert.equal(rows()[0].speakerLocked, true);
+  assert.equal(rows()[1].speakerName, "Josh");
+  const chadTurnId = rows()[1].id;
+  store.assignLiveSpeakerRows(new Set([chadTurnId]), "Chad");
+  assert.equal(rows()[1].timestamp, T + 3800);
+  assert.equal(rows()[1].endTimestamp, T + 6500);
+  assert.equal(rows()[0].speaker, "speaker_0");
+  assert.equal(rows()[0].speakerName, "Josh");
+  assert.equal(rows()[1].speaker, "speaker_0");
+  assert.equal(rows()[1].speakerName, "Chad");
+  assert.equal(rows()[1].speakerLocked, true);
+  assert.equal(rows()[1].speakerLockSource, "user");
+
+  // Subsequent speaker_0 identifications or cluster-wide rename ("Josh" -> "Joshua") never clobber Chad's turn!
+  identify(A(T + 3500, T + 6600, "Josh"));
+  store.lockSpeaker("speaker_0", "Joshua");
+  assert.equal(rows()[0].speakerName, "Joshua");
+  assert.equal(rows()[1].speakerName, "Chad");
+  assert.equal(rows()[1].speaker, "speaker_0");
+
+  // The row correction does not train the whole cluster.
+  final({
+    text: "And ping QA once deployed.",
+    source: "system",
+    timestamp: T + 7200,
+  });
+  assert.equal(rows()[2].speakerName, "Joshua");
+  assert.equal(rows()[2].speaker, "speaker_0");
+});

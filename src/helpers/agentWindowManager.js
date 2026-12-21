@@ -1,5 +1,6 @@
 const { BrowserWindow, Menu, screen } = require("electron");
 const debugLogger = require("./debugLogger");
+const { i18nMain } = require("./i18nMain");
 const DragManager = require("./dragManager");
 const { isFromWindow } = require("./ipcSender");
 const { slackWindowTitle } = require("./connectors/slackWindowTitle");
@@ -73,6 +74,13 @@ class AgentWindowManager {
     return this.voiceState === "recording";
   }
 
+  // A take reads the selection itself, and a focused window takes the copy and
+  // paste keys meant for the app behind it. Merely open, it is in nobody's way.
+  blocksSelectionTransforms() {
+    const win = this.window;
+    return this.voiceState !== "idle" || Boolean(win && !win.isDestroyed() && win.isFocused());
+  }
+
   prewarm() {
     this._ensureWindow();
   }
@@ -87,7 +95,7 @@ class AgentWindowManager {
     const win = this._ensureWindow();
     const external = !(win.isVisible() && win.isFocused());
     let targetPidPromise;
-    if (external) {
+    if (external && !this.isRecording()) {
       targetPidPromise = windowManager.textEditMonitor?.captureTargetPid?.();
       void windowManager.selectionManager?.captureTarget?.({ force: true });
       this._readSlackTitle(targetPidPromise);
@@ -218,6 +226,7 @@ class AgentWindowManager {
     const wasRecording = this.isRecording();
     this.voiceState = state;
     this.windowManager.syncUserRecording();
+    this.windowManager.onAgentVoiceStateChanged?.(state);
     // The dictation window's own starts (a pill click, its menu) never pass
     // through main's hotkey guard, so it is told when the agent holds the mic.
     const main = this.windowManager.mainWindow;
@@ -226,11 +235,18 @@ class AgentWindowManager {
     }
   }
 
+  refreshLocalizedUi() {
+    if (this.window && !this.window.isDestroyed()) {
+      this.window.setTitle(i18nMain.t("agentWindow.title"));
+    }
+  }
+
   _ensureWindow() {
     if (this.window) return this.window;
     const win = new BrowserWindow({
       ...AGENT_WINDOW_CONFIG,
       ...AGENT_LAYOUT_SIZES.pill,
+      title: i18nMain.t("agentWindow.title"),
       // A macOS panel stays focusable from creation: making it focusable later
       // needs show(), which activates the app and can slide to another Space.
       focusable: this.platform === "darwin",
@@ -239,9 +255,14 @@ class AgentWindowManager {
     this.ready = false;
     win.setContentProtection(true);
     this.windowManager.registerExternalLinkHandlers(win, false);
+    win.webContents.on("did-finish-load", () => {
+      if (this.window === win) this.refreshLocalizedUi();
+    });
     win.webContents.on("context-menu", (_event, params) => {
       if (params?.selectionText?.trim()) {
-        Menu.buildFromTemplate([{ role: "copy" }]).popup({ window: win });
+        Menu.buildFromTemplate([{ role: "copy", label: i18nMain.t("common.copy") }]).popup({
+          window: win,
+        });
       }
     });
     win.on("close", (event) => {
@@ -351,7 +372,21 @@ class AgentWindowManager {
     this._place(display);
     WindowPositionUtil.setupAlwaysOnTop(win);
     win.showInactive();
+    if (this.platform === "win32") this._restoreWin32Clicks();
     win.moveTop?.();
+  }
+
+  // hide() also hides Chromium's child input window, and showInactive() does
+  // not bring it back, so this unfocusable window eats every button press
+  // until something resizes it (see windowManager's
+  // _restoreWin32MainWindowClicks). A take that stays in the pill, such as a
+  // selection edit, never resizes it, which left its × dead: nudge the width
+  // and put it back. The requested bounds, not getBounds(), so fractional DPI
+  // rounding never grows the window.
+  _restoreWin32Clicks() {
+    const bounds = this._bounds(this._windowDisplay());
+    this.window.setBounds({ ...bounds, width: bounds.width + 1 });
+    this.window.setBounds(bounds);
   }
 
   // The title of the Slack window the latest press was over (or a wake word

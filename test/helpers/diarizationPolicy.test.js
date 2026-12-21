@@ -11,6 +11,8 @@ const {
   resolveClusterThreshold,
   dropNegligibleClusters,
   isCollapsedDiarization,
+  cutRemoteEcho,
+  consolidateClusters, reserveProfiles,
 } = require("../../src/helpers/diarizationPolicy");
 
 // 0.55 is tuned for short clean audio; on a 73-minute single-mic voice memo one
@@ -306,4 +308,70 @@ test("interviews, podcasts and lectures dominated by one voice keep their labels
 test("characterization: a listener who only backchannels beside a dominant speaker reads as collapsed", () => {
   const segments = [...cluster("speaker_0", 100, 10), ...cluster("speaker_1", 30, 1.8)];
   assert.equal(isCollapsedDiarization(segments), true);
+});
+
+const dot = (a, b) => a.reduce((sum, value, i) => sum + value * b[i], 0);
+
+const runAdvice = (centroids, count, opts) => consolidateClusters(
+  [...cluster("a",10,8),...cluster("b",7,8),...cluster("quiet",1,1)],count,null,
+  {extractClusterCentroids: async()=>centroids,cosineSimilarity:dot},undefined,opts);
+
+for (const count of [1,2,3]) {
+  test("advice of " + count + " preserves distinct, voiceless and quiet clusters", async () => {
+    for (const vectors of [[],[["a",[1,0]]],[["a",[1,0]],["b",[0,1]]],
+      [["a",[1,0]],["b",[0.8,0.6]],["quiet",[-0.75,0.66]]]]) {
+      const result = await runAdvice(new Map(vectors),count);
+      assert.equal(result.finalCount,3);
+      assert.deepEqual(speakersOf(result.segments),["a","b","quiet"]);
+    }
+  });
+}
+test("a near tie cannot chain a third speaker into a mutual match",async()=>{
+  const result = await runAdvice(new Map([["a",[1,0]],["b",[0.99,0.14]],["quiet",[0.98,0.2]]]),1);
+  assert.equal(result.finalCount,3);
+});
+test("distinct enrolled or live voices veto consolidation even for similar centroids",async()=>{
+  const a=[1,0], b=[0.99,0.14];
+  for (const options of [{profiles:[{embedding:a,voice_usable:1},{embedding:b,voice_usable:1}]},
+    {liveSpeakerState:{first:{embedding:a},second:{embedding:b}}}]) {
+    const result = await runAdvice(new Map([["a",a],["b",b]]),1,options);
+    assert.deepEqual(speakersOf(result.segments),["a","b","quiet"]);
+  }
+});
+test("one-to-one candidate ownership respects locks, normalized names and ambiguity",()=>{
+  const profiles=[{profile:{id:1,display_name:"Ada"},voice:[1,0]}, {profile:{id:2,display_name:"Bob"},voice:[0,1]}];
+  const rows=["a","b","c"].map(speaker=>({speaker}));
+  const choose=(vectors,locks=[])=> [...reserveProfiles([...rows,...locks],vectors,profiles,dot,0.08)];
+  assert.deepEqual(choose({a:[0.9,0],b:[0.55,0],c:[0,0.8]}),[["a",1],["c",2]]);
+  assert.deepEqual(choose({a:[0.55,0],b:[0.53,0]}),[]);
+  assert.deepEqual(choose({a:[0.8,0],b:[0,0.99]},[{speakerLocked:true,speakerName:" ADA ",speakerAssignment:{profileId:2}}]),[]);
+});
+
+test("remote speech is cut only from mic voices that match a remote one", () => {
+  const segments = [
+    { start: 0, end: 8, speaker: "room" },
+    { start: 9.8, end: 20.3, speaker: "echo" },
+    { start: 14, end: 16, speaker: "room" },
+    { start: 22, end: 40.2, speaker: "echo" },
+  ];
+  const centroids = new Map([
+    ["room", [0.57, 0.82]],
+    ["echo", [0.69, 0.72]],
+  ]);
+  const remoteTurns = [
+    { start: 10, end: 20, speaker: "speaker_0" },
+    { start: 30, end: 40, speaker: "speaker_0" },
+  ];
+  const dot = (a, b) => a.reduce((sum, value, i) => sum + value * b[i], 0);
+
+  // The last turn opens with 8 s the remote side never said: someone in the
+  // room, clustered together with the echo.
+  assert.deepEqual(
+    cutRemoteEcho(segments, centroids, { remoteTurns, remoteVoices: [[1, 0]], similarity: dot }),
+    [segments[0], segments[2], { start: 22, end: 30, speaker: "echo" }]
+  );
+  assert.deepEqual(
+    cutRemoteEcho(segments, centroids, { remoteTurns, remoteVoices: [], similarity: dot }),
+    segments
+  );
 });

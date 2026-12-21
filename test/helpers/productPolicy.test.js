@@ -14,6 +14,7 @@ test("generic cloud routes enforce backup and sharing policy while permitting er
     "/api/transcriptions/batch-create",
     "/api/transcriptions/create",
     "/api/snippets/batch-create",
+    "/api/skills/batch-create",
     "/api/conversations/messages",
     "/api/analytics/events/batch",
     "/api/activation/device",
@@ -24,6 +25,7 @@ test("generic cloud routes enforce backup and sharing policy while permitting er
   ])
     assert.equal(allowed(path, "POST", {}), false, path);
   assert.equal(allowed("/api/dictionary/update", "PATCH", {}), false);
+  assert.equal(allowed("/api/skills/update", "PATCH", {}), false);
   assert.equal(allowed("/api/v1/snippets/snippet-id", "PATCH", {}), false);
   assert.equal(allowed("/api/notes/note/share", "PATCH", { visibility: "link" }), false);
   assert.equal(allowed("/api/notes/note/share", "PATCH", { visibility: "private" }), true);
@@ -263,4 +265,26 @@ test("an Anthropic-only workspace blocks platform web search and gates screensho
   policy.features.agentEnabled = false;
   single[3].managedContext = { inferenceScope: "dictationAgent" };
   assert.equal(allowed("process-enterprise-reasoning", single), false);
+});
+
+test("Gemini Smart mode requires Gemini LLM permission while Verbatim only requires Gemini transcription", () => {
+  const policy = defaultDevicePolicy();
+  policy.transcription.allowedModes = ["providers"];
+  policy.transcription.allowedByokProviders = ["gemini"];
+  policy.llm.allowedModes = ["local"];
+  const snapshot = { success: true, managed: true, policy };
+  const allowed = (channel, args = []) =>
+    productOperationAllowed(snapshot, "1.12.7", channel, args);
+
+  assert.equal(allowed("proxy-gemini-transcription", [{ geminiMode: "verbatim" }]), true);
+  assert.equal(allowed("proxy-gemini-transcription", [{ geminiMode: "smart" }]), false);
+  assert.equal(allowed("gemini-streaming-start", [{ mode: "byok", geminiMode: "verbatim" }]), true);
+  assert.equal(allowed("gemini-streaming-start", [{ mode: "byok", geminiMode: "smart" }]), false);
+  assert.equal(allowed("gemini-streaming-warmup", [{ mode: "byok", geminiMode: "smart" }]), false);
+
+  policy.llm.allowedModes = ["local", "providers"];
+  policy.llm.allowedByokProviders = ["gemini"];
+  assert.equal(allowed("proxy-gemini-transcription", [{ geminiMode: "smart" }]), true);
+  assert.equal(allowed("gemini-streaming-start", [{ mode: "byok", geminiMode: "smart" }]), true);
+  assert.equal(allowed("gemini-streaming-warmup", [{ mode: "byok", geminiMode: "smart" }]), true);
 });

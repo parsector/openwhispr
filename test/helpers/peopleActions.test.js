@@ -22,7 +22,11 @@ function fixture(t) {
   let db;
   try { db = new DatabaseManager(); } catch (error) { skipOrFail(t, error); return null; }
   t.after(() => { db.db.close(); fs.rmSync(dir, { recursive: true, force: true }); });
-  const person = (name, byte) => db.upsertSpeakerProfile(name, null, Buffer.alloc(2048, byte));
+  // Seed the exact legacy bytes used in the erasure and undo assertions.
+  const person = (name, byte) => {
+    const { lastInsertRowid } = db.db.prepare("INSERT INTO speaker_profiles (display_name, embedding, embedding_version) VALUES (?, ?, ?)").run(name, Buffer.alloc(2048, byte), require("../../src/constants/speakerDetection.json").EMBEDDING_VERSION);
+    return db.db.prepare("SELECT * FROM speaker_profiles WHERE id = ?").get(lastInsertRowid);
+  };
   const note = (title, rows, mappings) => {
     const saved = db.saveNote(title, '', 'meeting');
     const id = (saved.note || saved).id;

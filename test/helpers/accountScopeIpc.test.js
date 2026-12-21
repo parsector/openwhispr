@@ -131,6 +131,7 @@ const electronStub = {
   clipboard: {},
   nativeImage: {},
   globalShortcut: {},
+  powerMonitor: { on: () => {} },
   utilityProcess: {},
   MessageChannelMain: class {},
 };
@@ -138,7 +139,7 @@ const electronStub = {
 Module._load = function loadWithMocks(request, parent, isMain) {
   if (request === "electron") return electronStub;
   if (request === "electron-updater") return { autoUpdater };
-  if (parent?.filename.endsWith("/affiliateLinks.js") && request === "./tokenStore") {
+  if (path.basename(parent?.filename ?? "") === "affiliateLinks.js" && request === "./tokenStore") {
     return { getState: () => ({ ...tokenState }) };
   }
   if (parent?.filename === handlersModulePath) {

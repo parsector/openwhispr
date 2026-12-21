@@ -7,6 +7,7 @@ const { normalizeUiLanguage } = require("./i18nMain");
 const secretCrypto = require("./secretCrypto");
 const { BYOK_API_KEYS, SECRET_STORE_KEYS_BY_ENV } = require("../config/secretKeys");
 const { broadcastToWindows } = require("./windowBroadcast");
+const { isValidTransformId } = require("./transformSlots");
 
 const SECRET_KEYS = Object.keys(SECRET_STORE_KEYS_BY_ENV);
 
@@ -24,9 +25,12 @@ const PERSISTED_KEYS = [
   "LOCAL_DICTATION_AGENT_MODEL",
   "LLAMA_GPU_BACKEND",
   "LLAMA_VULKAN_ENABLED",
+  "LLAMA_GPU_FAILED",
+  "LLAMA_GPU_FAILED_REASON",
   "DICTATION_KEY",
   "VOICE_AGENT_KEY",
   "TRANSLATION_KEY",
+  "TRANSFORM_HOTKEYS",
   "MEETING_KEY",
   "ACTIVATION_MODE",
   "FLOATING_ICON_AUTO_HIDE",
@@ -40,6 +44,7 @@ const PERSISTED_KEYS = [
   "WHISPER_GPU_FAILED_REASON_CUDA",
   "WHISPER_GPU_FAILED_REASON_VULKAN",
   "WHISPER_THREADS",
+  "WHISPER_UNLOAD_WHEN_IDLE",
   "TRANSCRIPTION_GPU_UUID",
   "INTELLIGENCE_GPU_UUID",
   "BEDROCK_REGION",
@@ -218,14 +223,19 @@ class EnvironmentManager {
     );
   }
 
-  _writeEnvFileAtomic(envPath) {
+  _writeEnvFileAtomic(envPath, uiLanguage) {
     // Concurrent write+rename pairs share the same .env.tmp path, and the
     // loser's rename throws ENOENT (#903).
-    envWriteQueue = envWriteQueue.catch(() => {}).then(() => this._writeEnvFile(envPath));
+    envWriteQueue = envWriteQueue
+      .catch(() => {})
+      .then(async () => {
+        await this._writeEnvFile(envPath, uiLanguage);
+        if (uiLanguage) process.env.UI_LANGUAGE = uiLanguage;
+      });
     return envWriteQueue;
   }
 
-  async _writeEnvFile(envPath) {
+  async _writeEnvFile(envPath, uiLanguage) {
     // Only strip plaintext secrets once migration has fully completed —
     // otherwise a partial-migration recovery can lose unencrypted secrets.
     const stripSecrets =
@@ -233,11 +243,14 @@ class EnvironmentManager {
     let envContent = "# OpenWhispr Environment Variables\n";
     for (const key of PERSISTED_KEYS) {
       if (stripSecrets && SECRET_KEY_SET.has(key)) continue;
-      if (!process.env[key]) continue;
-      let value =
-        key === "SELF_HOSTED_STT_HEADERS" && !process.env[key].startsWith("base64:")
-          ? `base64:${Buffer.from(process.env[key], "utf8").toString("base64")}`
-          : process.env[key];
+      let value = key === "UI_LANGUAGE" ? (uiLanguage ?? process.env[key]) : process.env[key];
+      if (!value) continue;
+      if (
+        (key === "SELF_HOSTED_STT_HEADERS" || key === "TRANSFORM_HOTKEYS") &&
+        !value.startsWith("base64:")
+      ) {
+        value = `base64:${Buffer.from(value, "utf8").toString("base64")}`;
+      }
       // A trailing line break (a pasted key) was always dropped when read back.
       value = value.replace(/[\r\n]+$/, "");
       if (!value) continue;
@@ -484,6 +497,58 @@ class EnvironmentManager {
     return result;
   }
 
+  getTransformHotkeys() {
+    let raw = this._getKey("TRANSFORM_HOTKEYS");
+    if (!raw) return {};
+    if (raw.startsWith("base64:")) {
+      try {
+        raw = Buffer.from(raw.slice("base64:".length), "base64").toString("utf8");
+      } catch {
+        return {};
+      }
+    }
+    try {
+      const parsed = JSON.parse(raw);
+      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {};
+      const result = {};
+      for (const [id, hotkey] of Object.entries(parsed)) {
+        if (!isValidTransformId(id) || typeof hotkey !== "string") continue;
+        const trimmed = hotkey.trim();
+        if (trimmed) result[id] = trimmed;
+      }
+      return result;
+    } catch {
+      return {};
+    }
+  }
+
+  saveTransformHotkeys(map) {
+    const cleaned = {};
+    if (map && typeof map === "object" && !Array.isArray(map)) {
+      for (const [id, hotkey] of Object.entries(map)) {
+        if (!isValidTransformId(id) || typeof hotkey !== "string") continue;
+        const trimmed = hotkey.trim();
+        if (trimmed) cleaned[id] = trimmed;
+      }
+    }
+    const serialized = Object.keys(cleaned).length > 0 ? JSON.stringify(cleaned) : "";
+    const result = this._saveKey("TRANSFORM_HOTKEYS", serialized);
+    this.saveAllKeysToEnvFile().catch(() => {});
+    return result;
+  }
+
+  saveTransformHotkey(transformId, hotkey) {
+    if (!isValidTransformId(transformId)) return { success: false };
+    const next = this.getTransformHotkeys();
+    const trimmed = typeof hotkey === "string" ? hotkey.trim() : "";
+    if (trimmed) {
+      next[transformId] = trimmed;
+    } else {
+      delete next[transformId];
+    }
+    return this.saveTransformHotkeys(next);
+  }
+
   getMeetingKey() {
     return this._getKey("MEETING_KEY");
   }
@@ -546,11 +611,15 @@ class EnvironmentManager {
     return language ? normalizeUiLanguage(language) : "";
   }
 
-  saveUiLanguage(language) {
+  async saveUiLanguage(language) {
     const normalized = normalizeUiLanguage(language);
-    const result = this._saveKey("UI_LANGUAGE", normalized);
-    this.saveAllKeysToEnvFile().catch(() => {});
-    return { ...result, language: normalized };
+    try {
+      await this._writeEnvFileAtomic(path.join(app.getPath("userData"), ".env"), normalized);
+      return { success: true, language: normalized };
+    } catch (error) {
+      debugLogger.warn("Failed to save UI language", { error }, "environment");
+      return { success: false, language: normalized };
+    }
   }
 
   async saveAllKeysToEnvFile() {

@@ -6,73 +6,56 @@ const { createRendererServer, installBrowserGlobals } = require("../lib/renderer
 
 async function load(t) {
   installBrowserGlobals(t);
-  const vite = await createRendererServer(t, { cachePrefix: "openwhispr-billing-ui-" });
-  return vite.ssrLoadModule("/components/settings/billing/BillingUi.tsx");
+  const vite = await createRendererServer(t, { cachePrefix: "openwhispr-help-controls-" });
+  return vite.ssrLoadModule("/components/settings/HelpControls.tsx");
 }
 
-async function loadTones(t) {
-  installBrowserGlobals(t);
-  const vite = await createRendererServer(t, { cachePrefix: "openwhispr-billing-tones-" });
-  return vite.ssrLoadModule("/components/settings/billing/billingTones.ts");
+test("the desktop has no billing components or billing tone module", async (t) => {
+  const ui = await load(t);
+  const fs = require("node:fs");
+  const path = require("node:path");
+  const directory = path.resolve(__dirname, "../../src/components/settings/billing");
+  assert.equal(fs.existsSync(directory), false);
+  assert.deepEqual(Object.keys(ui).sort(), [
+    "DetailRows",
+    "HelpBlock",
+    "HelpBox",
+    "HelpRow",
+    "PillButton",
+  ]);
+});
+
+for (const tone of ["neutral", "info", "warning", "destructive"]) {
+  test("Help renders no plan badge, banner or billing action for " + tone, async (t) => {
+    const ui = await load(t);
+    const html = renderToStaticMarkup(
+      createElement(
+        ui.HelpBlock,
+        {
+          title: "Help",
+          tone,
+          badge: { label: "Monthly", tone },
+          action: createElement(ui.PillButton, { variant: "primary" }, "Upgrade"),
+        },
+        createElement(ui.HelpBox, null, "Support")
+      )
+    );
+    assert.match(html, /Help/);
+    assert.match(html, /Support/);
+    assert.doesNotMatch(html, /Monthly|Upgrade|<button|role="(?:alert|status)"|ml-1\.5/);
+    assert.equal(ui.BillingBanner, undefined);
+    assert.equal(ui.PlanName, undefined);
+  });
 }
 
-const TONES = ["neutral", "info", "warning", "destructive"];
-
-test("tone classes are distinct per tone and name their token", async (t) => {
-  const ui = await loadTones(t);
-  const badges = TONES.map(ui.badgeToneClass);
-  assert.equal(new Set(badges).size, 4);
-  assert.match(ui.badgeToneClass("destructive"), /red/);
-  assert.match(ui.badgeToneClass("info"), /brand/);
-  assert.match(ui.titleToneClass("warning"), /amber/);
-  assert.match(ui.bannerToneClass("warning"), /amber/);
-});
-
-test("UsageMeterRow clamps percent to 0-100", async (t) => {
+test("no plan meter is exported and usage percentages cannot create one", async (t) => {
   const ui = await load(t);
-  const render = (percent) =>
-    renderToStaticMarkup(createElement(ui.UsageMeterRow, { label: "Words", value: "1", percent }));
-  assert.match(render(140), /width:100%/);
-  assert.match(render(-5), /width:0%/);
-  assert.match(render(40), /width:40%/);
-});
-
-test("BillingBanner renders its action only when given", async (t) => {
-  const ui = await load(t);
-  const without = renderToStaticMarkup(
-    createElement(ui.BillingBanner, { tone: "warning", title: "T", body: "B" })
-  );
-  assert.doesNotMatch(without, /<button/);
-  const withAction = renderToStaticMarkup(
-    createElement(ui.BillingBanner, {
-      tone: "destructive",
-      title: "T",
-      action: createElement(ui.PillButton, { variant: "secondary" }, "Fix"),
-    })
-  );
-  assert.match(withAction, /<button/);
-  assert.match(withAction, /Fix/);
-});
-
-test("BillingBanner announces a destructive tone as an alert, any other as a status", async (t) => {
-  const ui = await load(t);
-  const render = (tone) =>
-    renderToStaticMarkup(createElement(ui.BillingBanner, { tone, title: "T" }));
-  assert.match(render("destructive"), /role="alert"/);
-  for (const tone of ["neutral", "info", "warning"]) assert.match(render(tone), /role="status"/);
-});
-
-test("PlanName's badge uses a logical margin, for right-to-left languages", async (t) => {
-  const ui = await load(t);
-  const html = renderToStaticMarkup(
-    createElement(ui.PlanName, {
-      icon: () => null,
-      name: "Pro",
-      badge: { label: "Monthly", tone: "info" },
-    })
-  );
-  assert.match(html, /\bms-1\.5\b/);
-  assert.doesNotMatch(html, /\bml-1\.5\b/);
+  assert.equal(ui.UsageMeterRow, undefined);
+  assert.equal(ui.UsageValueRow, undefined);
+  for (const percent of [140, -5, 40]) {
+    const html = renderToStaticMarkup(createElement(ui.HelpRow, { percent }, "Support"));
+    assert.doesNotMatch(html, /width:|progressbar|percent=/);
+  }
 });
 
 test("PillButton busy is disabled, spins and keeps its label", async (t) => {
@@ -101,34 +84,25 @@ test("PillButton names its variant, so a test reads it without parsing classes",
   assert.match(secondary, /data-variant="secondary"/);
 });
 
-test("UsageValueRow takes a node, and its value inherits the row's direction", async (t) => {
+test("Help detail rows accept isolated values and detect the label direction", async (t) => {
   const ui = await load(t);
   const html = renderToStaticMarkup(
-    createElement(ui.UsageValueRow, {
-      label: "الأعضاء",
-      value: createElement("bdi", null, "12"),
+    createElement(ui.DetailRows, {
+      rows: [{ label: "الأعضاء", value: createElement("bdi", null, "12") }],
     })
   );
   assert.match(html, /<bdi>12<\/bdi>/);
-  // A number alone would resolve dir="auto" to LTR and sit on the wrong side of an RTL label.
-  const valueSpan = html.match(/<span[^>]*>(?:(?!<span).)*<bdi>/)?.[0] ?? "";
-  assert.doesNotMatch(valueSpan, /dir="auto"/);
-  // The label still finds its own direction.
+  assert.match(html, /<span dir="auto"[^>]*><bdi>/);
   assert.match(html, /<span dir="auto"[^>]*>الأعضاء<\/span>/);
 });
 
 test("markup holds no hard-coded colours", async (t) => {
   const ui = await load(t);
   const html = [
-    createElement(ui.BillingBlock, { title: "A" }, createElement(ui.BillingBox, null, "x")),
-    createElement(ui.PlanName, {
-      icon: () => null,
-      name: "Pro",
-      badge: { label: "Monthly", tone: "info" },
-    }),
-    createElement(ui.UsageValueRow, { label: "a", value: "b" }),
+    createElement(ui.HelpBlock, { title: "A" }, createElement(ui.HelpBox, null, "x")),
+    createElement(ui.HelpRow, null, "Example"),
+    createElement(ui.PillButton, { variant: "secondary" }, "Help"),
     createElement(ui.DetailRows, { rows: [{ label: "a", value: "b" }] }),
-    createElement(ui.UsageMeterRow, { label: "a", value: "b", percent: 50, tone: "warning" }),
   ]
     .map((el) => renderToStaticMarkup(el))
     .join("");

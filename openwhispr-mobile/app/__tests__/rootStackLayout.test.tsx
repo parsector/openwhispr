@@ -55,7 +55,12 @@ jest.mock('@/lib/sentry', () => ({
   initSentry: () => undefined,
   Sentry: { wrap: (component: unknown) => component },
 }));
-
+jest.mock('@/lib/appsflyer', () => ({
+  initAppsFlyer: () => undefined,
+  recheckAppsFlyerTrackingAuthorization: async () => undefined,
+  refreshAppsFlyerTrackingAuthorization: async () => undefined,
+}));
+jest.mock('@/lib/productEvents', () => ({ initProductEvents: () => undefined }));
 jest.mock('@/lib/authClient', () => ({ getCachedSession: async () => null }));
 jest.mock('@/lib/keyboardToneSync', () => ({ startKeyboardToneSync: () => () => undefined }));
 jest.mock('@/lib/keyboardTranslationSync', () => ({
@@ -70,10 +75,18 @@ jest.mock('@/lib/keyboardDirectSync', () => ({ startKeyboardDirectSync: () => ()
 jest.mock('@/lib/keyboardDirectOutbox', () => ({
   startKeyboardDirectOutbox: () => () => undefined,
 }));
+jest.mock('@/lib/sharedCallImport', () => ({
+  isConfigHydrated: () => true,
+  startSharedCallImportOutbox: () => () => undefined,
+  startSharedCallImportOwnerSync: () => () => undefined,
+}));
+jest.mock('@/lib/sharedCallImportLink', () => ({
+  consumePendingSharedImportId: () => null,
+}));
 jest.mock('@/lib/keyboardFullAccessProbe', () => ({
   startKeyboardFullAccessProbe: () => () => undefined,
 }));
-jest.mock('@/lib/appResume', () => ({ resolveResumeAction: () => ({}) }));
+jest.mock('@/lib/appResume', () => ({ resolveResumeAction: () => ({ refreshUsage: false }) }));
 jest.mock('@/lib/navigateHome', () => ({ navigateHome: () => undefined }));
 jest.mock('@/db/migrate', () => ({ runMigrations: () => undefined }));
 jest.mock('@/sync/syncEngine', () => ({ initSyncTriggers: () => undefined }));
@@ -92,6 +105,8 @@ jest.mock('@/components/ui/PermissionAlert', () => ({ PermissionAlertMount: () =
 jest.mock('@/screens/AuthScreen', () => () => null);
 jest.mock('@/screens/onboarding/OnboardingFlow', () => ({ OnboardingFlow: () => null }));
 jest.mock('@/hooks/useKeyboardHandoff', () => ({ useKeyboardHandoff: () => undefined }));
+jest.mock('@/hooks/useRevenueCatIdentity', () => ({ useRevenueCatIdentity: () => undefined }));
+jest.mock('@/hooks/useAffiliateAttribution', () => ({ useAffiliateAttribution: () => undefined }));
 jest.mock('@/hooks/useAnonymousOnboardingSession', () => ({
   useAnonymousOnboardingSession: () => undefined,
 }));
@@ -124,7 +139,7 @@ describe('RootStack horizontal safe-area delegation', () => {
       paddingRight: 76,
     });
 
-    for (const name of ['(tabs)', '(account)', 'auth', 'keyboard-full-access']) {
+    for (const name of ['(tabs)', '(account)', 'auth', 'keyboard-full-access', 'import-call']) {
       expect(resolvedOptions(name).contentStyle).toBeUndefined();
     }
   });

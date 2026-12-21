@@ -33,8 +33,8 @@ const snapshot = (row) =>
 
 function eligibilityState(identifier, speakerId, rows) {
   const cohort = identifier.transientCohorts.get(speakerId) || "system";
-  if (!rows.length) return "insufficient-evidence";
   if (identifier.dismissedReconsiderations?.has(speakerId)) return "owner-rejected";
+  if (!rows.length) return "insufficient-evidence";
   if (rows.some((row) => row.speakerLockSource === "user" && !row.speakerName))
     return "explicit-unknown";
   if (identifier.getAnchorState(speakerId) === "active") return "anchored";

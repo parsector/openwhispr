@@ -1,11 +1,6 @@
-const wordSegmenter = new Intl.Segmenter("und", { granularity: "word" });
-function spokenSeconds(text) {
-  let words = 0;
-  for (const part of wordSegmenter.segment(text ?? "")) if (part.isWordLike) words++;
-  return Math.max(1, words * 0.4);
-}
 const fs = require("fs");
 const fsPromises = require("fs").promises;
+const os = require("os");
 const path = require("path");
 const { spawn, spawnSync } = require("child_process");
 const crypto = require("crypto");
@@ -14,12 +9,21 @@ const debugLogger = require("./debugLogger");
 const { runSystemTar } = require("./systemTar");
 const { removeExtractDir, resetExtractDir } = require("./extractDirReset");
 const { downloadFile, createDownloadSignal, checkDiskSpace } = require("./downloadUtils");
-const { resolveBinaryPath, gracefulStopProcess } = require("../utils/serverUtils");
+const {
+  resolveBinaryPath,
+  gracefulStopProcess,
+  getAvailableParallelism,
+} = require("../utils/serverUtils");
 const { getModelsDirForService } = require("./modelDirUtils");
+const {
+  hasCompleteDiarizationModels,
+  getDevDiarizationModelsDir,
+} = require("./diarizationModelsDir");
 const { convertToWav } = require("./ffmpegUtils");
 const { getFFmpegPath } = require("./ffmpegUtils");
 const { getSafeTempDir } = require("./safeTempDir");
-const { applyConfirmedSpeaker } = require("./speakerAssignmentPolicy");
+const { applyConfirmedSpeaker, isSpeakerLocked } = require("./speakerAssignmentPolicy");
+const { pickSpeakerForWindow, splitMultiSpeakerTurn } = require("./diarizationTurnSplit");
 const { shortSpanReason } = require("./speakerUncertainty");
 const speakerThresholds = require("./speakerDecisionThresholds");
 const { buildSpeakerRenumber } = require("./speakerIndexBase");
@@ -28,6 +32,8 @@ const {
   transcriptsOverlap,
   transcriptsLooselyOverlap,
   buildMergedCandidates,
+  hasMultiWordEchoPhrase,
+  transcriptEchoesSystem,
 } = require("./transcriptText");
 const {
   computeTranscriptionTimeoutMs,
@@ -40,6 +46,28 @@ const DIARIZATION_TIMEOUT_MS = 3600000; // 60 minutes
 // buildMergedCandidates calls it windowMs.
 const ECHO_DUPLICATE_WINDOW_S = 6;
 const ECHO_DUPLICATE_MERGE_LIMIT = 3;
+// A transcript row lasts about as long as its words take to say (meeting
+// speech runs near 2.5 words a second).
+const SECONDS_PER_SPOKEN_WORD = 0.4;
+const MIN_ROW_SECONDS = 1;
+// Maximum distance (seconds) for nearest-speaker fallback when a transcript row
+// falls in a gap between diarization clusters; prevents snapping across long silences.
+const MAX_NEAREST_SPEAKER_DISTANCE_SECONDS = 5.0;
+// Row times are rounded to the millisecond and capture times aren't, so a row
+// from the first moment of a capture can read as starting just before it.
+const CAPTURE_START_TOLERANCE_SECONDS = 0.05;
+const wordSegmenter = new Intl.Segmenter("und", { granularity: "word" });
+
+function spokenSeconds(text) {
+  let words = 0;
+  for (const part of wordSegmenter.segment(text ?? "")) if (part.isWordLike) words += 1;
+  return Math.max(MIN_ROW_SECONDS, words * SECONDS_PER_SPOKEN_WORD);
+}
+
+const { DEFAULT_CLUSTER_THRESHOLD } = require("./diarizationPolicy");
+// Embedding model shipped before the switch to the zh-en "advanced" CAM++; removed once
+// the current model is in place so upgrades don't leave ~30 MB behind.
+const LEGACY_EMBEDDING_ONNX = "3dspeaker_speech_campplus_sv_en_voxceleb_16k.onnx";
 
 const SEGMENTATION_MODEL_URL =
   "https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-segmentation-models/sherpa-onnx-pyannote-segmentation-3-0.tar.bz2";
@@ -94,12 +122,23 @@ class DiarizationManager {
     return path.join(process.resourcesPath, "bin", "diarization-models");
   }
 
+  getDevModelsDir() {
+    return getDevDiarizationModelsDir();
+  }
+
   _resolveModelPath(relativePath) {
     const bundledModelsDir = this.getBundledModelsDir();
     if (bundledModelsDir) {
       const bundledPath = path.join(bundledModelsDir, relativePath);
       if (fs.existsSync(bundledPath)) {
         return bundledPath;
+      }
+    }
+
+    if (this.getModelsDir === DiarizationManager.prototype.getModelsDir) {
+      const devModelsDir = this.getDevModelsDir();
+      if (hasCompleteDiarizationModels(devModelsDir, fs)) {
+        return path.join(devModelsDir, relativePath);
       }
     }
 
@@ -329,10 +368,15 @@ class DiarizationManager {
       const result = spawnSync("mkfifo", ["-m", "600", pipePath], { windowsHide: true });
       if (result.status !== 0) throw new Error("Could not create secure diarization pipe");
     }
+    const numThreads = Math.min(4, Math.max(1, Math.floor(getAvailableParallelism() / 2)));
 
     const args = [
       `--segmentation.pyannote-model=${segPath}`,
+      `--segmentation.num-threads=${numThreads}`,
       `--embedding.model=${embPath}`,
+      `--embedding.num-threads=${numThreads}`,
+      // Clustering always picks the count: a forced one splits short utterances
+      // from long ones instead of one voice from another (#2021).
       "--clustering.num-clusters=-1",
       `--clustering.cluster-threshold=${threshold}`,
       "--min-duration-on=0.2",
@@ -381,6 +425,14 @@ class DiarizationManager {
           debugLogger.warn("Diarization pipe write failed", { error: error.message })
         );
         writer.end(wavPath);
+      }
+
+      if (Number.isInteger(proc.pid) && proc.pid > 0) {
+        try {
+          os.setPriority(proc.pid, os.constants.priority.PRIORITY_BELOW_NORMAL);
+        } catch {
+          // Best-effort background priority so diarization yields to UI and audio.
+        }
       }
 
       this._processes.add(proc);
@@ -484,28 +536,55 @@ class DiarizationManager {
     const systemSegments = segments.filter((seg) => seg.source === "system" && seg.text);
     if (!systemSegments.length) return { kept: segments, removed: [] };
 
-    const kept = [];
-    const removed = [];
-    for (const seg of segments) {
+    const checkEcho = (seg, allowThreeWordVerbatim) => {
+      const hasSystemSpeakingEchoRisk =
+        !!seg.systemSpeaking && hasMultiWordEchoPhrase(seg.text, { allowThreeWordVerbatim });
       if (
         seg.source !== "mic" ||
         !seg.text ||
-        (!seg.likelyRenderBleed && !seg.hasBleedEvidence && seg.suppressionReason !== "double_talk")
+        (!seg.likelyRenderBleed &&
+          !seg.hasBleedEvidence &&
+          !hasSystemSpeakingEchoRisk &&
+          seg.suppressionReason !== "double_talk")
       ) {
-        kept.push(seg);
-        continue;
+        return false;
       }
 
       const matcher =
-        seg.suppressionReason === "double_talk" ? transcriptsLooselyOverlap : transcriptsOverlap;
+        seg.suppressionReason === "double_talk"
+          ? transcriptsLooselyOverlap
+          : seg.likelyRenderBleed || seg.hasBleedEvidence
+            ? transcriptsOverlap
+            : (micText, sysText) =>
+                transcriptEchoesSystem(micText, sysText, { allowThreeWordVerbatim });
       const candidates = buildMergedCandidates({
         segments: systemSegments,
         timestamp: seg.timestamp,
+        endTimestamp: seg.endTimestamp ?? null,
         windowMs: ECHO_DUPLICATE_WINDOW_S,
         mergeLimit: ECHO_DUPLICATE_MERGE_LIMIT,
       });
-      const isEcho = candidates.some((candidateText) => matcher(seg.text, candidateText));
-      (isEcho ? removed : kept).push(seg);
+      return candidates.some((candidateText) => matcher(seg.text, candidateText));
+    };
+
+    const kept = [];
+    const removed = [];
+    for (const seg of segments) {
+      (checkEcho(seg, Boolean(seg.recentTextEcho)) ? removed : kept).push(seg);
+    }
+
+    // If this session already had confirmed speaker-bleed echo duplicates, also
+    // strip neighboring 3-word verbatim echo tails (e.g. "discovering divine secrets").
+    if (removed.length > 0) {
+      const finalKept = [];
+      for (const seg of kept) {
+        if (seg.source === "mic" && seg.systemSpeaking && checkEcho(seg, true)) {
+          removed.push(seg);
+        } else {
+          finalKept.push(seg);
+        }
+      }
+      return { kept: finalKept, removed };
     }
     return { kept, removed };
   }
@@ -521,6 +600,9 @@ class DiarizationManager {
       recordingId = null,
       audioStartOffsetSeconds = 0,
       audioStartOffsets = {},
+      diarizationStartSec = 0,
+      scope = null,
+      preserveUnmatchedMicAsYou = false,
     } = {}
   ) {
     if (!transcriptSegments || transcriptSegments.length === 0) return [];
@@ -600,6 +682,9 @@ class DiarizationManager {
             ...seg,
             audioSpan: undefined,
             parentRowId: seg.id,
+            splitParentText: seg.text,
+            splitGroupId: seg.id,
+            endTimestamp: seg.wordTimings[end - 1].end,
             splitStartWord: 0,
             text: tokens.slice(start, end).join(" "),
             wordTimings: seg.wordTimings.slice(start, end),
@@ -611,6 +696,9 @@ class DiarizationManager {
           id,
           audioSpan: undefined,
           parentRowId: seg.id,
+          splitParentText: seg.text,
+          splitGroupId: seg.id,
+          endTimestamp: seg.wordTimings[end - 1].end,
           splitStartWord: start,
           text: tokens.slice(start, end).join(" "),
           wordTimings: seg.wordTimings.slice(start, end),
@@ -630,8 +718,9 @@ class DiarizationManager {
       return null;
     };
 
-    return workingSegments.map((seg, index) => {
+    return workingSegments.flatMap((seg, index) => {
       const enriched = { ...seg };
+      if (isSpeakerLocked(seg) || seg.deleted) return [enriched];
       const bounds = alignedBounds(seg);
       if (!bounds) {
         // A diarization turn is not a transcript alignment. Keep the row honest.
@@ -659,20 +748,49 @@ class DiarizationManager {
       }
 
       if (seg.source === diarizedSource && seg.timestamp != null) {
-        const segStart = seg.timestamp;
+        const segStart = bounds?.start ?? seg.timestamp;
         const nextStart = nextTimestampAt(index, diarizedSource);
         // Completion times and audio-range starts aren't speech onsets; retain
         // their original matching window until speech-aligned bounds are available.
         let segEnd = nextStart ?? segStart + 2.5;
         // A row that carries its own speech range is matched on exactly that audio.
         const hasOwnRange = seg.endTimestamp != null && seg.endTimestamp > segStart;
-        if (hasOwnRange) {
+        if (bounds) {
+          segEnd = bounds.end;
+        } else if (hasOwnRange) {
           segEnd = seg.endTimestamp;
         } else if (seg.timestampIsSpeechStart !== false) {
           const spokenEnd = segStart + spokenSeconds(seg.text);
           // Exclude the pause after an onset-timed row from speaker matching.
           segEnd =
             nextStart != null && nextStart > segStart ? Math.min(nextStart, spokenEnd) : spokenEnd;
+        } else if (
+          diarizationStartSec > 0 &&
+          segStart < diarizationStartSec - CAPTURE_START_TOLERANCE_SECONDS &&
+          segEnd > diarizationStartSec
+        ) {
+          // A pre-toggle row whose end is inferred from the next row's timestamp
+          // must not bridge across diarizationStartSec into post-toggle speakers.
+          segEnd = diarizationStartSec;
+        }
+        // Only a measured range says where in the audio each sentence was spoken.
+        const splitParts =
+          hasOwnRange &&
+          !bounds &&
+          !seg.parentRowId &&
+          !isSpeakerLocked(seg) &&
+          !seg.deleted &&
+          splitMultiSpeakerTurn(enriched, diarizationSegments, {
+            segStart,
+            segEnd,
+            speakerMap,
+            maxNearestDistance: MAX_NEAREST_SPEAKER_DISTANCE_SECONDS,
+            scope,
+            diarizationStartSec,
+          });
+        if (splitParts) {
+          if (seg.id) splitParts[0].id = seg.id;
+          return splitParts;
         }
         const midpoint = segStart + (segEnd - segStart) / 2;
         let overlapSpeaker = null;
@@ -682,8 +800,12 @@ class DiarizationManager {
         let overlapSpan = null;
         let nearestSpan = null;
 
+        const totals = new Map();
         for (const dSeg of diarizationSegments) {
-          const overlap = Math.min(segEnd, dSeg.end) - Math.max(segStart, dSeg.start);
+          const overlap =
+            Math.max(0, Math.min(segEnd, dSeg.end) - Math.max(segStart, dSeg.start)) +
+            (totals.get(dSeg.speaker) || 0);
+          totals.set(dSeg.speaker, overlap);
           if (overlap > bestOverlap) {
             bestOverlap = overlap;
             overlapSpeaker = dSeg.speaker;
@@ -706,7 +828,11 @@ class DiarizationManager {
 
         // Tracked separately so the between-clusters fallback compares every
         // distance instead of latching onto the first cluster it sees.
-        const bestSpeaker = overlapSpeaker ?? nearestSpeaker;
+        const bestSpeaker =
+          segEnd > diarizationStartSec
+            ? (overlapSpeaker ??
+              (bestDistance <= MAX_NEAREST_SPEAKER_DISTANCE_SECONDS ? nearestSpeaker : null))
+            : null;
         const matchedSpan = overlapSpan ?? nearestSpan;
         // Only simultaneous, distinct diarization voices count as cross-talk.
         // A handoff with adjacent turns has zero intersection and stays assignable.
@@ -736,7 +862,12 @@ class DiarizationManager {
           enriched.speakerStatus = "provisional";
         }
 
-        if (bestSpeaker && !seg.speakerLocked && seg.speakerLockSource !== "user") {
+        if (
+          bestSpeaker &&
+          !isSpeakerLocked(seg) &&
+          !seg.speakerLocked &&
+          seg.speakerLockSource !== "user"
+        ) {
           const patch = {
             speaker: speakerMap.get(bestSpeaker) || bestSpeaker,
             speakerIsPlaceholder: abstained,
@@ -747,10 +878,24 @@ class DiarizationManager {
           } else {
             applyConfirmedSpeaker(enriched, patch);
           }
+        } else if (preserveUnmatchedMicAsYou && seg.source === "mic") {
+          applyConfirmedSpeaker(enriched, {
+            speaker: "you",
+            speakerIsPlaceholder: false,
+          });
+        } else if (!isSpeakerLocked(enriched)) {
+          // Pre-diarization or beyond the nearest-speaker cap: explicitly null out
+          // stale live speaker fields so the renderer clears them instead of keeping them.
+          enriched.speaker = null;
+          enriched.speakerName = null;
+          enriched.speakerStatus = null;
+          enriched.speakerIsPlaceholder = false;
+          enriched.suggestedName = null;
+          enriched.suggestedProfileId = null;
         }
       }
 
-      return enriched;
+      return [enriched];
     });
   }
 

@@ -209,7 +209,14 @@ export default function IntegrationsView({
         }}
       />
     ),
-    cli: <CliPane title={titleOf("cli")} isPaid={isPaid} apiRestriction={apiRestriction} />,
+    cli: (
+      <CliPane
+        title={titleOf("cli")}
+        active={section === "cli"}
+        isPaid={isPaid}
+        apiRestriction={apiRestriction}
+      />
+    ),
     agents: <AgentsPane title={titleOf("agents")} />,
   };
 

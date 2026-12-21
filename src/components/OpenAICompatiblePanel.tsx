@@ -32,6 +32,8 @@ interface ModelOption {
   suggested: boolean;
 }
 
+const EMPTY_MODEL_OPTIONS: ModelOption[] = [];
+
 interface OpenAICompatiblePanelProps {
   baseUrl: string;
   setBaseUrl: (value: string) => void;
@@ -70,41 +72,57 @@ export default function OpenAICompatiblePanel({
   modelNeeds,
 }: OpenAICompatiblePanelProps) {
   const { t } = useTranslation();
-  const [draftBase, setDraftBase] = useState(baseUrl);
-  const [modelOptions, setModelOptions] = useState<ModelOption[]>([]);
-  const [modelsLoading, setModelsLoading] = useState(false);
-  const [modelsError, setModelsError] = useState<string | null>(null);
-  const isMountedRef = useRef(true);
-  const lastLoadedBaseRef = useRef<string | null>(null);
-  // The trimmed key the last list load was sent with.
-  const lastLoadedKeyRef = useRef<string | null>(null);
-  const pendingBaseRef = useRef<string | null>(null);
-  const latestBaseRef = useRef<string>(normalizeBaseUrl(baseUrl));
+  const [draft, setDraft] = useState<string | null>(null);
+  const draftBase = draft ?? baseUrl;
+  const [catalog, setCatalog] = useState<{
+    owner: string;
+    endpoint: string;
+    options: ModelOption[];
+    loading: boolean;
+    error: { key: string } | { message: string } | null;
+  }>({ owner: "", endpoint: "", options: [], loading: false, error: null });
+  const requestRef = useRef(0);
+  const activeRequestRef = useRef<{ owner: string; controller: AbortController } | null>(null);
+  const liveRef = useRef(false);
   const keyDraft = useCredentialDraft();
   const apiKey = keyDraft.value("apiKey", savedApiKey);
   // OpenRouter's tested list supplies the recommendation ranking for this scope.
   const testedModels = provider === "openrouter" ? openRouterModelList(modelNeeds) : null;
-  // The list reads the key and the address setter through refs, so neither a key
-  // change, a pick nor a parent's new setter on each render reloads it.
-  const apiKeyRef = useRef(apiKey);
-  const setBaseUrlRef = useRef(setBaseUrl);
   useEffect(() => {
-    apiKeyRef.current = apiKey;
-    setBaseUrlRef.current = setBaseUrl;
-  }, [apiKey, setBaseUrl]);
-
-  useEffect(() => {
-    isMountedRef.current = true;
+    liveRef.current = true;
+    const requests = requestRef;
     return () => {
-      isMountedRef.current = false;
+      liveRef.current = false;
+      activeRequestRef.current?.controller.abort();
+      activeRequestRef.current = null;
+      requests.current++;
     };
   }, []);
-
+  const completedOwnerRef = useRef<string | null>(null);
+  // The list reads the model and the address setter through refs, so neither a pick nor a
+  // parent's new setter on each render reloads it.
+  const modelRef = useRef(model);
+  const setBaseUrlRef = useRef(setBaseUrl);
   useEffect(() => {
-    setDraftBase(baseUrl);
-  }, [baseUrl]);
+    modelRef.current = model;
+    setBaseUrlRef.current = setBaseUrl;
+  }, [model, setBaseUrl]);
+  const normalizedBase = normalizeBaseUrl(baseUrl);
+  const committedKey = savedApiKey.trim();
+  // Memory-only ownership; bound to the committed key so live/refused drafts never blank models.
+  const owner = JSON.stringify([normalizedBase, committedKey, lockedBaseUrl]);
+  // A key saved for the same address keeps its list on screen (and the search typed into it)
+  // until the reload answers.
+  const endpoint = JSON.stringify([normalizedBase, lockedBaseUrl]);
+  const modelOptions = catalog.endpoint === endpoint ? catalog.options : EMPTY_MODEL_OPTIONS;
+  const modelsLoading = catalog.owner === owner && catalog.loading;
+  const modelsError =
+    catalog.owner === owner && catalog.error
+      ? "key" in catalog.error
+        ? t(catalog.error.key)
+        : catalog.error.message
+      : null;
 
-  const normalizedBase = useMemo(() => normalizeBaseUrl(baseUrl), [baseUrl]);
   const visible = usePanelVisible();
   const editing = useFocusHold();
   // An address with no http:// or https:// is left to the model list, which says so.
@@ -137,10 +155,6 @@ export default function OpenAICompatiblePanel({
     });
   }, [check.phase, apiKey, refused, provider, followKeyDraft]);
 
-  useEffect(() => {
-    latestBaseRef.current = normalizedBase;
-  }, [normalizedBase]);
-
   const hasBase = normalizedBase !== "";
   const trimmedDraft = draftBase.trim();
   const hasSavedBase = Boolean((baseUrl || "").trim());
@@ -155,64 +169,53 @@ export default function OpenAICompatiblePanel({
   const keyLabel = t(apiKeyRequired ? "common.apiKey" : "reasoning.custom.apiKeyOptional");
 
   const loadRemoteModels = useCallback(
-    async (baseOverride?: string, force = false) => {
-      const rawBase = (baseOverride ?? baseUrl) || "";
-      const normalized = normalizeBaseUrl(rawBase);
-
-      if (!normalized) {
-        if (isMountedRef.current) {
-          setModelsLoading(false);
-          setModelsError(null);
-          setModelOptions([]);
-        }
+    async (baseOverride = normalizedBase) => {
+      if (!liveRef.current) return;
+      const normalized = normalizeBaseUrl(baseOverride);
+      const requestOwner = JSON.stringify([normalized, committedKey, lockedBaseUrl]);
+      const requestEndpoint = JSON.stringify([normalized, lockedBaseUrl]);
+      activeRequestRef.current?.controller.abort();
+      completedOwnerRef.current = null;
+      const request = ++requestRef.current;
+      const isCurrent = () => liveRef.current && request === requestRef.current;
+      const controller = new AbortController();
+      activeRequestRef.current = { owner: requestOwner, controller };
+      setCatalog((previous) => ({
+        owner: requestOwner,
+        endpoint: requestEndpoint,
+        options: previous.endpoint === requestEndpoint ? previous.options : [],
+        loading: !!normalized,
+        error: null,
+      }));
+      if (!normalized) return;
+      const invalidKey = !normalized.includes("://")
+        ? "reasoning.custom.endpointWithProtocol"
+        : !isSecureHttpEndpoint(normalized)
+          ? "reasoning.custom.httpsRequired"
+          : null;
+      if (invalidKey) {
+        setCatalog({
+          owner: requestOwner,
+          endpoint: requestEndpoint,
+          options: [],
+          loading: false,
+          error: { key: invalidKey },
+        });
         return;
       }
 
-      if (!force && lastLoadedBaseRef.current === normalized) return;
-      if (!force && pendingBaseRef.current === normalized) return;
-
-      if (baseOverride !== undefined) {
-        latestBaseRef.current = normalized;
-      }
-
-      pendingBaseRef.current = normalized;
-
-      // Keep the previous list visible while refreshing so the searchable list
-      // (and its query state) isn't unmounted mid-fetch.
-      if (isMountedRef.current) {
-        setModelsLoading(true);
-        setModelsError(null);
-      }
-
-      const trimmedKey = apiKeyRef.current.trim();
-      const effectiveKey = trimmedKey.length > 0 ? trimmedKey : undefined;
-      lastLoadedKeyRef.current = effectiveKey ?? "";
-      let activeBase = normalized;
-
       try {
-        if (!normalized.includes("://")) {
-          if (isMountedRef.current && latestBaseRef.current === normalized) {
-            setModelsError(t("reasoning.custom.endpointWithProtocol"));
-            setModelsLoading(false);
-          }
-          return;
-        }
-
-        if (!isSecureHttpEndpoint(normalized)) {
-          if (isMountedRef.current && latestBaseRef.current === normalized) {
-            setModelsError(t("reasoning.custom.httpsRequired"));
-            setModelsLoading(false);
-          }
-          return;
-        }
-
         const headers: Record<string, string> = {};
-        if (effectiveKey) {
-          headers.Authorization = `Bearer ${effectiveKey}`;
+        if (committedKey) {
+          headers.Authorization = `Bearer ${committedKey}`;
         }
 
         const fetchModelOptions = async (base: string): Promise<ModelOption[]> => {
-          const response = await fetch(buildApiUrl(base, "/models"), { method: "GET", headers });
+          const response = await fetch(buildApiUrl(base, "/models"), {
+            method: "GET",
+            headers,
+            signal: controller.signal,
+          });
 
           if (!response.ok) {
             const errorText = await response.text().catch(() => "");
@@ -238,11 +241,7 @@ export default function OpenAICompatiblePanel({
               const value = String(rawValue);
               const ownedBy = typeof item?.owned_by === "string" ? item.owned_by : undefined;
               const description =
-                typeof item?.description === "string" && item.description
-                  ? item.description
-                  : ownedBy
-                    ? t("reasoning.custom.ownerLabel", { owner: ownedBy })
-                    : undefined;
+                typeof item?.description === "string" ? item.description : undefined;
               return {
                 value,
                 label: value,
@@ -268,6 +267,7 @@ export default function OpenAICompatiblePanel({
         let primaryError: Error | null = null;
 
         for (const candidate of candidates) {
+          if (!isCurrent()) return;
           try {
             const options = await fetchModelOptions(candidate);
             if (options.length > 0) {
@@ -282,114 +282,109 @@ export default function OpenAICompatiblePanel({
 
         if (mapped.length === 0 && primaryError) throw primaryError;
 
-        if (isMountedRef.current && latestBaseRef.current === normalized) {
-          if (resolvedBase !== normalized) {
-            activeBase = resolvedBase;
-            latestBaseRef.current = resolvedBase;
-            setDraftBase(resolvedBase);
-            setBaseUrlRef.current(resolvedBase);
-          }
-          setModelOptions(mapped);
-          // `/models` is a discovery aid, not an allowlist — keep the user's
-          // chosen id even if it's absent (it may still be valid, or belong to
-          // a provider they're switching away from). Invalid ids surface a
-          // clear API error at request time instead of being silently wiped.
-          setModelsError(null);
-          lastLoadedBaseRef.current = resolvedBase;
+        if (!isCurrent()) return;
+        const resolvedOwner = JSON.stringify([resolvedBase, committedKey, lockedBaseUrl]);
+        completedOwnerRef.current = resolvedOwner;
+        setCatalog({
+          owner: resolvedOwner,
+          endpoint: JSON.stringify([resolvedBase, lockedBaseUrl]),
+          options: mapped,
+          loading: false,
+          error: null,
+        });
+        // Discovery never clears a manually entered model ID or endpoint draft.
+        if (resolvedBase !== normalized) {
+          activeRequestRef.current = { owner: resolvedOwner, controller };
+          setBaseUrlRef.current(resolvedBase);
         }
       } catch (error) {
-        if (isMountedRef.current && latestBaseRef.current === normalized) {
-          const message = (error as Error).message || t("reasoning.custom.unableToLoadModels");
-          const unauthorized = /\b(401|403)\b/.test(message);
-          if (unauthorized && !effectiveKey) {
-            setModelsError(t("reasoning.custom.endpointUnauthorized"));
-          } else {
-            setModelsError(message);
-          }
-          setModelOptions([]);
-        }
-      } finally {
-        if (pendingBaseRef.current === normalized) {
-          pendingBaseRef.current = null;
-        }
-        if (isMountedRef.current && latestBaseRef.current === activeBase) {
-          setModelsLoading(false);
-        }
+        if (!isCurrent()) return;
+        const message = error instanceof Error ? error.message : "";
+        setCatalog({
+          owner: requestOwner,
+          endpoint: requestEndpoint,
+          options: [],
+          loading: false,
+          error:
+            /\b(401|403)\b/.test(message) && !committedKey
+              ? { key: "reasoning.custom.endpointUnauthorized" }
+              : message
+                ? { message }
+                : { key: "reasoning.custom.unableToLoadModels" },
+        });
       }
     },
-    [baseUrl, lockedBaseUrl, provider, modelNeeds, testedModels, t]
+    [normalizedBase, committedKey, lockedBaseUrl, provider, modelNeeds, testedModels]
   );
 
+  // Automatic discovery synchronizes the committed configuration with a
+  // remote catalog. Explicit Apply/Reset/Refresh requests stay in their events.
   useEffect(() => {
-    if (!hasBase) {
-      setModelsError(null);
-      setModelOptions([]);
-      setModelsLoading(false);
-      lastLoadedBaseRef.current = null;
-      return;
-    }
-    if (!normalizedBase) return;
-    if (pendingBaseRef.current === normalizedBase) return;
-    if (lastLoadedBaseRef.current === normalizedBase) return;
-    loadRemoteModels();
-  }, [hasBase, normalizedBase, loadRemoteModels]);
+    if (!visible || isDraftDirty) return;
+    if (completedOwnerRef.current !== owner && activeRequestRef.current?.owner !== owner)
+      void loadRemoteModels();
+  }, [owner, loadRemoteModels, visible, isDraftDirty]);
 
-  // A key change retries a failed list load once the check for that key has settled, so the
-  // list never gets a half-typed key, and a hidden panel asks nothing: its check is not ready,
-  // so it never settles. It also runs when a load that was in flight settles (`modelsLoading`
-  // drops), since a key typed during that load has a check that settled before the load did.
+  // Committing the draft can reuse an explicit request with the same endpoint and key.
   useEffect(() => {
-    if (check.phase !== "connected" && check.phase !== "unverified" && check.phase !== "failed") {
-      return;
-    }
-    if (!hasBase) return;
-    if (lastLoadedBaseRef.current === normalizedBase) return;
-    if (pendingBaseRef.current === normalizedBase) return;
-    if (apiKey.trim() === lastLoadedKeyRef.current) return;
-    loadRemoteModels();
-  }, [check.phase, apiKey, hasBase, normalizedBase, modelsLoading, loadRemoteModels]);
+    if (!visible || isDraftDirty) return;
+    const requests = requestRef;
+    return () => {
+      const active = activeRequestRef.current;
+      if (active?.owner === owner) {
+        active.controller.abort();
+        activeRequestRef.current = null;
+        requests.current++;
+        setCatalog((previous) =>
+          previous.owner === owner && previous.loading ? { ...previous, loading: false } : previous
+        );
+      }
+    };
+  }, [owner, loadRemoteModels, visible, isDraftDirty]);
 
-  const applyBase = useCallback(() => {
+  const applyBase = () => {
     const normalized = trimmedDraft ? normalizeBaseUrl(trimmedDraft) : trimmedDraft;
-    setDraftBase(normalized);
+    setDraft(null);
     setBaseUrl(normalized);
-    lastLoadedBaseRef.current = null;
-    loadRemoteModels(normalized, true);
-  }, [trimmedDraft, setBaseUrl, loadRemoteModels]);
+    void loadRemoteModels(normalized);
+  };
 
-  const handleBlur = useCallback(
-    (event: FocusEvent<HTMLInputElement>) => {
-      // Switching to another app blurs the field mid-edit; the address applies once it is left.
-      if (isWindowSwitchBlur(event)) return;
-      if (!trimmedDraft) return;
-      if (trimmedDraft !== (baseUrl || "").trim()) {
-        applyBase();
-      }
-    },
-    [trimmedDraft, baseUrl, applyBase]
-  );
+  const handleBlur = (event: FocusEvent<HTMLInputElement>) => {
+    // Switching to another app blurs the field mid-edit; the address applies once it is left.
+    if (isWindowSwitchBlur(event)) return;
+    if (trimmedDraft && isDraftDirty) applyBase();
+  };
 
-  const handleReset = useCallback(() => {
+  const handleReset = () => {
     const target = defaultBaseUrl ?? "";
-    setDraftBase(target);
+    setDraft(null);
     setBaseUrl(target);
-    lastLoadedBaseRef.current = null;
-    loadRemoteModels(target, true);
-  }, [defaultBaseUrl, setBaseUrl, loadRemoteModels]);
+    void loadRemoteModels(target);
+  };
 
-  const handleRefresh = useCallback(() => {
+  const handleRefresh = () => {
     if (isDraftDirty) {
       applyBase();
       return;
     }
     if (!trimmedDraft) return;
-    loadRemoteModels(undefined, true);
-  }, [applyBase, isDraftDirty, trimmedDraft, loadRemoteModels]);
+    void loadRemoteModels();
+  };
 
   // Discovery and capability metadata are suggestions, never a model allowlist.
   const displayedModels = useMemo(
-    (): ModelOption[] => (isDraftDirty ? [] : modelOptions),
-    [isDraftDirty, modelOptions]
+    () =>
+      isDraftDirty
+        ? EMPTY_MODEL_OPTIONS
+        : modelOptions.map((option) => ({
+            ...option,
+            description:
+              option.description ||
+              (option.ownedBy
+                ? t("reasoning.custom.ownerLabel", { owner: option.ownedBy })
+                : undefined),
+          })),
+    [isDraftDirty, modelOptions, t]
   );
   const queryUrl = buildApiUrl(hasBase ? normalizedBase : baseUrlPlaceholder, "/models");
 
@@ -404,7 +399,9 @@ export default function OpenAICompatiblePanel({
             check={endpointCheck}
             failureReason={failureReason}
             value={draftBase}
-            onChange={(event) => setDraftBase(event.target.value)}
+            onChange={(event) =>
+              setDraft(event.target.value.trim() === baseUrl.trim() ? null : event.target.value)
+            }
             onBlur={handleBlur}
             placeholder={baseUrlPlaceholder}
             autoComplete="off"
@@ -508,8 +505,8 @@ export default function OpenAICompatiblePanel({
             )}
           </>
         )}
-        {displayedModels.length > MODEL_SEARCH_THRESHOLD ||
-        (testedModels && displayedModels.length > 0) ? (
+        {displayedModels.length > 0 &&
+        (displayedModels.length > MODEL_SEARCH_THRESHOLD || Boolean(testedModels)) ? (
           <SearchableModelList
             models={displayedModels}
             selectedModel={model}

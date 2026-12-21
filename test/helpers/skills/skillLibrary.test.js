@@ -17,6 +17,7 @@ const {
 } = require("./libraryFixture");
 // Loaded after the fixture, which stubs Electron first.
 const { SkillLibrary } = require("../../../src/helpers/skills/skillLibrary");
+const { needsSymlinks } = require("../harness/symlinks");
 
 async function upload(library, items, replace = []) {
   const previews = await library.previewUploads(items);
@@ -685,7 +686,7 @@ test("a folder whose name the app can't address is left out, not listed unmanage
   );
 });
 
-test("a symlinked skill folder or file is never followed", (t) => {
+test("a symlinked skill folder or file is never followed", needsSymlinks, (t) => {
   const { library, skillsDir } = setup(t);
   const outside = createTempDir(path.join(os.tmpdir(), "openwhispr-skill-outside-"));
   t.after(() => fs.rmSync(outside, { recursive: true, force: true }));

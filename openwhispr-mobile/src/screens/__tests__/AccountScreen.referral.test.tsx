@@ -84,7 +84,13 @@ jest.mock('@/store/useUsageStore', () => ({
 jest.mock('@/hooks/useSuperwallGate', () => ({
   useSuperwallGate: () => ({ register: jest.fn() }),
 }));
-
+jest.mock('@/lib/affiliateOffer', () => ({
+  loadAffiliateOffer: jest.fn().mockResolvedValue(null),
+}));
+jest.mock('@/store/useAffiliateStore', () => ({
+  useAffiliateStore: { getState: () => ({ link: '', prepare: jest.fn() }) },
+}));
+jest.mock('@/components/AccountCreatorLink', () => ({ AccountCreatorLink: () => null }));
 jest.mock('@/data/remote/billingApi', () => ({ createStripeBillingPortalSession: jest.fn() }));
 jest.mock('@/lib/apiClient', () => ({
   ApiError: class BillingApiError extends Error {
@@ -96,7 +102,7 @@ jest.mock('@/lib/apiClient', () => ({
   },
 }));
 jest.mock('@/lib/openExternal', () => ({ openExternal: jest.fn(), openMail: jest.fn() }));
-jest.mock('@/lib/appStoreSubscriptions', () => ({
+jest.mock('@/lib/revenuecat', () => ({
   getAppStorefrontCountryCode: jest.fn(),
   showAppStoreManageSubscriptions: jest.fn(),
 }));

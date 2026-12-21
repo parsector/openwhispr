@@ -7,6 +7,11 @@
       "uiDescription": "OpenWhispr のインターフェースで使用する言語を選択",
       "transcriptionLabel": "文字起こし言語",
       "transcriptionDescription": "より正確な文字起こしのために話す言語を選択",
+      "englishVariantLabel": "英語のスペル（ディクテーション）",
+      "englishVariantDescription": "英語が検出されたとき、ディクテーションの文字起こしにイギリス英語またはアメリカ英語のスペルを使用します。",
+      "englishVariantAsTranscribed": "文字起こしのまま",
+      "englishVariantBritish": "イギリス英語 (UK)",
+      "englishVariantAmerican": "アメリカ英語 (US)",
       "chineseScriptLabel": "中国語の字体（ディクテーション）",
       "chineseScriptDescription": "中国語が検出されたとき、ディクテーションの文字起こしを簡体字または繁体字に変換します。話し言葉は同じでも、Whisperはどちらか一方の字体だけを返します。",
       "chineseScriptAsTranscribed": "文字起こしのまま",
@@ -82,11 +87,15 @@
     "learnMore": "詳細を見る",
     "sendFeedback": "フィードバックを送信...",
     "file": "ファイル",
-    "closeWindow": "ウィンドウを閉じる"
+    "closeWindow": "ウィンドウを閉じる",
+    "edit": "編集",
+    "view": "表示",
+    "window": "ウィンドウ"
   },
   "window": {
     "voiceRecorderTitle": "ボイスレコーダー",
-    "controlPanelTitle": "コントロールパネル"
+    "controlPanelTitle": "コントロールパネル",
+    "unavailable": "ウィンドウを利用できません"
   },
   "dialog": {
     "openLink": {
@@ -110,8 +119,8 @@
       "message": "アプリケーションの起動に失敗しました:\n\n{{error}}\n\nこの問題を報告してください。"
     },
     "globeHotkey": {
-      "title": "Globe ホットキーが使用できません",
-      "message": "OpenWhispr は Globe キーのホットキーを有効にできませんでした。",
+      "title": "Globe ショートカットが使用できません",
+      "message": "OpenWhispr は Globe キーのショートカットを有効にできませんでした。",
       "details": {
         "unknown": "Globe リスナーの起動中に不明なエラーが発生しました。",
         "fallback": "Globe キーのショートカットは無効のままになります。既存のキーボードショートカットは引き続き使用できます。",
@@ -122,10 +131,10 @@
   },
   "hotkey": {
     "errors": {
-      "callbackRequired": "ホットキー設定にはコールバック関数が必要です",
+      "callbackRequired": "ショートカット設定にはコールバック関数が必要です",
       "globeOnlyMac": "Globe キーは macOS でのみ利用できます。",
       "fnCombinationUnsupported": "Globe/Fn キーは単独でのみ使用できます。",
-      "mouseButtonOnlyMac": "マウスボタンのホットキーは現在 macOS でのみサポートされています。",
+      "mouseButtonOnlyMac": "マウスボタンのショートカットは現在 macOS でのみサポートされています。",
       "alreadyRegistered": "\"{{hotkey}}\" は別のアプリケーションで既に登録されています。",
       "osReserved": "\"{{hotkey}}\" はデスクトップ環境で予約されている可能性があります。",
       "keyNotInKeymap": "GNOME は現在のキーボードレイアウトでは \"{{hotkey}}\" を使用できません。別のキーを選んでください。",
@@ -137,10 +146,14 @@
       "holdKeyNotRecognized": "ホールドを使うには、別のショートカットを選んでください。OpenWhispr のキーリスナーは \"{{hotkey}}\" のキーの一つを認識できません。タップならこのショートカットでも使えます。",
       "registrationFailed": "\"{{hotkey}}\" を登録できませんでした。別のアプリケーションで使用されている可能性があります。",
       "windowsKeyListenerMissing": "\"{{hotkey}}\" には Windows のキーリスナーが必要ですが、このインストールにはありません。通常のキーを使うショートカットを選んでください。",
-      "updateFailedCheckFormat": "「{{hotkey}}」へのホットキーの更新に失敗しました。形式が正しいか確認してください。",
+      "updateFailedCheckFormat": "「{{hotkey}}」へのショートカットの更新に失敗しました。形式が正しいか確認してください。",
       "trySuggestions": "お試しください: {{suggestions}}",
-      "slotConflict": "このホットキーは既に{{slot}}で使用されています。"
-    }
+      "slotConflict": "このショートカットは既に{{slot}}で使用されています。",
+      "cosmicConfigReadOnly": "OpenWhispr は COSMIC のショートカット設定を保存できませんでした。~/.config/cosmic に書き込み権限があるか確認してください。",
+      "updateFailed": "ショートカットを更新できませんでした: {{error}}"
+    },
+    "updated": "ショートカットを {{hotkey}} に更新しました",
+    "updatedVia": "ショートカットを {{hotkey}} に更新しました（{{backend}} 経由）"
   },
   "systemSettings": {
     "microphone": "システム設定を開いてマイクの権限を設定してください。",
@@ -149,6 +162,36 @@
     "systemAudio": "システムオーディオの設定はこのプラットフォームでは利用できません。",
     "screenRecording": "このプラットフォームでは画面収録の設定を利用できません。",
     "loginItems": "ログイン項目の設定はこのプラットフォームでは利用できません。"
+  },
+  "upgradePrompt": {
+    "paymentFailed": "お支払いを処理できませんでした",
+    "weeklyLimit": "今週の無料ワードを使い切りました",
+    "pastDueDescription": "現在は無料プランをご利用中です。ご安心ください、週 {{limit}} ワードまで引き続きご利用いただけます。\nお支払い方法を更新して、無制限の Pro に戻しましょう。",
+    "limitDescription": "直前のディクテーションは保存・貼り付けされました。クラウドでディクテーションを続けるにはアップグレードしてください。",
+    "updatePayment": "お支払い方法を更新",
+    "upgradeToPro": "Pro にアップグレード",
+    "rollingWeeklyLimit": "週間利用上限（ローリング）",
+    "notNow": "あとで",
+    "twoMonthsFree": "2か月分無料",
+    "plans": {
+      "pro": "クラウドディクテーション無制限、クラウド会議 月20時間",
+      "business": "会議の文字起こし無制限、ワークスペースのロール、優先サポート"
+    },
+    "summary": {
+      "fullYear": "{{plan}}、{{price}} × 12か月",
+      "dueToday": "本日のお支払い",
+      "fullYearMembers": "{{plan}}、{{members}}、{{price}} × 12か月",
+      "monthMembers": "{{plan}}、{{members}}、月額 {{price}}"
+    },
+    "renewsYearly": "毎年自動更新されます。いつでも解約できます。お支払いはブラウザで開きます。",
+    "renewsMonthly": "毎月自動更新されます。いつでも解約できます。お支払いはブラウザで開きます。",
+    "businessNote": "Business はワークスペースのシート単位で課金されます。{{section}} で設定します。",
+    "workspace": {
+      "title": "{{workspace}} をアップグレード",
+      "justYou": "{{workspace}} の全員がこのプランを利用できます。今のところメンバーはあなただけです。",
+      "everyone": "{{workspace}} の全員（{{members}}）がこのプランを利用できます。",
+      "askDescription": "{{workspace}} をアップグレードできるのはオーナーと管理者だけです。アップグレードすると全員がクラウドディクテーションを無制限に使えます。"
+    }
   },
   "windowControls": {
     "minimize": "最小化",
@@ -203,22 +246,22 @@
     "skip": "スキップ",
     "policyAiProcessingRestricted": "AI処理は組織によって制限されています。",
     "policyAgentRestricted": "AIアシスタントの使用は組織によって制限されています。",
+    "policyAccountChanged": "アカウントが変更されたため、この回答を停止しました。",
     "policyTranscriptionRestricted": "文字起こしは組織によって制限されています。",
     "policyUnresolved": "組織の設定がまだ読み込まれていません。しばらくしてからもう一度お試しください。",
+    "policyBlocked": "組織により、このデバイスではこの操作は許可されていません。",
     "managedConfigLoading": "組織のマネージド設定を確認しています。しばらくしてからもう一度お試しください。",
     "managedConfigUnavailable": "マネージド エンタープライズ アクセスを利用できません。再度サインインするか、管理者にお問い合わせください。",
+    "managedConfigAmbiguous": "組織のマネージド設定に矛盾があります。管理者にお問い合わせください。",
     "managedPolicyConflict": "ワークスペースのポリシーによりマネージド アクセスがブロックされています。管理者にお問い合わせください。",
     "resizePanel": "パネルのサイズを変更",
-    "unavailableInBuild": "このビルドではこの機能を利用できません。",
-    "managedConfigAmbiguous": "組織のマネージド設定に矛盾があります。管理者にお問い合わせください。",
-    "policyAccountChanged": "アカウントが変更されたため、この回答を停止しました。",
-    "policyBlocked": "組織により、このデバイスではこの操作は許可されていません。",
     "managedDevice": "管理対象デバイス",
     "managedDeviceAndWorkspace": "管理対象デバイスとワークスペース",
     "deviceLocalOnly": "このデバイスではローカル処理のみを使用します。以前ログインしたアカウントでもクラウド機能は利用できません。",
     "deviceSignInRequired": "組織により、このデバイスではログインが必要です。",
     "devicePolicyInvalid": "デバイスポリシーを読み取れないか、無効です。管理者にお問い合わせください。修正されるまで OpenWhispr は使用できません。",
-    "deviceWorkspaceUnavailable": "このデバイスではローカル処理が必要ですが、保存されたアカウントのワークスペースポリシーを取得できません。ログアウトしてそのアカウントを使わずに続行するか、管理者にお問い合わせください。"
+    "deviceWorkspaceUnavailable": "このデバイスではローカル処理が必要ですが、保存されたアカウントのワークスペースポリシーを取得できません。ログアウトしてそのアカウントを使わずに続行するか、管理者にお問い合わせください。",
+    "unavailableInBuild": "このビルドではこの機能を利用できません。"
   },
   "onboarding": {
     "rehaul": {
@@ -249,7 +292,26 @@
         "title": "OpenWhispr Assistant を設定",
         "titleLineOne": "セットアップ",
         "titleLineTwo": "OpenWhispr Assistant",
-        "description": "頼みごとを話すだけ。OpenWhispr Assistant が結果を書きます。"
+        "description": "画面を理解し、深く考え、文章を整えて操作までこなす AI のショートカット。",
+        "highlights": {
+          "models": {
+            "title": "深く考えられる高性能な AI モデル",
+            "description": "言いたいことはあるのに言葉が出ないときも、ざっくり話すだけで下書きや返信に。"
+          },
+          "screen": {
+            "title": "画面認識と選択テキストの編集",
+            "description": "表示中の画面を読み取るほか、選択した文章や話した内容を書き換えます。"
+          },
+          "context": {
+            "title": "カレンダーと会議メモを確認",
+            "description": "来週の空き時間を調べたり、直近の打ち合わせから次の対応を抜き出したりできます。"
+          },
+          "tools": {
+            "title": "普段使うツールでそのまま実行",
+            "description": "Linear や GitHub の課題作成、Salesforce の更新も声だけで。"
+          }
+        },
+        "comingSoon": "さらに多くの連携を近日公開"
       },
       "hotkey": {
         "capture": "使いたいキーを押してください",
@@ -274,25 +336,36 @@
           "subject": "来週コーヒーでも？",
           "senderName": "マリア・アルバレス",
           "recipient": "宛先: 自分",
-          "body": "こんにちは！昨日のミートアップでお会いできてうれしかったです。来週、少しコーヒーでもご一緒しませんか？ご都合の良い日時を教えてください。\n\nマリア",
+          "body": "こんにちは！昨日はお会いできてうれしかったです。来週、ローンチについて30分ほどコーヒーかオンラインでお話ししませんか？ご都合の良い時間帯をいくつか教えてください。\n\nマリア",
           "reply": "返信"
+        },
+        "followupEmail": {
+          "subject": "プロジェクト進捗の共有について確認",
+          "senderName": "アレックス・リベラ",
+          "body": "こんにちは！プロジェクトの進捗報告を送る前に最終調整をしています。2点だけ確認させてください。全文の下書きと要点のどちらを先に共有すべきでしょうか？また、フィードバック用にサラも入れてよいですか？\n\nアレックス"
+        },
+        "screenContext": {
+          "title": "画面コンテキストをオンにする",
+          "description": "Gmail や Slack などどのアプリでも、誰からどんな連絡が来たか説明せずに「これに返信して」と話すだけ。ショートカットを押した瞬間だけ画面を確認し、保存されることはありません。",
+          "relaunchTitle": "再起動して画面コンテキストを有効化",
+          "relaunchDescription": "macOS で画面を読み取るには一度アプリの再起動が必要です。再起動後はこのステップにそのまま戻ります。"
         },
         "scenarios": {
           "calendarScreen": {
-            "description": "{{hotkey}} を押して返信を頼んでください。アシスタントが画面上のメールを読み取り、カレンダーで空き時間を確認します。",
-            "prompt": "「返信して、来週の空いている時間をいくつか提案して」と話してみてください。"
+            "description": "{{hotkey}} を押して返したい内容を話してください。OpenWhispr が画面を読み取り、カレンダーを確認して、空き時間入りの返信に仕上げます。",
+            "prompt": "「ぜひ話したいと返信して、来週空いている時間をいくつか伝えて」と話してみてください。"
           },
           "screen": {
-            "description": "{{hotkey}} を押して返信を頼んでください。アシスタントが画面上のメールをそのまま読み取ります。",
-            "prompt": "「ぜひと返信して、水曜日の午後を提案して」と話してみてください。"
+            "description": "{{hotkey}} を押して返したい内容を話してください。うまく言い回せなくても、OpenWhispr が画面のメールを読んで返信を書きます。",
+            "prompt": "「今は要点だけ共有しよう、あとサラも入れてと返信して」と話してみてください。"
           },
           "calendar": {
-            "description": "{{hotkey}} を押して返信を頼んでください。アシスタントがカレンダーで空き時間を確認し、返信を書きます。",
-            "prompt": "「マリアに返信して、来週の空いている時間をいくつか提案して」と話してみてください。"
+            "description": "{{hotkey}} を押して返したい内容を話してください。OpenWhispr がカレンダーの空き時間を確認し、ざっくりした一言を送れるメールに整えます。",
+            "prompt": "「マリアにローンチの件ぜひ話したいと返信して、来週の空いている時間をいくつか伝えて」と話してみてください。"
           },
           "general": {
-            "description": "{{hotkey}} を押して返信を頼んでください。アシスタントが代わりに書きます。",
-            "prompt": "「マリアにぜひと返信して、水曜日の午後を提案して」と話してみてください。"
+            "description": "{{hotkey}} を押して返したい内容を話してください。うまく言い回せなくても、OpenWhispr が短い一言を送れるメールに整えます。",
+            "prompt": "「アレックスに、今は要点だけ共有してサラも入れてと返信して」と話してみてください。"
           }
         }
       },
@@ -335,15 +408,29 @@
         },
         "cloud": {
           "title": "OpenWhispr Cloud",
-          "description": "毎週 2,000 語を無料で利用できます。設定はデバイス間で同期されます。",
+          "description": "最速かつ最も正確な音声文字起こし。",
           "continue": "無料で続ける",
-          "signIn": "サインインしてクラウドを使う",
+          "signIn": "無料でサインイン",
           "features": {
-            "fast": "最速、セットアップ不要",
-            "privacy": "Privacy-focused processing",
-            "sync": "設定をデバイス間で同期",
+            "fast": "すぐに使えて、空き容量も不要",
+            "privacy": "プライベート · SOC 2 / HIPAA / ISO 27001",
+            "sync": "ノートと文字起こしをすべての端末で同期",
+            "assistant": "高度な音声アシスタントと画面認識ディクテーション",
+            "screenAware": "画面上の名前や文脈を認識するディクテーション",
             "features": "ノートとアクションの AI 機能"
-          }
+          },
+          "pros": {
+            "accuracyLanguage": "{{language}}で最大50%高精度",
+            "accuracyMultilingual": "選択した言語で最大50%高精度",
+            "accuracyEnglish": "固有名詞やアクセントの誤認識が最大半分に",
+            "accuracyUnset": "100以上の言語で最大50%高精度"
+          },
+          "freePlan": {
+            "heading": "無料プランに含まれる内容",
+            "dictation": "週2,000語のクラウド音声入力",
+            "meetings": "月5時間の会議文字起こし"
+          },
+          "noCardRequired": "クレジットカード不要"
         },
         "byok": {
           "title": "自前のキー",
@@ -351,14 +438,25 @@
         },
         "local": {
           "title": "デバイス上で実行",
-          "description": "プライベートなオフライン文字起こし。空き容量が {{minimumSpace}} GB 以上必要です。",
-          "badge": "無料",
+          "description": "プライベートで無料のオフライン文字起こし。",
+          "badge": "オフライン",
           "download": "モデルをダウンロード",
           "features": {
-            "device": "デバイス上で動作",
-            "offline": "設定後はオフラインで動作",
-            "setup": "このコンピュータに合わせて設定",
-            "free": "ずっと無料で使える"
+            "device": "音声は100%このPC内で処理され外部に出ません",
+            "offline": "セットアップ後はどこでもオフラインで動作",
+            "free": "業界最高水準のローカルモデルが完全無料",
+            "flagshipModels": "OpenWhispr Ribbon 1、Cohere Transcribe 2 など多数",
+            "setup": "このコンピュータに合わせて設定"
+          },
+          "tradeoffs": {
+            "space": "最低{{minimumSpace}} GBの空き容量が必要",
+            "accuracyLanguage": "{{language}}の精度は最大50%低下",
+            "accuracyMultilingual": "多言語の精度は最大50%低下",
+            "accuracyEnglish": "固有名詞・訛り・専門用語で誤認識が増えやすい",
+            "accuracyUnset": "英語以外の精度は最大50%低下",
+            "battery": "音声入力中にバッテリーを少し消費",
+            "assistant": "基本的な音声アシスタントのみ（画面認識なし）",
+            "screenAware": "画面認識ディクテーションには非対応"
           }
         },
         "showMore": "その他のオプションを表示",
@@ -429,8 +527,8 @@
       },
       "localSetup": {
         "title": "おすすめの設定",
-        "subtitle": "お使いの {{computer}} と {{language}} に合わせて選びました。これらのモデルはこのデバイス上で動作します。",
-        "subtitleOrganizationText": "お使いの {{computer}} と {{language}} に合わせて選びました。ディクテーションはこのデバイス上で動作し、チャットと AI ノートは組織が選んだサービスを使います。",
+        "subtitle": "お使いの端末と言語設定に合わせて、速度と精度のバランスが最適なモデルを選択しました。",
+        "subtitleOrganizationText": "お使いの端末と言語設定に合わせて選択しました。音声入力はこの端末で動作し、チャットとノートは組織のサービスを使用します。",
         "computer": {
           "chip": "チップ",
           "processor": "プロセッサ",
@@ -478,7 +576,8 @@
           "download": "モデルをダウンロード",
           "downloading": "ダウンロード中",
           "proceed": "次へ進む",
-          "noSpace": "空き容量が不足しています"
+          "noSpace": "空き容量が不足しています",
+          "useCloud": "代わりに OpenWhispr Cloud を使う"
         },
         "retry": "再試行",
         "retryRow": "{{row}}を再試行",
@@ -506,7 +605,7 @@
       "finish": "完了"
     },
     "hotkey": {
-      "couldNotRegisterTitle": "ホットキーを登録できませんでした",
+      "couldNotRegisterTitle": "ショートカットを登録できませんでした",
       "couldNotRegisterDescription": "そのキーの組み合わせは既に使用されている可能性があります。別の組み合わせをお試しください。"
     },
     "setup": {
@@ -517,7 +616,7 @@
     "permissions": {
       "title": "権限",
       "microphoneTitle": "マイク",
-      "microphoneDescription": "あなたの声をテキストに変換します。ホットキーを押すまで何も録音されません。",
+      "microphoneDescription": "あなたの声をテキストに変換します。ショートカットを押すまで何も録音されません。",
       "grant": "許可",
       "grantAccess": "アクセスを許可",
       "accessibilityTitle": "アクセシビリティ",
@@ -540,14 +639,14 @@
     "activation": {
       "title": "ディクテーション設定",
       "description": "ディクテーションの起動方法を設定",
-      "hotkey": "ホットキー",
+      "hotkey": "ショートカット",
       "mode": "モード",
       "tapDescription": "押して開始/停止",
       "holdDescription": "押しながら話す",
       "test": "テスト",
       "hotkeyToStartStop": "{{hotkey}} で開始/停止",
       "holdHotkey": "{{hotkey}} を押し続ける",
-      "textareaPlaceholder": "ここをクリックしてホットキーでディクテーション..."
+      "textareaPlaceholder": "ここをクリックしてショートカットでディクテーション..."
     },
     "connectivity": {
       "title": "このネットワークから OpenWhispr Cloud に接続できません",
@@ -595,7 +694,7 @@
       "title": "会議メモ",
       "description": "会議を記録して要約します",
       "autoDetect": "OpenWhispr は会議中であることを自動的に検出し、メモの開始を提案します。あなたの操作なしに録音されることはありません。",
-      "hotkeyLabel": "会議ホットキー",
+      "hotkeyLabel": "会議ショートカット",
       "hotkeyHint": "任意 — 会議中に押すとすぐにメモを開始できます。"
     },
     "finish": {
@@ -686,6 +785,12 @@
     "accessibilityMissing": {
       "title": "アクセシビリティの許可が必要です",
       "description": "OpenWhispr が正しく動作するにはアクセシビリティの許可が必要です。以下で有効にしてください。"
+    },
+    "billing": {
+      "pastDueTitle": "お支払いを処理できませんでした",
+      "pastDueDescription": "ご安心ください。現在は無料プランをご利用中です。設定からお支払い方法を更新して Pro に戻しましょう。",
+      "bannerDescription": "現在は無料プランをご利用中です。週 {{limit}} ワードまで利用できます。お支払い方法を更新して Pro に戻しましょう。",
+      "updatePayment": "お支払い方法を更新"
     },
     "history": {
       "couldNotLoadTitle": "履歴を読み込めませんでした",
@@ -834,12 +939,6 @@
     "getApiKey": "API キーを取得 ->",
     "selectModel": "モデルを選択",
     "availableModels": "利用可能なモデル",
-    "toolCalls": {
-      "label": "このモデルはツール呼び出しに対応",
-      "help": "このエンドポイントとモデルでアシスタントとルーチンがツールを使えるようにします。サーバーが拒否する場合はオフにしてください。",
-      "disabledMessage": "設定 → モデルでこのエンドポイントのツール呼び出しがオフになっています。「このモデルはツール呼び出しに対応」をオンにすると、ToDo の作成や他のツールを使えます。",
-      "localUnavailable": "このローカルモデルはパラメータ数が40億未満、またはサイズ不明のためツールを使えません。設定 → モデルで選択を確認してください。"
-    },
     "disableThinking": {
       "label": "思考出力を無効にする",
       "help": "推論トークンをスキップして出力をクリーンに保ちます。クリーンアップに推奨。一部のサーバーはこのヒントを無視します。"
@@ -923,6 +1022,11 @@
       }
     },
     "modelRetiredTitle": "モデルが利用できません",
+    "modelRetiredByProvider": "{{provider}} は {{from}} の提供を終了しました。{{to}} に切り替えました。",
+    "modelUnavailableSwitched": "{{provider}} では {{from}} を利用できなくなりました。{{to}} に切り替えました。",
+    "localModelRetired": "{{from}} は利用できなくなったため、{{to}} に切り替えました。まだダウンロードしていない場合は、設定からダウンロードしてください。",
+    "localModelRetiredChooseAnother": "{{from}} は利用できなくなりました。設定で別のローカルモデルを選択してください。",
+    "localModelRetiredKept": "{{from}} は提供終了になりました。ダウンロード済みのため引き続き使えますが、再ダウンロードはできません。設定で別のローカルモデルを選択してください。",
     "groq": {
       "modelRetired": "Groq は {{from}} を提供終了しました。{{to}} に切り替えました。"
     },
@@ -930,19 +1034,24 @@
       "modelRetired": "Tinfoil は {{from}} を提供終了しました。{{to}} に切り替えました。",
       "refreshingModels": "モデルを更新しています…"
     },
-    "corti": {
-      "euOnly": "Corti のモデルは EU リージョンでのみ利用できます。"
-    },
     "openai": {
       "modelRetired": "OpenAI は {{from}} を提供終了しました。{{to}} に切り替えました。"
     },
-    "modelRetiredByProvider": "{{provider}} は {{from}} の提供を終了しました。{{to}} に切り替えました。",
-    "modelUnavailableSwitched": "{{provider}} では {{from}} を利用できなくなりました。{{to}} に切り替えました。",
-    "localModelRetired": "{{from}} は利用できなくなったため、{{to}} に切り替えました。まだダウンロードしていない場合は、設定からダウンロードしてください。",
-    "localModelRetiredChooseAnother": "{{from}} は利用できなくなりました。設定で別のローカルモデルを選択してください。",
-    "localModelRetiredKept": "{{from}} は提供終了になりました。ダウンロード済みのため引き続き使えますが、再ダウンロードはできません。設定で別のローカルモデルを選択してください。"
+    "corti": {
+      "euOnly": "Corti のモデルは EU リージョンでのみ利用できます。"
+    },
+    "toolCalls": {
+      "label": "このモデルはツール呼び出しに対応",
+      "help": "このエンドポイントとモデルでアシスタントとルーチンがツールを使えるようにします。サーバーが拒否する場合はオフにしてください。",
+      "disabledMessage": "設定 → モデルでこのエンドポイントのツール呼び出しがオフになっています。「このモデルはツール呼び出しに対応」をオンにすると、ToDo の作成や他のツールを使えます。",
+      "localUnavailable": "このローカルモデルはパラメータ数が40億未満、またはサイズ不明のためツールを使えません。設定 → モデルで選択を確認してください。"
+    }
   },
   "transcription": {
+    "unloadWhenIdle": {
+      "label": "アイドル時にモデルをアンロード",
+      "help": "15分間使用されないとRAMとGPUメモリを解放し、ノートPCのGPUがスリープできるようにします。起動後や休止後の最初の文字起こしはモデルの再読み込みのため遅くなります。ローカルWhisperを使うすべての機能に適用されます。"
+    },
     "modelCard": "モデルカード",
     "deleteModel": {
       "title": "モデルを削除",
@@ -965,6 +1074,10 @@
     "customInUseHint": "引き続きカスタムエンドポイントが使用されています。{{provider}} に切り替えるにはモデルを選択してください。",
     "customProvider": "カスタム",
     "providerUnavailable": "ここでは {{provider}} を利用できません。モデルを選択するとプロバイダーを切り替えられます。",
+    "languageUnsupported": "{{languages}}には対応していません",
+    "providerLanguageUnsupported": "{{provider}} のモデルは{{languages}}に対応していません。",
+    "noLocalLanguageSupport": "{{languages}}に対応するローカルモデルはありません。",
+    "tryProvider": "{{provider}} を試す",
     "fallback": {
       "whisperModelDescription": "モデル",
       "parakeetModelDescription": "NVIDIA Parakeet モデル"
@@ -994,6 +1107,14 @@
     },
     "zoom": {
       "premiumNote": "English Pro には Zoom Scribe のプレミアムモデルへのアクセスが必要です。"
+    },
+    "gemini": {
+      "mode": "出力モード",
+      "verbatim": "逐語",
+      "smart": "スマート",
+      "smartDescription": "フィラーや言い直しを整え、書式まで直接仕上げるため追加の整形は不要です。言い回しが変わったり一部が省かれたりする場合があります。",
+      "cleanupTitle": "通常の音声入力の整形",
+      "cleanupDescription": "Gemini Smart が担当します。カスタム指示、トーン・スタイル、リライトを使う場合のみ別の整形モデルが動きます。"
     }
   },
   "hooks": {
@@ -1026,6 +1147,21 @@
         "title": "聞き取れませんでした",
         "description": "マイクを確認して、もう一度お試しください。"
       },
+      "commandAccountChanged": {
+        "title": "コマンドに応答できませんでした",
+        "description": "処理が終わる前にアカウントが切り替わりました。文字起こしは、話したときのアカウントの履歴にあります。",
+        "descriptionNotSaved": "処理が終わる前にアカウントが切り替わりました。今すぐ尋ねるには、もう一度話しかけてください。"
+      },
+      "commandWorkspaceChanged": {
+        "title": "コマンドに応答できませんでした",
+        "description": "アシスタントが応答する前にアカウントまたはワークスペースが切り替わりました。今すぐ尋ねるには、もう一度話しかけてください。"
+      },
+      "workspaceChanged": {
+        "title": "ディクテーションを停止しました",
+        "description": "ディクテーション中にアカウントまたはワークスペースが切り替わりました。",
+        "descriptionSaved": "ディクテーション中にアカウントまたはワークスペースが切り替わりました。文字起こしは履歴にあります。",
+        "descriptionAudioSaved": "ディクテーション中にアカウントまたはワークスペースが切り替わりました。再試行できるよう録音が履歴に保存されました。"
+      },
       "micDisconnected": {
         "title": "マイクが切断されました",
         "description": "録音は継続中です。マイクが利用可能になると自動的に再開されます。",
@@ -1043,7 +1179,9 @@
         "sessionExpired": "OpenWhispr Cloud のセッションが利用できません。「設定」から再度サインインしてください。",
         "offline": "オフラインです。クラウド文字起こしにはインターネット接続が必要です。",
         "dailyLimitReached": "1 日の文字起こし上限に達しました。明日もう一度お試しください。",
+        "cloudLimitReachedSaved": "録音は履歴に保存されています。文字起こしするにはアップグレードしてください。",
         "providerRateLimited": "文字起こしプロバイダーがリクエストを制限しました。しばらく待ってからもう一度お試しください。",
+        "openRouterOutOfCredits": "OpenRouter アカウントのクレジットがなくなりました。openrouter.ai でチャージしてから、もう一度お試しください。",
         "chunkLoss": "ネットワークの問題で録音の大部分が失われました。履歴から再文字起こししてください。",
         "agentReasoningFailed": "音声アシスタントがコマンドを処理できなかったため、未処理の文字起こしを挿入しました。",
         "screenContextSkipped": "スクリーンショットを送信できなかったため、画面コンテキストなしでコマンドを実行しました。",
@@ -1051,16 +1189,14 @@
         "managedTranscriptionUnavailable": "マネージド文字起こしは現在利用できません。しばらくしてからもう一度お試しください。",
         "managedRouteInvalid": "設定の不一致により、マネージド文字起こしを開始できませんでした。もう一度お試しいただくか、管理者にお問い合わせください。",
         "managedAuthRejected": "組織のマネージド文字起こしの認証情報が拒否されました。管理者にお問い合わせください。",
+        "managedRequestRejected": "組織の文字起こしサービスがこの音声を拒否しました（HTTP {{status}}）。もう一度お試しいただくか、管理者にお問い合わせください。",
+        "managedResponseMalformed": "組織の文字起こしサービスから OpenWhispr が読み取れない応答が返されました。もう一度お試しいただくか、管理者にお問い合わせください。",
+        "managedChunkTooLarge": "この音声を組織の文字起こしサービスに送れるほど小さく分割できませんでした。管理者にお問い合わせください。",
         "streamingOnlyProvider": "このプロバイダーはライブ文字起こしのみに対応しています。ファイルのアップロードや再実行には別のプロバイダーを選択してください。",
         "providerKeyMissing": "文字起こしプロバイダーのAPIキーが設定されていません。設定 → 音声テキスト変換 から追加してください。",
         "cleanupTruncated": "AI モデルの出力が上限に達し、ディクテーションのクリーンアップが完了しませんでした。",
         "cleanupDuplicated": "AI クリーンアップが文字起こしを繰り返しました。元のテキストを保持しました。",
         "cleanupEmptyReply": "AI モデルが空の応答を返したため、クリーンアップされたテキストがありません。",
-        "managedRequestRejected": "組織の文字起こしサービスがこの音声を拒否しました（HTTP {{status}}）。もう一度お試しいただくか、管理者にお問い合わせください。",
-        "managedResponseMalformed": "組織の文字起こしサービスから OpenWhispr が読み取れない応答が返されました。もう一度お試しいただくか、管理者にお問い合わせください。",
-        "managedChunkTooLarge": "この音声を組織の文字起こしサービスに送れるほど小さく分割できませんでした。管理者にお問い合わせください。",
-        "openRouterOutOfCredits": "OpenRouter アカウントのクレジットがなくなりました。openrouter.ai でチャージしてから、もう一度お試しください。",
-        "cloudLimitReachedSaved": "録音は履歴に保存されています。文字起こしするにはアップグレードしてください。",
         "micPermissionDenied": "システム設定でマイクへのアクセスを許可してから、もう一度お試しください。",
         "micNotFound": "マイクが検出されませんでした。マイクを接続してから、もう一度お試しください。",
         "micInUse": "マイクは別のアプリケーションで使用されています。ほかのアプリを閉じてから、もう一度お試しください。",
@@ -1075,8 +1211,8 @@
       },
       "pushForceStopped": {
         "title": "文字起こしは貼り付けられませんでした",
-        "description": "ホットキーが押されたままディクテーションが終了したため、テキストは貼り付けられませんでした。文字起こしはクリップボードにあります。",
-        "descriptionClipboardFailed": "ホットキーが押されたままディクテーションが終了したため、テキストは貼り付けられず、クリップボードにもコピーできませんでした。"
+        "description": "ショートカットが押されたままディクテーションが終了したため、テキストは貼り付けられませんでした。文字起こしはクリップボードにあります。",
+        "descriptionClipboardFailed": "ショートカットが押されたままディクテーションが終了したため、テキストは貼り付けられず、クリップボードにもコピーできませんでした。"
       },
       "modifiersHeld": {
         "title": "文字起こしは貼り付けられませんでした",
@@ -1119,21 +1255,6 @@
         "title": "文字起こしは貼り付けられませんでした",
         "wlCopyMissing": "このデスクトップでは、Wayland アプリは wl-copy を通してしか貼り付けたテキストを読み取れません。音声入力を貼り付けるには wl-clipboard をインストールしてください。",
         "wlCopyFailed": "wl-copy が Wayland アプリ向けにテキストをコピーできなかったため、貼り付けられませんでした。「再試行」を押してもう一度お試しください。"
-      },
-      "commandAccountChanged": {
-        "title": "コマンドに応答できませんでした",
-        "description": "処理が終わる前にアカウントが切り替わりました。文字起こしは、話したときのアカウントの履歴にあります。",
-        "descriptionNotSaved": "処理が終わる前にアカウントが切り替わりました。今すぐ尋ねるには、もう一度話しかけてください。"
-      },
-      "commandWorkspaceChanged": {
-        "title": "コマンドに応答できませんでした",
-        "description": "アシスタントが応答する前にアカウントまたはワークスペースが切り替わりました。今すぐ尋ねるには、もう一度話しかけてください。"
-      },
-      "workspaceChanged": {
-        "title": "ディクテーションを停止しました",
-        "description": "ディクテーション中にアカウントまたはワークスペースが切り替わりました。",
-        "descriptionSaved": "ディクテーション中にアカウントまたはワークスペースが切り替わりました。文字起こしは履歴にあります。",
-        "descriptionAudioSaved": "ディクテーション中にアカウントまたはワークスペースが切り替わりました。再試行できるよう録音が履歴に保存されました。"
       }
     },
     "clipboard": {
@@ -1144,16 +1265,16 @@
     },
     "hotkeyRegistration": {
       "titles": {
-        "invalidHotkey": "無効なホットキー",
-        "notRegistered": "ホットキー未登録",
-        "saved": "ホットキーを保存しました",
-        "error": "ホットキーエラー"
+        "invalidHotkey": "無効なショートカット",
+        "notRegistered": "ショートカット未登録",
+        "saved": "ショートカットを保存しました",
+        "error": "ショートカットエラー"
       },
       "errors": {
-        "enterValidHotkey": "有効なホットキーを入力してください",
+        "enterValidHotkey": "有効なショートカットを入力してください",
         "unsupportedShortcut": "そのショートカットはサポートされていません。",
         "couldNotRegister": "このキーを登録できませんでした。別のキーを選択してください。",
-        "failedToRegister": "ホットキーの登録に失敗しました。もう一度お試しください。"
+        "failedToRegister": "ショートカットの登録に失敗しました。もう一度お試しください。"
       },
       "messages": {
         "nowUsing": "ディクテーションに {{hotkey}} を使用します"
@@ -1171,6 +1292,7 @@
         "tlsError": "証明書エラー — ネットワークのSSL検査がダウンロードをブロックしている可能性があります。別のネットワークからお試しください。",
         "unknown": "不明なエラー"
       },
+      "verifying": "{{model}} を検証中",
       "downloadFailed": {
         "title": "ダウンロードに失敗しました"
       },
@@ -1193,8 +1315,7 @@
       "downloadCancelled": {
         "title": "ダウンロードをキャンセルしました",
         "description": "ダウンロードがキャンセルされました。"
-      },
-      "verifying": "{{model}} を検証中"
+      }
     },
     "permissions": {
       "paths": {
@@ -1265,6 +1386,7 @@
   "auth": {
     "cloudNotConfigured": "クラウド未設定",
     "sessionExpired": "セッションの有効期限が切れました",
+    "unconfirmedSession": "サインインを確認できなかったため、何も変更されていません。OpenWhispr がサーバーに接続できるようになってから再試行してください。",
     "common": {
       "back": "戻る",
       "continue": "続ける",
@@ -1341,8 +1463,7 @@
       "protocolUnavailable": "ブラウザでのサインインを利用できません — システムの「既定のアプリ」設定で openwhispr:// プロトコルを再登録してください。"
     },
     "welcomeSubtitle": "あなたの声の力を、あなたのやり方で。",
-    "welcomeTitle": "OpenWhispr へようこそ",
-    "unconfirmedSession": "サインインを確認できなかったため、何も変更されていません。OpenWhispr がサーバーに接続できるようになってから再試行してください。"
+    "welcomeTitle": "OpenWhispr へようこそ"
   },
   "cleanupPrompt": "クリーンアップ",
   "developerSection": {
@@ -1493,14 +1614,14 @@
     }
   },
   "hotkeyInput": {
-    "ariaLabel": "キーの組み合わせを押してホットキーを設定",
+    "ariaLabel": "キーの組み合わせを押してショートカットを設定",
     "clickToChange": "クリックして変更",
     "clickToChangeLower": "クリックして変更",
-    "clickToSet": "クリックしてホットキーを設定",
+    "clickToSet": "クリックしてショートカットを設定",
     "fnCaptureHint": "組み合わせるキーを押すか、離して Globe に設定",
     "fnHeldHint": "+ キーまたは離して Globe に設定",
     "globe": "Globe",
-    "hotkeyLabel": "ホットキー",
+    "hotkeyLabel": "ショートカット",
     "keyHint": "+ キー",
     "listening": "入力待ち...",
     "pressAnyKey": "任意のキーまたは Ctrl+Shift+K を押してください",
@@ -1508,8 +1629,8 @@
     "recording": "記録中",
     "tryShortcut": "Ctrl+Shift+K をお試しください",
     "tryShortcutMac": "⌘⇧K をお試しください",
-    "remove": "ホットキーを削除",
-    "addAnother": "ホットキーをもう1つ追加",
+    "remove": "ショートカットを削除",
+    "addAnother": "ショートカットをもう1つ追加",
     "duplicate": "すでに追加されています",
     "singleModifierNeedsRightSide": "{{key}} だけではショートカットにできません。{{alternative}} を押すか、2つ目のキーを追加してください。"
   },
@@ -1568,11 +1689,11 @@
     "waylandClipboardTitle": "Wayland でのクリップボードモード",
     "windowsReady": "Windows は自動貼り付けに標準対応しています。設定は不要です！",
     "withoutToolPrefix": "このツールがない場合、OpenWhispr はテキストをクリップボードにコピーします。Ctrl+V で手動で貼り付けてください。",
-    "wtypeCosmicTerminalsDescription": "COSMIC では、Warp などのターミナルは wtype 経由でのみ貼り付けを受け取ります。その他のアプリには wtype なしで貼り付けられます。",
     "wtypeFallbackDescription": "この wlroots 系コンポジターでは wtype が推奨される自動貼り付け方法です。代替手段も利用できますが、信頼性が低い場合があります。",
     "xwaylandAppsOnly": "自動貼り付けは XWayland アプリのみで動作します",
     "wlClipboardTitle": "Wayland アプリに貼り付けるには wl-clipboard をインストールしてください",
-    "wlClipboardDescription": "このデスクトップでは、Wayland アプリは OpenWhispr がコピーしたテキストを wl-copy を通してしか読み取れません。音声入力を貼り付けるには、wl-clipboard をインストールしてください："
+    "wlClipboardDescription": "このデスクトップでは、Wayland アプリは OpenWhispr がコピーしたテキストを wl-copy を通してしか読み取れません。音声入力を貼り付けるには、wl-clipboard をインストールしてください：",
+    "wtypeCosmicTerminalsDescription": "COSMIC では、Warp などのターミナルは wtype 経由でのみ貼り付けを受け取ります。その他のアプリには wtype なしで貼り付けられます。"
   },
   "promptStudio": {
     "common": {
@@ -1641,23 +1762,43 @@
     "managedAccount": "管理対象アカウント",
     "groups": {
       "account": "アカウント",
-      "app": "アプリ",
+      "workspace": "ワークスペース",
       "aiModels": "AIモデル",
       "system": "システム",
-      "workspace": "ワークスペース"
+      "app": "アプリ"
     },
     "sections": {
       "account": {
         "description": "プロフィールとサインイン",
         "label": "プロフィール"
       },
+      "plansBilling": {
+        "description": "プラン、使用状況、請求を管理します。",
+        "label": "プランと請求"
+      },
+      "workspaceGeneral": {
+        "label": "一般",
+        "description": "ワークスペースの名前とアイコン"
+      },
+      "workspacePeople": {
+        "label": "ユーザー",
+        "description": "メンバーとチーム"
+      },
+      "workspaceTeamspaces": {
+        "label": "Teamspace",
+        "description": "共有ノート"
+      },
+      "workspaceDeveloper": {
+        "label": "開発者",
+        "description": "ワークスペースの API キー"
+      },
       "general": {
         "description": "外観、サウンド、起動設定",
         "label": "環境設定"
       },
       "hotkeys": {
-        "description": "ディクテーションホットキーと起動モード",
-        "label": "ホットキー"
+        "description": "ディクテーションショートカットと起動モード",
+        "label": "ショートカット"
       },
       "toneStyle": {
         "label": "トーンとスタイル",
@@ -1679,35 +1820,36 @@
         "description": "更新、ストレージ、開発者ツール",
         "label": "システム"
       },
-      "workspace": {
-        "description": "メンバー、チームスペース、API キー",
-        "label": "ワークスペース"
-      },
-      "workspaceGeneral": {
-        "label": "一般",
-        "description": "ワークスペースの名前とアイコン"
-      },
-      "workspacePeople": {
-        "label": "ユーザー",
-        "description": "メンバーとチーム"
-      },
-      "workspaceDeveloper": {
-        "label": "開発者",
-        "description": "ワークスペースの API キー"
-      },
-      "workspaceTeamspaces": {
-        "label": "Teamspace",
-        "description": "共有ノート"
-      },
       "help": {
         "label": "ヘルプを見る",
         "description": "問題の報告、アイデアの提案、答えの検索はこちらから。"
+      },
+      "workspace": {
+        "description": "メンバー、チームスペース、API キー",
+        "label": "ワークスペース"
       }
     },
     "title": "設定"
   },
   "settingsPage": {
+    "unifiedBilling": {
+      "seatUpdateFailed": "ワークスペースのシートを更新できませんでした"
+    },
     "account": {
+      "billing": {
+        "couldNotOpenDescription": "請求ページを開く際に問題が発生しました。もう一度お試しください。",
+        "couldNotOpenTitle": "請求を開けませんでした",
+        "contactOwnerTitle": "ワークスペースのオーナーにご連絡ください",
+        "contactOwnerDescription": "このワークスペースの請求を更新できるのはオーナーのみです。",
+        "manageInAppStore": "App Store で管理",
+        "manageInGooglePlay": "Google Play で管理"
+      },
+      "checkout": {
+        "couldNotOpenDescription": "購入ページを開く際に問題が発生しました。もう一度お試しください。",
+        "couldNotOpenTitle": "購入ページを開けませんでした",
+        "opening": "開いています...",
+        "upgradeToPro": "Pro にアップグレード"
+      },
       "disabled": "無効",
       "featuresDisabled": "アカウント機能が無効です",
       "featuresDisabledDescription": ".env ファイルで VITE_AUTH_URL を設定してアカウント機能を有効にしてください。",
@@ -1715,6 +1857,64 @@
       "notSignedIn": "サインインしていません",
       "notSignedInDescription": "アカウントを作成してプレミアム機能をアンロックしましょう。",
       "offline": "オフライン",
+      "offlineAccount": {
+        "title": "前回サインイン時の情報を表示中",
+        "description": "OpenWhispr がサーバーに接続できるようになるまで、同期とアカウントの変更は一時停止されます。"
+      },
+      "planLabels": {
+        "free": "無料",
+        "pro": "Pro",
+        "business": "Business",
+        "trial": "トライアル"
+      },
+      "pricing": {
+        "title": "プラン",
+        "billedYearly": "年払い",
+        "pro": {
+          "name": "Pro",
+          "monthlyPrice": "$8",
+          "annualEquivalent": "$6.67"
+        },
+        "business": {
+          "name": "Business",
+          "monthlyPrice": "$16",
+          "annualEquivalent": "$13.33",
+          "cta": "始める"
+        },
+        "enterprise": {
+          "name": "Enterprise",
+          "monthlyPrice": "$24",
+          "annualEquivalent": "$20",
+          "cta": "営業に問い合わせる",
+          "upgradeCta": "Enterpriseにアップグレード",
+          "askOwner": "{{name}}さんにワークスペースのアップグレードを依頼してください。",
+          "startingPrice": "$24〜"
+        },
+        "yourWorkspacePlan": "ワークスペースのプラン",
+        "manage": "管理",
+        "coveredByWorkspace": "ワークスペースのプランに含まれています",
+        "upgrade": "アップグレード",
+        "downgrade": "ダウングレード",
+        "planSwitched": "プランが正常に更新されました",
+        "confirmSwitch": {
+          "title": "プラン変更の確認",
+          "description": "{{plan}}（{{interval}}）に変更",
+          "monthly": "月額",
+          "yearly": "年額",
+          "chargeToday": "本日のご請求",
+          "accountCredit": "アカウントクレジット",
+          "newPrice": "新しい料金",
+          "nextBilling": "次回請求日",
+          "mo": "mo",
+          "yr": "yr",
+          "cancel": "キャンセル",
+          "confirm": "確認"
+        },
+        "planAnnualToggle": "{{plan}} の年払い",
+        "free": {
+          "price": "$0"
+        }
+      },
       "signOut": {
         "endMeetingDescription": "サインアウトすると、録音中の会議が終了します。それまでに記録された内容はノートに残ります。",
         "endMeetingTitle": "会議の録音を終了しますか？",
@@ -1795,16 +1995,6 @@
         "unlimited": "無制限",
         "accessUntil": "{{date}} まで利用可能",
         "storePaymentIssue": "アプリストアでこのサブスクリプションを更新できませんでした。プランを継続するには、ストアでお支払い方法を更新してください。"
-      },
-      "planLabels": {
-        "free": "無料",
-        "pro": "Pro",
-        "business": "Business",
-        "trial": "トライアル"
-      },
-      "offlineAccount": {
-        "title": "前回サインイン時の情報を表示中",
-        "description": "OpenWhispr がサーバーに接続できるようになるまで、同期とアカウントの変更は一時停止されます。"
       }
     },
     "aiModels": {
@@ -1818,11 +2008,11 @@
         "standard": "通常の音声入力の整形",
         "included": "音声入力モデルに含まれています。別の整形モデルは不要です。",
         "advanced": "高度な整形",
-        "summary": "カスタム指示やトーン・スタイル用に保存したプロバイダー",
-        "advancedHelp": "通常の整形は AssemblyAI が行います。カスタム指示やトーン・スタイルの適用に追加の整形が必要なときに OpenWhispr が使うプロバイダーを選択します。",
+        "summary": "カスタム指示・トーンとスタイル・リライト用に保存したプロバイダー",
+        "advancedHelp": "通常の整形は AssemblyAI が行います。カスタム指示、トーン・スタイル、またはリライトで別のクリーンアップモデルが必要なときに OpenWhispr が使うプロバイダーを選択します。",
         "saved": "保存済み",
         "modelNeeded": "ローカル整形モデルが必要です",
-        "modelHelp": "トーンやカスタム指示を適用するには、ローカルモデルを選んでダウンロードしてください。通常の整形は AssemblyAI が行います。"
+        "modelHelp": "トーン、カスタム指示、またはリライトを使うには、ローカルモデルを選んでダウンロードしてください。通常の整形は AssemblyAI が行います。"
       },
       "enableTextCleanup": "テキスト補正を有効にする",
       "enableTextCleanupDescription": "AI がフィラーワードを除去し、文法と句読点を整える",
@@ -1883,6 +2073,14 @@
       "dataManagementTitle": "データ管理",
       "modelCache": "モデルキャッシュ",
       "open": "開く",
+      "retiredModels": {
+        "label": "提供終了モデル",
+        "description": "これらのモデルは提供終了しましたが、ディスクに残っています：{{models}}。",
+        "remove": "削除",
+        "confirmTitle": "提供終了モデルを削除しますか？",
+        "confirmDescription": "カタログで提供されなくなったモデルのファイルを削除します。ダウンロード済みの他のモデルは残ります。",
+        "failedDescription": "一部のファイルを削除できませんでした。モデルが使用中の可能性があります。アプリを再起動してもう一度お試しください。"
+      },
       "removeModels": {
         "confirmText": "モデルを削除",
         "description": "ローカルにキャッシュされたすべての Whisper モデル（{{path}}）を削除し、ディスク容量を解放します。モデルピッカーから再度ダウンロードできます。",
@@ -1904,15 +2102,7 @@
         "title": "すべてのアプリデータをリセット"
       },
       "resetAppData": "アプリデータをリセット",
-      "resetAppDataDescription": "すべてのローカル設定、文字起こし、音声録音、ダウンロード済みモデル、キャッシュデータを完全に削除",
-      "retiredModels": {
-        "label": "提供終了モデル",
-        "description": "これらのモデルは提供終了しましたが、ディスクに残っています：{{models}}。",
-        "remove": "削除",
-        "confirmTitle": "提供終了モデルを削除しますか？",
-        "confirmDescription": "カタログで提供されなくなったモデルのファイルを削除します。ダウンロード済みの他のモデルは残ります。",
-        "failedDescription": "一部のファイルを削除できませんでした。モデルが使用中の可能性があります。アプリを再起動してもう一度お試しください。"
-      }
+      "resetAppDataDescription": "すべてのローカル設定、文字起こし、音声録音、ダウンロード済みモデル、キャッシュデータを完全に削除"
     },
     "dictionary": {
       "title": "カスタム辞書",
@@ -1963,7 +2153,7 @@
         "gnomeHoldSetupDescription": "キーボード入力デバイスへのアクセス権があれば、どのキーを先に離しても録音が止まります。",
         "description": "音声ディクテーションの開始/停止に使用するキーの組み合わせ",
         "resetToDefault": "{{hotkey}}にリセット",
-        "title": "ディクテーションホットキー",
+        "title": "ディクテーションショートカット",
         "linuxPttPermissionTitle": "長押しして話すには追加の設定が必要です",
         "linuxPttPermissionDescription": "次のコマンドを実行し、Linux のユーザーアカウントからログアウトして、再度ログインしてください：sudo usermod -aG input $USER",
         "linuxPttSetupTitle": "長押しして話すには設定が必要です",
@@ -1971,17 +2161,20 @@
         "linuxPttSetupNote": "コマンド実行後、Linux のユーザーアカウントからログアウトし、再度ログインしてください。",
         "hyprlandConfigWriteWarningTitle": "Hyprland のキーバインドは永続化されません",
         "hyprlandConfigWriteWarningDescription": "OpenWhispr は {{path}} に書き込めないため、Hyprland の設定を再読み込みするとキーバインドは維持されません。ファイルが存在し、書き込み可能であることを確認してください。",
-        "hyprlandUnbindDescription": "Hyprland では、OpenWhispr が選択したショートカットを使用します。同じキーの組み合わせを使う既存の Hyprland バインドは、OpenWhispr がショートカットを登録すると解除されます。"
+        "hyprlandUnbindDescription": "Hyprland では、OpenWhispr が選択したショートカットを使用します。同じキーの組み合わせを使う既存の Hyprland バインドは、OpenWhispr がショートカットを登録すると解除されます。",
+        "waylandXWaylandOnlyTitle": "Wayland アプリではコンポジターのショートカット設定または入力アクセスが必要です",
+        "waylandXWaylandOnlyDescription": "この Wayland デスクトップでは、XWayland ウィンドウにフォーカスがある間のみショートカットを検出できます。すべてのアプリで音声入力するには、コンポジター設定に次のコマンドを割り当ててください:",
+        "waylandInputGroupOption": "または、キーボード入力デバイスへのアクセスを許可して OpenWhispr のタップ・ホールド両方のショートカットを直接有効にします（実行後に一度ログアウトして再ログインしてください）:"
       },
       "meetingHotkey": {
-        "title": "ミーティングモードホットキー",
+        "title": "ミーティングモードショートカット",
         "description": "ミーティングモードを開始し、パネルを画面の横に配置する",
-        "layoutLabel": "ホットキーで起動したときに開く:",
+        "layoutLabel": "ショートカットで起動したときに開く:",
         "layoutFullWidth": "全幅",
         "layoutSidePanel": "サイドパネル"
       },
       "voiceAgentHotkey": {
-        "title": "音声アシスタントホットキー",
+        "title": "音声アシスタントショートカット",
         "description": "リクエストを話すと、アシスタントがノート・カレンダー・ウェブツールを使って専用のウィンドウで答えます。先に選択したテキストはコンテキストとして一緒に送られます。"
       },
       "microphone": {
@@ -2168,8 +2361,13 @@
         "stagedBeforePolicy": "このポリシーの適用前に更新の準備が完了しており、アプリの終了時にインストールされる可能性があります。終了または再起動する前に IT 部門にお問い合わせください。"
       },
       "translationHotkey": {
-        "title": "翻訳ホットキー",
+        "title": "翻訳ショートカット",
         "description": "どの言語で話しても、貼り付けられるテキストは翻訳済みになります"
+      },
+      "transformHotkeys": {
+        "title": "リライトのショートカット",
+        "description": "「ライティング」でリライトに割り当てられているショートカット。",
+        "manage": "ライティングで管理"
       }
     },
     "permissions": {
@@ -2201,9 +2399,17 @@
       "cloudNotesMigration": "ノートをバックアップ中… {{done}} / {{total}}",
       "description": "デバイスからのデータ送信を管理します。初期設定ではすべてオフです。",
       "title": "プライバシー",
+      "insightsSync": "個人の統計を同期",
+      "insightsSyncDescription": "単語数、日付と各ディクテーションの正確な時刻、長さ、モデルの種類をデバイス間で同期します。文字起こしの内容は送信されません。サインイン中に履歴を消去すると、これらのカウントもこのデバイスとアカウントから削除されます。",
+      "insightsSyncRequiresAccount": "サインインすると、内容を含まない統計データをデバイス間で同期できます。",
+      "insightsSyncRequiresHistory": "データ保持を有効にすると統計が記録され、デバイス間で同期できるようになります。",
       "leaderboardDescription": "対象となるワークスペースと勤務先ドメインのリーダーボードに、名前、メールアドレス、アクティビティを表示します。文字起こしは非公開のままです。",
       "leaderboardRequiresAccount": "リーダーボードへの参加を管理するにはサインインしてください。",
       "leaderboardRequiresHistory": "リーダーボードに参加する前にデータ保持を有効にしてください。",
+      "usageAnalytics": "使用状況の分析",
+      "usageAnalyticsDescription": "匿名のパフォーマンスデータを共有して OpenWhispr の改善にご協力ください。文字起こしの内容は送信されません。タイミングとエラーデータのみです。",
+      "modelListUpdates": "モデル一覧の更新",
+      "modelListUpdatesDescription": "15分ごとにGitHub上のOpenWhispr公開モデル一覧を確認し、新しいモデルと提供終了したモデルを反映します。変更は再起動後に完全に反映されます。",
       "dataRetention": "データ保持",
       "dataRetentionDescription": "文字起こしと音声を履歴にローカル保存します。無効にすると、文字起こしは貼り付けられますが保存されません。",
       "transcriptRetention": "文字起こしの保持",
@@ -2220,20 +2426,12 @@
       "retentionDays_other": "{{count}}日",
       "audioStorageUsage": "ストレージ使用量",
       "audioStorageUsageDescription": "このデバイスに保存された音声ファイル",
-      "clearAllAudioConfirm": "保存されたすべての音声ファイルを削除しますか？この操作は元に戻せません。",
-      "saveDiscarded": "破棄したディクテーションを保存",
-      "saveDiscardedDescription": "Escape でディクテーションをキャンセルしたとき、音声を履歴に残して後で復元できるようにします。データと音声の保持を有効にする必要があります。",
-      "insightsSync": "個人の統計を同期",
-      "insightsSyncDescription": "単語数、日付と各ディクテーションの正確な時刻、長さ、モデルの種類をデバイス間で同期します。文字起こしの内容は送信されません。サインイン中に履歴を消去すると、これらのカウントもこのデバイスとアカウントから削除されます。",
-      "insightsSyncRequiresAccount": "サインインすると、内容を含まない統計データをデバイス間で同期できます。",
-      "insightsSyncRequiresHistory": "データ保持を有効にすると統計が記録され、デバイス間で同期できるようになります。",
-      "usageAnalytics": "使用状況の分析",
-      "usageAnalyticsDescription": "匿名のパフォーマンスデータを共有して OpenWhispr の改善にご協力ください。文字起こしの内容は送信されません。タイミングとエラーデータのみです。",
-      "modelListUpdates": "モデル一覧の更新",
-      "modelListUpdatesDescription": "15分ごとにGitHub上のOpenWhispr公開モデル一覧を確認し、新しいモデルと提供終了したモデルを反映します。変更は再起動後に完全に反映されます。",
       "audioStorageHistoryFiles": "この履歴の音声ファイル {{count}} 件、{{size}}",
       "audioStorageHistoryEmpty": "この履歴に音声ファイルはありません",
-      "clearHistoryAudio": "音声を削除"
+      "clearHistoryAudio": "音声を削除",
+      "clearAllAudioConfirm": "保存されたすべての音声ファイルを削除しますか？この操作は元に戻せません。",
+      "saveDiscarded": "破棄したディクテーションを保存",
+      "saveDiscardedDescription": "Escape でディクテーションをキャンセルしたとき、音声を履歴に残して後で復元できるようにします。データと音声の保持を有効にする必要があります。"
     },
     "prompts": {
       "description": "テキスト補正と指示検出を行う統合システムプロンプトの表示、カスタマイズ、テスト",
@@ -2256,9 +2454,9 @@
         "dictationCleanup": "ディクテーションのクリーンアップ",
         "dictationAgent": "音声アシスタント",
         "noteFormatting": "ノートのフォーマット",
-        "routines": "習慣",
         "chatIntelligence": "チャット",
-        "dictationTranslation": "翻訳"
+        "dictationTranslation": "翻訳",
+        "routines": "習慣"
       }
     },
     "noteFormatting": {
@@ -2411,353 +2609,15 @@
         "description": "接続を確認して、もう一度お試しください。",
         "retry": "再試行"
       },
+      "staleList": "OpenWhispr に接続できませんでした。前回接続したときのワークスペースを表示しています。",
       "tab": {
         "general": "一般",
         "members": "メンバー",
-        "teams": "チーム",
-        "developer": "開発者",
         "invitations": "招待",
-        "guests": "ゲスト"
+        "guests": "ゲスト",
+        "teams": "チーム",
+        "developer": "開発者"
       },
-      "role": {
-        "owner": "オーナー",
-        "admin": "管理者",
-        "member": "メンバー"
-      },
-      "general": {
-        "nameLabel": "ワークスペース名",
-        "saved": "ワークスペースを更新しました",
-        "dangerTitle": "ワークスペースを削除",
-        "dangerDescription": "共有されているノート、フォルダ、連携がすべて削除されます。この操作は取り消せません。",
-        "delete": "ワークスペースを削除",
-        "confirmTitle": "{{name}} を削除しますか？",
-        "confirmDescription": "サブスクリプションがキャンセルされ、ワークスペースのすべてのデータが完全に削除されます。",
-        "deleting": "削除中…",
-        "deleted": "ワークスペースを削除しました",
-        "leaveTitle": "ワークスペースから退出",
-        "leaveDescription": "このワークスペースと共有ノートにアクセスできなくなります。",
-        "leave": "ワークスペースから退出",
-        "leaving": "退出中…",
-        "leaveConfirm": {
-          "title": "{{name}} から退出しますか？",
-          "description": "すぐにアクセスできなくなります。管理者が再度招待できます。"
-        },
-        "left": "{{name}} から退出しました",
-        "title": "一般",
-        "subtitleManage": "ワークスペースの名前、アイコンなどを管理します",
-        "subtitleView": "ワークスペースの名前とアイコンです。",
-        "nameHint": "ワークスペース名は最大 65 文字まで入力できます",
-        "iconLabel": "ワークスペースアイコン",
-        "iconHint": "このアイコンはサイドバーと通知に表示されます。",
-        "roleLabel": "あなたの役割",
-        "ownerTitle": "ワークスペースのオーナー",
-        "ownerDescription": "オーナー権限を別のワークスペースメンバーに譲渡します。",
-        "iconUpload": "画像をアップロード",
-        "iconChange": "画像を変更",
-        "iconRemove": "画像を削除",
-        "iconUploading": "アップロード中…",
-        "iconUploaded": "ワークスペースのアイコンを更新しました",
-        "iconRemoved": "ワークスペースのアイコンを削除しました",
-        "iconUnsupported": "PNG、JPEG、WebP、GIF形式の画像を選択してください。",
-        "iconTooLarge": "10 MB未満の画像を選択してください。",
-        "iconUnreadable": "その画像を読み取れませんでした。別のファイルを選択してください。",
-        "iconFailed": "ワークスペースのアイコンを更新できませんでした。接続を確認して、もう一度お試しください。",
-        "iconUnavailable": "ワークスペースのアイコンは現在利用できません。しばらくしてからもう一度お試しください。",
-        "iconRateLimited": "直近1時間のアイコンのアップロード回数が多すぎます。しばらくしてからもう一度お試しください。",
-        "iconSignInChanged": "ワークスペースのアイコンを更新できませんでした。サインインの有効期限が切れたか、変更されました。もう一度サインインしてから、やり直してください。",
-        "iconNotAllowed": "{{workspace}} のアイコンを変更できなくなりました。",
-        "iconSsoRequired": "{{workspace}} のアイコンを変更するには、会社のシングルサインオン (SSO) でサインインしてください。",
-        "discoveryTitle": "ドメインでの検索許可",
-        "discoverySubtitle": "同じメールドメインのメンバーがこのワークスペースを見つけて参加リクエストを送れるようにするかどうかを設定します。",
-        "discoveryDomainLabel": "{{domain}} に公開",
-        "discoveryDescription": "{{domain}} のメールアドレスで登録したユーザーがこのワークスペースを見つけて参加をリクエストできます。管理者は「メンバー」から承認できます。",
-        "discoveryOtherDomain": "{{domain}} に公開",
-        "discoveryOtherDescription": "{{domain}} のメールアドレスを持つメンバーがこのワークスペースを見つけて参加をリクエストできます。",
-        "discoveryDisable": "無効にする",
-        "discoveryEnabled": "ドメインでの検索許可をオンにしました",
-        "discoveryDisabled": "ドメインでの検索許可をオフにしました",
-        "discoveryDomainRemoved": "{{domain}} への公開をオフにしました",
-        "discoveryNotAllowed": "公開できるのは、確認済みの自分の仕事用メールアドレスのドメインのみです。",
-        "discoverySsoEnforced": "このワークスペースは SSO が必須のため、メンバーは ID プロバイダー経由で参加します。ドメインでの公開はオンにできません。",
-        "discoveryConflict": "公開設定が変更されました。もう一度お試しください。",
-        "discoveryTooMany": "ワークスペースを公開できるメールドメインは最大 5 つです。",
-        "discoveryDefaultWorkspace": "個人用ワークスペースは公開できません。",
-        "discoverySsoRequired": "ドメインでの検索許可を変更するには、会社のシングルサインオンでサインインしてください。",
-        "discoveryDisableDomain": "{{domain}} の検索許可を無効にする"
-      },
-      "members": {
-        "title": "メンバー",
-        "description": "{{seats}} シート中 {{count}} シートを使用中。",
-        "invite": "招待",
-        "empty": "まだメンバーがいません。",
-        "loadError": "メンバーを読み込めませんでした。",
-        "roleUpdated": "役割を更新しました",
-        "removed": "{{name}} を削除しました",
-        "promote": "管理者にする",
-        "demote": "メンバーにする",
-        "transferOwnership": "オーナー権限を譲渡",
-        "remove": "ワークスペースから削除",
-        "removeConfirm": {
-          "title": "このメンバーを削除しますか？",
-          "description": "{{name}} はすぐに {{workspace}} にアクセスできなくなります。"
-        },
-        "transferConfirm": {
-          "title": "オーナー権限を譲渡しますか？",
-          "description": "{{name}} が {{workspace}} のオーナーになります。あなたの役割は管理者に変わり、元に戻せるのは新しいオーナーのみです。"
-        }
-      },
-      "joinRequests": {
-        "title": "参加リクエスト",
-        "approve": "承認",
-        "deny": "却下",
-        "approved": "{{name}} がワークスペースに参加しました",
-        "denied": "リクエストを却下しました",
-        "errorTitle": "リクエストを更新できませんでした"
-      },
-      "teams": {
-        "members": {
-          "title": "{{team}} のメンバー",
-          "gone": "{{team}} は存在しなくなりました。",
-          "columnName": "名前",
-          "columnRole": "チームでの役割",
-          "placeholder": "名前またはメールアドレス",
-          "add": "メンバーを追加",
-          "adding": "追加中…",
-          "inviteNote": "新しいユーザーを追加すると、ワークスペースへの招待が届きます。",
-          "roleMember": "チームメンバー",
-          "roleMemberBody": "チームが追加された場所でアクセスできます。",
-          "roleAdmin": "チーム管理者",
-          "roleAdminBody": "このチームの名簿を管理します。",
-          "remove": "チームから外す",
-          "addingStatus_one": "{{names}} を追加し、{{count}} 件の招待を送信しています…",
-          "addingStatus_other": "{{names}} を追加し、{{count}} 件の招待を送信しています…",
-          "addingOnly": "{{names}} を追加しています…",
-          "invitingOnly_one": "{{count}} 件の招待を送信しています…",
-          "invitingOnly_other": "{{count}} 件の招待を送信しています…",
-          "addFailed": "メンバーの追加を完了できませんでした。もう一度お試しください。",
-          "added": "{{names}} を追加しました。",
-          "addedAndInvited": "{{names}} を追加し、{{invited}} を招待しました。",
-          "invited": "{{invited}} を招待しました。",
-          "pending": "保留中の招待",
-          "pendingBody": "承諾後にチームに参加 · {{role}}",
-          "invitedPill": "招待済み",
-          "resend": "再送信",
-          "resent": "{{email}} への招待を再送信しました。",
-          "resendFailed": "{{email}} への招待を再送信できませんでした。",
-          "removeTitle": "{{name}} を {{team}} から外しますか？",
-          "removeBody": "{{name}} は、このチーム経由で付与されたアクセスを失います。ワークスペースには残り、直接または他のチーム経由で付与されたアクセスは維持されます。",
-          "removeAction": "メンバーを外す",
-          "removeFailedTitle": "{{name}} を外せませんでした",
-          "removeFailedBody": "{{name}} は引き続き {{team}} のメンバーです。接続を確認して、もう一度お試しください。",
-          "removed": "{{name}} を {{team}} から外しました。",
-          "roleFailed": "{{name}} の役割を変更できませんでした。もう一度お試しください。",
-          "memberGone": "{{name}} はもう {{team}} のメンバーではありません。",
-          "notAllowed": "{{team}} を管理できなくなりました。",
-          "invitedNoEmail": "{{invited}} を招待しましたが、メールは送信されませんでした。下の「再送信」を使ってください。",
-          "skippedInvited": "{{team}} に追加されませんでした：{{names}}。ワークスペースへの招待がすでにあります。"
-        },
-        "columns": {
-          "name": "名前",
-          "members": "メンバー",
-          "teamspaces": "Teamspace"
-        },
-        "loadingTitle": "チームを読み込んでいます…",
-        "loadingBody": "ワークスペースのチームがここに表示されます。",
-        "failedTitle": "チームを読み込めませんでした",
-        "failedBody": "接続を確認して、もう一度お試しください。",
-        "retry": "もう一度試す",
-        "emptyTitle": "チームはまだありません",
-        "emptyBody": "チームは、複数の人を一度に追加するためのショートカットです。チームを Teamspace に追加すると、そのメンバー全員がアクセスできます。",
-        "emptyBodyMember": "ワークスペースの管理者がまだ作成していません。",
-        "create": "チームを作成",
-        "spacesNone": "なし",
-        "people_one": "{{count}} 人",
-        "people_other": "{{count}} 人",
-        "spaces_one": "{{count}} 個の Teamspace",
-        "spaces_other": "{{count}} 個の Teamspace",
-        "refreshFailed": "チームを更新できませんでした。この一覧は最新ではない可能性があります。",
-        "cellMenuLabel": "{{team}}：{{value}}",
-        "form": {
-          "title": "チームを作成",
-          "subtitle": "複数の人を一度に追加するためのショートカットです。",
-          "name": "名前",
-          "namePlaceholder": "チーム名",
-          "nameRequired": "チーム名を入力してください。",
-          "nameTaken": "{{name}} という名前のチームはすでにあります。",
-          "people": "メンバー",
-          "peoplePlaceholder": "名前またはメールアドレス",
-          "adminNote": "あなたはチームの管理者として追加されます。招待はチームの作成時に送信されます。",
-          "adminNoteShort": "あなたはチームの管理者として追加されます。",
-          "invalidEmail": "有効なメールアドレスを入力してください。",
-          "cancel": "キャンセル",
-          "submit": "チームを作成",
-          "creating": "作成中…",
-          "retry": "もう一度試す",
-          "creatingStatus_one": "{{team}} を作成し、{{count}} 件の招待を送信しています…",
-          "creatingStatus_other": "{{team}} を作成し、{{count}} 件の招待を送信しています…",
-          "failed": "チームを作成できませんでした。入力内容は保持されています。",
-          "created": "{{team}} を作成しました",
-          "createdAdded": "{{team}} を作成しました。{{names}} を追加しました。",
-          "createdInvited": "{{team}} を作成しました。{{invited}} を招待しました。",
-          "createdAddedInvited": "{{team}} を作成しました。{{names}} を追加し、{{invited}} を招待しました。",
-          "createdWithMembers_one": "{{team}} を作成しました（メンバー {{count}} 人）",
-          "createdWithMembers_other": "{{team}} を作成しました（メンバー {{count}} 人）",
-          "createdInvitedMany_one": "{{team}} を作成し、{{count}} 人を招待しました",
-          "createdInvitedMany_other": "{{team}} を作成し、{{count}} 人を招待しました",
-          "createdCounts_one": "{{team}} を作成しました。追加 {{added}} 人、招待 {{count}} 人。",
-          "createdCounts_other": "{{team}} を作成しました。追加 {{added}} 人、招待 {{count}} 人。",
-          "notAllowed": "{{workspace}} でチームを作成する権限がありません。",
-          "ssoRequired": "{{workspace}} でチームを作成するには、会社のシングルサインオン (SSO) でサインインしてください。",
-          "createdSomeNotInvited_one": "{{team}} を作成しました。{{count}} 人を招待できませんでした。",
-          "createdSomeNotInvited_other": "{{team}} を作成しました。{{count}} 人を招待できませんでした。"
-        },
-        "dialog": {
-          "tabGeneral": "一般",
-          "tabMembers": "メンバー",
-          "tabSpaces": "Teamspace",
-          "nameLabel": "チーム名",
-          "renameFailed": "{{team}} の名前を変更できませんでした。もう一度お試しください。"
-        },
-        "spacesTab": {
-          "emptyTitle": "まだどの Teamspace にも入っていません",
-          "emptyBody": "このチームを Teamspace に追加すると、メンバー全員がアクセスできます。",
-          "emptyAction": "Teamspace に追加",
-          "noSpacesTitle": "Teamspace はまだありません",
-          "noSpacesBody": "Teamspace はチームのノートを共有する場所です。ユーザーやチームを追加すると、全員が閲覧・編集できます。",
-          "placeholder": "追加する Teamspace を検索",
-          "searchPlaceholder": "Teamspace を検索",
-          "add": "Teamspace に追加",
-          "adding": "追加中…",
-          "selectedTitle_one": "{{count}} 個の Teamspace を選択中",
-          "selectedTitle_other": "{{count}} 個の Teamspace を選択中",
-          "selectedBody": "{{team}} を {{names}} に追加します。",
-          "noMatches": "一致する Teamspace がありません",
-          "createNew": "新しい Teamspace を作成",
-          "failed": "{{team}} を追加できませんでした。選択内容は保持されています。もう一度お試しください。",
-          "added_one": "{{team}} を {{count}} 個の Teamspace に追加しました。",
-          "added_other": "{{team}} を {{count}} 個の Teamspace に追加しました。",
-          "addedPartly": "{{team}} を {{added}} に追加しました。{{failed}} には追加できませんでした。もう一度お試しください。",
-          "gone": "{{team}} を追加できませんでした。{{names}} が見つかりません。",
-          "notAllowed": "{{names}} を管理できなくなりました。"
-        },
-        "exit": {
-          "leaveTitle": "チームから退出",
-          "leaveBody": "このチームから退出します。",
-          "leaveAction": "チームから退出",
-          "deleteTitle": "チームを削除",
-          "deleteBody": "このチームを全員に対して削除します。",
-          "deleteAction": "チームを削除",
-          "blockedTitle": "先に別の管理者を追加してください",
-          "blockedBody": "あなたは {{team}} の唯一の管理者です。退出する前に、別のメンバーを管理者にしてください。",
-          "manageMembers": "メンバーを管理",
-          "leaveConfirmTitle": "{{team}} から退出しますか？",
-          "leaveConfirmBody": "このチームから外れ、チーム経由で付与されたアクセスを失います。別の管理者がチームの管理を続けます。",
-          "leaveConfirmBodyNoOtherAdmin": "このチームから外れ、チーム経由で付与されたアクセスを失います。",
-          "leaveFailedTitle": "{{team}} から退出できませんでした",
-          "leaveFailedBody": "このチームのメンバーのままです。接続を確認して、もう一度お試しください。",
-          "left": "{{team}} から退出しました。",
-          "deleteConfirmTitle": "{{team}} を削除しますか？",
-          "deleteConfirmBody": "チームは全員に対して削除されます。{{team}} 経由で付与されたアクセスは終了します。メンバー、Teamspace、ノートは削除されません。",
-          "deleted": "{{team}} を削除しました。メンバーと Teamspace は引き続き利用できます。",
-          "deleteFailedTitle": "{{team}} を削除できませんでした",
-          "deleteFailedBody": "チームとアクセス設定は変更されていません。接続を確認して、もう一度お試しください。",
-          "deleteNotAllowed": "{{team}} を削除する権限がありません。"
-        },
-        "managedByDirectory": "ディレクトリで管理されています",
-        "addPeople": {
-          "someAdded": "{{team}} · {{total}}人中{{covered}}人が追加済み",
-          "none": "チームはまだありません",
-          "noneAddable": "追加できるチームがありません",
-          "addingTitle_one": "{{count}}人を追加しています…",
-          "addingTitle_other": "{{count}}人を追加しています…",
-          "addingBody": "{{team}} への追加が完了するまで、このウィンドウを開いたままにしてください。",
-          "addingAction": "追加中…",
-          "failedTitle_one": "{{count}}人を追加できませんでした",
-          "failedTitle_other": "{{count}}人を追加できませんでした",
-          "failedBody": "{{team}} に追加されていません。選択内容は保持されています。",
-          "done_one": "{{count}}人のメンバーを {{team}} に追加しました",
-          "done_other": "{{count}}人のメンバーを {{team}} に追加しました",
-          "someDone": "{{added}} を {{team}} に追加しました。{{already}} はすでにメンバーです。",
-          "someDonePlural": "{{added}} を {{team}} に追加しました。{{already}} はすでにメンバーです。",
-          "left": "{{names}} はワークスペースを退出したため、誰も追加されませんでした。",
-          "allAlready": "全員がすでに {{team}} に入っています。"
-        }
-      },
-      "invites": {
-        "title": "保留中の招待",
-        "expiresIn_one": "有効期限まであと{{count}}日",
-        "expiresIn_other": "有効期限まであと{{count}}日",
-        "expired": "期限切れ",
-        "loadError": "招待を読み込めませんでした。",
-        "resend": "再送信",
-        "resending": "再送信中…",
-        "revoke": "取り消す",
-        "resent": "招待を再送信しました",
-        "resentNoEmail": "招待を更新しましたが、メールを配信できませんでした。",
-        "revoked": "招待を取り消しました",
-        "revokeFailed": "招待を取り消せませんでした",
-        "revokeConfirm": {
-          "title": "この招待を取り消しますか？",
-          "description": "{{email}} への招待リンクが無効になります。"
-        }
-      },
-      "developer": {
-        "title": "API キー",
-        "description": "このワークスペースに限定されたプログラムからのアクセス。",
-        "empty": "まだ API キーがありません。このワークスペースと連携するには作成してください。",
-        "loadError": "APIキーを読み込めませんでした。",
-        "new": "新規キー",
-        "create": "キーを作成",
-        "createTitle": "API キーを作成",
-        "createDescription": "このキーに必要な権限を選択してください。いつでも取り消せます。",
-        "nameLabel": "キー名",
-        "namePlaceholder": "本番環境の連携",
-        "revoke": "キーを取り消す",
-        "revoked": "キー {{name}} を取り消しました",
-        "lastUsed": "最終使用: {{date}}",
-        "neverUsed": "未使用",
-        "keyCreatedTitle": "API キーを作成しました",
-        "keyCreatedDescription": "このキーを今すぐコピーしてください。後で再表示することはできません。",
-        "revokeConfirm": {
-          "title": "このキーを取り消しますか？",
-          "description": "{{name}} はすぐに使用できなくなります。このキーを使用している連携は失敗するようになります。"
-        },
-        "scopes": {
-          "notes": {
-            "title": "ノート",
-            "read": "ノートの読み取り",
-            "write": "ノートの書き込み"
-          },
-          "folders": {
-            "title": "フォルダ",
-            "read": "フォルダの読み取り",
-            "write": "フォルダの書き込み"
-          },
-          "transcriptions": {
-            "title": "文字起こし",
-            "read": "文字起こしの読み取り"
-          },
-          "members": {
-            "title": "メンバー",
-            "read": "メンバーの読み取り",
-            "write": "メンバーの管理"
-          },
-          "full": {
-            "title": "フルアクセス",
-            "admin": "ワークスペース管理者"
-          },
-          "billing": {
-            "title": "請求",
-            "read": "請求の読み取り"
-          }
-        }
-      },
-      "enterpriseConsole": {
-        "title": "Enterpriseコンソール",
-        "description": "SSO、ポリシー、メンバーをウェブで管理",
-        "open": "コンソールを開く"
-      },
-      "staleList": "OpenWhispr に接続できませんでした。前回接続したときのワークスペースを表示しています。",
       "people": {
         "title": "ユーザー",
         "description": "ワークスペースのユーザーとそのロールを管理します。",
@@ -2808,9 +2668,9 @@
           "resendFailed": "{{email}} への招待を再送信できませんでした。招待を取り消してから、もう一度招待してください。",
           "resendNotAllowed": "{{workspace}} で招待を再送信する権限がなくなりました。",
           "noLongerPending": "{{email}} への招待は保留中ではなくなりました",
-          "refreshFailed": "招待を更新できませんでした。この一覧は最新ではない可能性があります。",
           "noLongerPendingMany_one": "{{count}} 件の招待は保留中ではなくなりました。",
           "noLongerPendingMany_other": "{{count}} 件の招待は保留中ではなくなりました。",
+          "refreshFailed": "招待を更新できませんでした。この一覧は最新ではない可能性があります。",
           "cancelSelected": "招待を取り消す",
           "resendSelected": "招待を再送信",
           "resendingSelected": "再送信しています…",
@@ -3039,6 +2899,366 @@
           "done_other": "{{count}}人を {{space}} に追加しました"
         }
       },
+      "role": {
+        "owner": "オーナー",
+        "admin": "管理者",
+        "member": "メンバー"
+      },
+      "general": {
+        "title": "一般",
+        "subtitleManage": "ワークスペースの名前、アイコンなどを管理します",
+        "subtitleView": "ワークスペースの名前とアイコンです。",
+        "nameLabel": "ワークスペース名",
+        "nameHint": "ワークスペース名は最大 65 文字まで入力できます",
+        "iconLabel": "ワークスペースアイコン",
+        "iconHint": "このアイコンはサイドバーと通知に表示されます。",
+        "iconUpload": "画像をアップロード",
+        "iconChange": "画像を変更",
+        "iconRemove": "画像を削除",
+        "iconUploading": "アップロード中…",
+        "iconUploaded": "ワークスペースのアイコンを更新しました",
+        "iconRemoved": "ワークスペースのアイコンを削除しました",
+        "iconUnsupported": "PNG、JPEG、WebP、GIF形式の画像を選択してください。",
+        "iconTooLarge": "10 MB未満の画像を選択してください。",
+        "iconUnreadable": "その画像を読み取れませんでした。別のファイルを選択してください。",
+        "iconFailed": "ワークスペースのアイコンを更新できませんでした。接続を確認して、もう一度お試しください。",
+        "iconUnavailable": "ワークスペースのアイコンは現在利用できません。しばらくしてからもう一度お試しください。",
+        "iconRateLimited": "直近1時間のアイコンのアップロード回数が多すぎます。しばらくしてからもう一度お試しください。",
+        "iconSignInChanged": "ワークスペースのアイコンを更新できませんでした。サインインの有効期限が切れたか、変更されました。もう一度サインインしてから、やり直してください。",
+        "iconNotAllowed": "{{workspace}} のアイコンを変更できなくなりました。",
+        "iconSsoRequired": "{{workspace}} のアイコンを変更するには、会社のシングルサインオン (SSO) でサインインしてください。",
+        "roleLabel": "あなたの役割",
+        "saved": "ワークスペースを更新しました",
+        "ownerTitle": "ワークスペースのオーナー",
+        "ownerDescription": "オーナー権限を別のワークスペースメンバーに譲渡します。",
+        "dangerTitle": "ワークスペースを削除",
+        "dangerDescription": "共有されているノート、フォルダ、連携がすべて削除されます。この操作は取り消せません。",
+        "delete": "ワークスペースを削除",
+        "deleting": "削除中…",
+        "leaveTitle": "ワークスペースから退出",
+        "leaveDescription": "このワークスペースと共有ノートにアクセスできなくなります。",
+        "leave": "ワークスペースから退出",
+        "leaving": "退出中…",
+        "discoveryTitle": "ドメインでの検索許可",
+        "discoverySubtitle": "同じメールドメインのメンバーがこのワークスペースを見つけて参加リクエストを送れるようにするかどうかを設定します。",
+        "discoveryDomainLabel": "{{domain}} に公開",
+        "discoveryDescription": "{{domain}} のメールアドレスで登録したユーザーがこのワークスペースを見つけて参加をリクエストできます。管理者は「ユーザー → メンバー」から承認できます。",
+        "discoveryOtherDomain": "{{domain}} に公開",
+        "discoveryOtherDescription": "{{domain}} のメールアドレスを持つメンバーがこのワークスペースを見つけて参加をリクエストできます。",
+        "discoveryDisable": "無効にする",
+        "discoveryEnabled": "ドメインでの検索許可をオンにしました",
+        "discoveryDisabled": "ドメインでの検索許可をオフにしました",
+        "discoveryDomainRemoved": "{{domain}} への公開をオフにしました",
+        "discoveryNotAllowed": "公開できるのは、確認済みの自分の仕事用メールアドレスのドメインのみです。",
+        "discoverySsoEnforced": "このワークスペースは SSO が必須のため、メンバーは ID プロバイダー経由で参加します。ドメインでの公開はオンにできません。",
+        "discoveryConflict": "公開設定が変更されました。もう一度お試しください。",
+        "discoveryTooMany": "ワークスペースを公開できるメールドメインは最大 5 つです。",
+        "discoveryDefaultWorkspace": "個人用ワークスペースは公開できません。",
+        "discoverySsoRequired": "ドメインでの検索許可を変更するには、会社のシングルサインオンでサインインしてください。",
+        "discoveryDisableDomain": "{{domain}} の検索許可を無効にする",
+        "confirmTitle": "{{name}} を削除しますか？",
+        "confirmDescription": "サブスクリプションがキャンセルされ、ワークスペースのすべてのデータが完全に削除されます。",
+        "deleted": "ワークスペースを削除しました",
+        "leaveConfirm": {
+          "title": "{{name}} から退出しますか？",
+          "description": "すぐにアクセスできなくなります。管理者が再度招待できます。"
+        },
+        "left": "{{name}} から退出しました"
+      },
+      "members": {
+        "description": "{{seats}} シート中 {{count}} シートを使用中。",
+        "loadError": "メンバーを読み込めませんでした。",
+        "roleUpdated": "役割を更新しました",
+        "removed": "{{name}} を削除しました",
+        "transferOwnership": "オーナー権限を譲渡",
+        "remove": "ワークスペースから削除",
+        "title": "メンバー",
+        "invite": "招待",
+        "empty": "まだメンバーがいません。",
+        "promote": "管理者にする",
+        "demote": "メンバーにする",
+        "removeConfirm": {
+          "title": "このメンバーを削除しますか？",
+          "description": "{{name}} はすぐに {{workspace}} にアクセスできなくなります。"
+        },
+        "transferConfirm": {
+          "title": "オーナー権限を譲渡しますか？",
+          "description": "{{name}} が {{workspace}} のオーナーになります。あなたの役割は管理者に変わり、元に戻せるのは新しいオーナーのみです。"
+        }
+      },
+      "joinRequests": {
+        "title": "参加リクエスト",
+        "approve": "承認",
+        "deny": "却下",
+        "approved": "{{name}} がワークスペースに参加しました",
+        "denied": "リクエストを却下しました",
+        "errorTitle": "リクエストを更新できませんでした"
+      },
+      "teams": {
+        "members": {
+          "title": "{{team}} のメンバー",
+          "gone": "{{team}} は存在しなくなりました。",
+          "columnName": "名前",
+          "columnRole": "チームでの役割",
+          "placeholder": "名前またはメールアドレス",
+          "add": "メンバーを追加",
+          "adding": "追加中…",
+          "inviteNote": "新しいユーザーを追加すると、ワークスペースへの招待が届きます。",
+          "roleMember": "チームメンバー",
+          "roleMemberBody": "チームが追加された場所でアクセスできます。",
+          "roleAdmin": "チーム管理者",
+          "roleAdminBody": "このチームの名簿を管理します。",
+          "remove": "チームから外す",
+          "addingStatus_one": "{{names}} を追加し、{{count}} 件の招待を送信しています…",
+          "addingStatus_other": "{{names}} を追加し、{{count}} 件の招待を送信しています…",
+          "addingOnly": "{{names}} を追加しています…",
+          "invitingOnly_one": "{{count}} 件の招待を送信しています…",
+          "invitingOnly_other": "{{count}} 件の招待を送信しています…",
+          "addFailed": "メンバーの追加を完了できませんでした。もう一度お試しください。",
+          "added": "{{names}} を追加しました。",
+          "addedAndInvited": "{{names}} を追加し、{{invited}} を招待しました。",
+          "invited": "{{invited}} を招待しました。",
+          "pending": "保留中の招待",
+          "pendingBody": "承諾後にチームに参加 · {{role}}",
+          "invitedPill": "招待済み",
+          "resend": "再送信",
+          "resent": "{{email}} への招待を再送信しました。",
+          "resendFailed": "{{email}} への招待を再送信できませんでした。",
+          "removeTitle": "{{name}} を {{team}} から外しますか？",
+          "removeBody": "{{name}} は、このチーム経由で付与されたアクセスを失います。ワークスペースには残り、直接または他のチーム経由で付与されたアクセスは維持されます。",
+          "removeAction": "メンバーを外す",
+          "removeFailedTitle": "{{name}} を外せませんでした",
+          "removeFailedBody": "{{name}} は引き続き {{team}} のメンバーです。接続を確認して、もう一度お試しください。",
+          "removed": "{{name}} を {{team}} から外しました。",
+          "roleFailed": "{{name}} の役割を変更できませんでした。もう一度お試しください。",
+          "memberGone": "{{name}} はもう {{team}} のメンバーではありません。",
+          "notAllowed": "{{team}} を管理できなくなりました。",
+          "invitedNoEmail": "{{invited}} を招待しましたが、メールは送信されませんでした。下の「再送信」を使ってください。",
+          "skippedInvited": "{{team}} に追加されませんでした：{{names}}。ワークスペースへの招待がすでにあります。"
+        },
+        "columns": {
+          "name": "名前",
+          "members": "メンバー",
+          "teamspaces": "Teamspace"
+        },
+        "loadingTitle": "チームを読み込んでいます…",
+        "loadingBody": "ワークスペースのチームがここに表示されます。",
+        "failedTitle": "チームを読み込めませんでした",
+        "failedBody": "接続を確認して、もう一度お試しください。",
+        "retry": "もう一度試す",
+        "emptyTitle": "チームはまだありません",
+        "emptyBody": "チームは、複数の人を一度に追加するためのショートカットです。チームを Teamspace に追加すると、そのメンバー全員がアクセスできます。",
+        "emptyBodyMember": "ワークスペースの管理者がまだ作成していません。",
+        "create": "チームを作成",
+        "spacesNone": "なし",
+        "people_one": "{{count}} 人",
+        "people_other": "{{count}} 人",
+        "spaces_one": "{{count}} 個の Teamspace",
+        "spaces_other": "{{count}} 個の Teamspace",
+        "refreshFailed": "チームを更新できませんでした。この一覧は最新ではない可能性があります。",
+        "cellMenuLabel": "{{team}}：{{value}}",
+        "paywall": {
+          "title": "チームは Business プランで利用できます",
+          "body": "Teamspace は無料です。アップグレードすると、メンバーをチームにまとめられます。",
+          "bodyAskOwner": "Teamspace は無料です。メンバーをチームにまとめるには、{{owner}} にアップグレードを依頼してください。",
+          "bodyAskOwnerUnknown": "Teamspace は無料です。メンバーをチームにまとめるには、ワークスペースのオーナーにアップグレードを依頼してください。",
+          "upgrade": "Business にアップグレード",
+          "notNow": "あとで",
+          "lapsedTitle": "このワークスペースのプランは有効ではありません",
+          "lapsedBody": "チームを作成するには、請求情報を更新してください。既存のチームは引き続き使えます。",
+          "lapsedBodyAskOwner": "チームを作成するには、{{owner}} に請求情報の更新を依頼してください。既存のチームは引き続き使えます。",
+          "lapsedBodyAskOwnerUnknown": "チームを作成するには、ワークスペースのオーナーに請求情報の更新を依頼してください。既存のチームは引き続き使えます。",
+          "updateBilling": "請求情報を更新"
+        },
+        "form": {
+          "title": "チームを作成",
+          "subtitle": "複数の人を一度に追加するためのショートカットです。",
+          "name": "名前",
+          "namePlaceholder": "チーム名",
+          "nameRequired": "チーム名を入力してください。",
+          "nameTaken": "{{name}} という名前のチームはすでにあります。",
+          "people": "メンバー",
+          "peoplePlaceholder": "名前またはメールアドレス",
+          "adminNote": "あなたはチームの管理者として追加されます。招待はチームの作成時に送信されます。",
+          "adminNoteShort": "あなたはチームの管理者として追加されます。",
+          "invalidEmail": "有効なメールアドレスを入力してください。",
+          "cancel": "キャンセル",
+          "submit": "チームを作成",
+          "creating": "作成中…",
+          "retry": "もう一度試す",
+          "creatingStatus_one": "{{team}} を作成し、{{count}} 件の招待を送信しています…",
+          "creatingStatus_other": "{{team}} を作成し、{{count}} 件の招待を送信しています…",
+          "failed": "チームを作成できませんでした。入力内容は保持されています。",
+          "created": "{{team}} を作成しました",
+          "createdAdded": "{{team}} を作成しました。{{names}} を追加しました。",
+          "createdInvited": "{{team}} を作成しました。{{invited}} を招待しました。",
+          "createdAddedInvited": "{{team}} を作成しました。{{names}} を追加し、{{invited}} を招待しました。",
+          "createdWithMembers_one": "{{team}} を作成しました（メンバー {{count}} 人）",
+          "createdWithMembers_other": "{{team}} を作成しました（メンバー {{count}} 人）",
+          "createdInvitedMany_one": "{{team}} を作成し、{{count}} 人を招待しました",
+          "createdInvitedMany_other": "{{team}} を作成し、{{count}} 人を招待しました",
+          "createdCounts_one": "{{team}} を作成しました。追加 {{added}} 人、招待 {{count}} 人。",
+          "createdCounts_other": "{{team}} を作成しました。追加 {{added}} 人、招待 {{count}} 人。",
+          "notAllowed": "{{workspace}} でチームを作成する権限がありません。",
+          "ssoRequired": "{{workspace}} でチームを作成するには、会社のシングルサインオン (SSO) でサインインしてください。",
+          "createdSomeNotInvited_one": "{{team}} を作成しました。{{count}} 人を招待できませんでした。",
+          "createdSomeNotInvited_other": "{{team}} を作成しました。{{count}} 人を招待できませんでした。"
+        },
+        "dialog": {
+          "tabGeneral": "一般",
+          "tabMembers": "メンバー",
+          "tabSpaces": "Teamspace",
+          "nameLabel": "チーム名",
+          "renameFailed": "{{team}} の名前を変更できませんでした。もう一度お試しください。"
+        },
+        "spacesTab": {
+          "emptyTitle": "まだどの Teamspace にも入っていません",
+          "emptyBody": "このチームを Teamspace に追加すると、メンバー全員がアクセスできます。",
+          "emptyAction": "Teamspace に追加",
+          "noSpacesTitle": "Teamspace はまだありません",
+          "noSpacesBody": "Teamspace はチームのノートを共有する場所です。ユーザーやチームを追加すると、全員が閲覧・編集できます。",
+          "placeholder": "追加する Teamspace を検索",
+          "searchPlaceholder": "Teamspace を検索",
+          "add": "Teamspace に追加",
+          "adding": "追加中…",
+          "selectedTitle_one": "{{count}} 個の Teamspace を選択中",
+          "selectedTitle_other": "{{count}} 個の Teamspace を選択中",
+          "selectedBody": "{{team}} を {{names}} に追加します。",
+          "noMatches": "一致する Teamspace がありません",
+          "createNew": "新しい Teamspace を作成",
+          "failed": "{{team}} を追加できませんでした。選択内容は保持されています。もう一度お試しください。",
+          "added_one": "{{team}} を {{count}} 個の Teamspace に追加しました。",
+          "added_other": "{{team}} を {{count}} 個の Teamspace に追加しました。",
+          "addedPartly": "{{team}} を {{added}} に追加しました。{{failed}} には追加できませんでした。もう一度お試しください。",
+          "gone": "{{team}} を追加できませんでした。{{names}} が見つかりません。",
+          "notAllowed": "{{names}} を管理できなくなりました。"
+        },
+        "exit": {
+          "leaveTitle": "チームから退出",
+          "leaveBody": "このチームから退出します。",
+          "leaveAction": "チームから退出",
+          "deleteTitle": "チームを削除",
+          "deleteBody": "このチームを全員に対して削除します。",
+          "deleteAction": "チームを削除",
+          "blockedTitle": "先に別の管理者を追加してください",
+          "blockedBody": "あなたは {{team}} の唯一の管理者です。退出する前に、別のメンバーを管理者にしてください。",
+          "manageMembers": "メンバーを管理",
+          "leaveConfirmTitle": "{{team}} から退出しますか？",
+          "leaveConfirmBody": "このチームから外れ、チーム経由で付与されたアクセスを失います。別の管理者がチームの管理を続けます。",
+          "leaveConfirmBodyNoOtherAdmin": "このチームから外れ、チーム経由で付与されたアクセスを失います。",
+          "leaveFailedTitle": "{{team}} から退出できませんでした",
+          "leaveFailedBody": "このチームのメンバーのままです。接続を確認して、もう一度お試しください。",
+          "left": "{{team}} から退出しました。",
+          "deleteConfirmTitle": "{{team}} を削除しますか？",
+          "deleteConfirmBody": "チームは全員に対して削除されます。{{team}} 経由で付与されたアクセスは終了します。メンバー、Teamspace、ノートは削除されません。",
+          "deleted": "{{team}} を削除しました。メンバーと Teamspace は引き続き利用できます。",
+          "deleteFailedTitle": "{{team}} を削除できませんでした",
+          "deleteFailedBody": "チームとアクセス設定は変更されていません。接続を確認して、もう一度お試しください。",
+          "deleteNotAllowed": "{{team}} を削除する権限がありません。"
+        },
+        "managedByDirectory": "ディレクトリで管理されています",
+        "addPeople": {
+          "someAdded": "{{team}} · {{total}}人中{{covered}}人が追加済み",
+          "none": "チームはまだありません",
+          "noneAddable": "追加できるチームがありません",
+          "addingTitle_one": "{{count}}人を追加しています…",
+          "addingTitle_other": "{{count}}人を追加しています…",
+          "addingBody": "{{team}} への追加が完了するまで、このウィンドウを開いたままにしてください。",
+          "addingAction": "追加中…",
+          "failedTitle_one": "{{count}}人を追加できませんでした",
+          "failedTitle_other": "{{count}}人を追加できませんでした",
+          "failedBody": "{{team}} に追加されていません。選択内容は保持されています。",
+          "done_one": "{{count}}人のメンバーを {{team}} に追加しました",
+          "done_other": "{{count}}人のメンバーを {{team}} に追加しました",
+          "someDone": "{{added}} を {{team}} に追加しました。{{already}} はすでにメンバーです。",
+          "someDonePlural": "{{added}} を {{team}} に追加しました。{{already}} はすでにメンバーです。",
+          "left": "{{names}} はワークスペースを退出したため、誰も追加されませんでした。",
+          "allAlready": "全員がすでに {{team}} に入っています。"
+        }
+      },
+      "invites": {
+        "resending": "再送信中…",
+        "resent": "招待を再送信しました",
+        "resentNoEmail": "招待を更新しましたが、メールを配信できませんでした。",
+        "title": "保留中の招待",
+        "expiresIn_one": "有効期限まであと{{count}}日",
+        "expiresIn_other": "有効期限まであと{{count}}日",
+        "expired": "期限切れ",
+        "loadError": "招待を読み込めませんでした。",
+        "resend": "再送信",
+        "revoke": "取り消す",
+        "revoked": "招待を取り消しました",
+        "revokeFailed": "招待を取り消せませんでした",
+        "revokeConfirm": {
+          "title": "この招待を取り消しますか？",
+          "description": "{{email}} への招待リンクが無効になります。"
+        }
+      },
+      "billing": {
+        "nextInvoice": "次回の請求",
+        "planLabel": {
+          "business": "Business",
+          "pro": "Pro",
+          "free": "Free",
+          "enterprise": "Enterprise"
+        }
+      },
+      "developer": {
+        "title": "API キー",
+        "description": "このワークスペースに限定されたプログラムからのアクセス。",
+        "empty": "まだ API キーがありません。このワークスペースと連携するには作成してください。",
+        "loadError": "APIキーを読み込めませんでした。",
+        "new": "新規キー",
+        "create": "キーを作成",
+        "createTitle": "API キーを作成",
+        "createDescription": "このキーに必要な権限を選択してください。いつでも取り消せます。",
+        "nameLabel": "キー名",
+        "namePlaceholder": "本番環境の連携",
+        "revoke": "キーを取り消す",
+        "revoked": "キー {{name}} を取り消しました",
+        "lastUsed": "最終使用: {{date}}",
+        "neverUsed": "未使用",
+        "keyCreatedTitle": "API キーを作成しました",
+        "keyCreatedDescription": "このキーを今すぐコピーしてください。後で再表示することはできません。",
+        "revokeConfirm": {
+          "title": "このキーを取り消しますか？",
+          "description": "{{name}} はすぐに使用できなくなります。このキーを使用している連携は失敗するようになります。"
+        },
+        "scopes": {
+          "notes": {
+            "title": "ノート",
+            "read": "ノートの読み取り",
+            "write": "ノートの書き込み"
+          },
+          "folders": {
+            "title": "フォルダ",
+            "read": "フォルダの読み取り",
+            "write": "フォルダの書き込み"
+          },
+          "transcriptions": {
+            "title": "文字起こし",
+            "read": "文字起こしの読み取り"
+          },
+          "members": {
+            "title": "メンバー",
+            "read": "メンバーの読み取り",
+            "write": "メンバーの管理"
+          },
+          "billing": {
+            "title": "請求",
+            "read": "請求の読み取り"
+          },
+          "full": {
+            "title": "フルアクセス",
+            "admin": "ワークスペース管理者"
+          }
+        }
+      },
+      "enterpriseConsole": {
+        "title": "Enterpriseコンソール",
+        "description": "SSO、ポリシー、メンバーをウェブで管理",
+        "open": "コンソールを開く"
+      },
       "guests": {
         "columns": {
           "name": "名前",
@@ -3090,6 +3310,34 @@
           "remove": "ゲストを削除"
         }
       }
+    },
+    "enterpriseCheckout": {
+      "title": "Enterpriseにアップグレード",
+      "description": "ワークスペース、シート数、請求サイクルを選択してください。支払いはStripe Checkoutで完了します。",
+      "allSubscribed": "所有しているワークスペースは既にEnterpriseであるか、ここでは変更できません。プランの変更は営業までお問い合わせください。",
+      "workspaceLabel": "ワークスペース",
+      "seatsLabel": "シート数",
+      "seatsHint_one": "現在{{count}}シート使用中",
+      "seatsHint_other": "現在{{count}}シート使用中",
+      "intervalLabel": "請求サイクル",
+      "interval": {
+        "monthly": "月払い",
+        "annual": "年払い"
+      },
+      "proratedCharge": "日割り料金",
+      "prorationNote": "日割り計算された差額は次回の請求書に追加されます。",
+      "errors": {
+        "previewFailed": "アップグレードのプレビューを読み込めませんでした。",
+        "alreadyEnterprise": "このワークスペースはすでに Enterprise プランです。",
+        "subscriptionInactive": "このワークスペースのサブスクリプションが有効ではありません。請求情報を更新して再度お試しください。",
+        "priceNotConfigured": "Enterprise の料金は現在ご利用いただけません。営業までお問い合わせください。"
+      },
+      "priceNote": "最終的な価格はチェックアウト時に表示されます。",
+      "continueCta": "チェックアウトへ進む",
+      "upgradeDescription": "{{workspace}}を{{plan}}からEnterpriseにアップグレードします。シート数と請求サイクルは引き継がれ、変更は即時に適用されます。",
+      "upgradeCta": "今すぐアップグレード",
+      "upgradedTitle": "Enterpriseにアップグレードしました",
+      "upgradedDescription": "{{workspace}}はEnterpriseになりました。"
     },
     "billing": {
       "addSeats": {
@@ -3154,7 +3402,8 @@
             "connectors": "Gmail・Slack・Linear・GitHub のコネクタ",
             "apiMcp": "個人 API、MCP、リモート CLI",
             "emailSupport": "メールサポート"
-          }
+          },
+          "callout": "∞ 無制限のクラウド音声入力"
         },
         "business": {
           "includes": "Pro の全機能に加えて",
@@ -3164,27 +3413,48 @@
             "workspaceApi": "ワークスペース API アクセス",
             "sharedDictionary": "共有辞書とスニペット",
             "groupsPolicies": "グループとワークスペースのポリシー",
-            "hipaaBaa": "ワークスペース単位の署名済み BAA による HIPAA 対応",
+            "hipaaBaa": "署名済み BAA 付き HIPAA 準拠",
             "prioritySupport": "優先サポート"
-          }
+          },
+          "callout": "∞ 無制限のクラウド会議記録"
         },
         "enterprise": {
           "includes": "Business の全機能に加えて",
           "features": {
             "ssoScim": "SSO と SCIM プロビジョニング",
             "auditMdm": "監査ログと管理配布（MDM）",
-            "orgHipaa": "組織全体の署名済み BAA による HIPAA 対応",
+            "orgHipaa": "SOC 2 Type II・HIPAA・ISO 27001",
             "adminControls": "共有と API アクセスの管理者コントロール",
             "modelControls": "モデルの管理（ローカル限定を含む）",
             "hostedModels": "Azure・Bedrock・Vertex 上のホスト型モデル",
             "retention": "組織全体の保持期間と自動削除",
             "analyticsSupport": "利用状況の分析と専任サポート",
             "freeAdminSeats": "IT 管理者の無料シート"
-          }
+          },
+          "subline": "年払いのみ · ボリューム割引あり",
+          "callout": "高度なセキュリティと管理"
         },
         "pricePerMember": "{{price}} / メンバー / 月",
         "pricePerMemberYearly": "{{price}} / メンバー / 月（年払い）",
-        "forWorkspace": "{{workspace}} の場合: 月額 {{amount}}"
+        "forWorkspace": "{{workspace}} の場合: 月額 {{amount}}",
+        "currentPlanBadge": "現在のプラン",
+        "perMonthUnit": "/ 月",
+        "perSeatUnit": "/ 席 / 月",
+        "perMemberUnit": "/ 名 / 月",
+        "savingWithAnnual": "年払いで 17% お得",
+        "billedMonthly": "月払い",
+        "free": {
+          "subline": "ずっと無料 · カード不要",
+          "includes": "無料で含まれる機能",
+          "features": {
+            "localDictation": "PC 上での無制限のローカル音声入力",
+            "cloudWords": "週 2,000 語のクラウド音声入力",
+            "meetingHours": "月 5 時間のクラウド会議文字起こし",
+            "syncAndAi": "デバイス間同期、AI チャット、音声アシスタント",
+            "byokDictionary": "カスタム辞書と独自の API キー"
+          },
+          "callout": "ローカル音声入力・ずっと無料"
+        }
       },
       "personal": {
         "blocks": {
@@ -3426,12 +3696,6 @@
         }
       },
       "workspacePlan": {
-        "tags": {
-          "free": "ローカルディクテーション、ずっと無料",
-          "pro": "クラウドディクテーション無制限",
-          "business": "会議の文字起こし無制限",
-          "enterprise": "SSO と管理機能"
-        },
         "everyone": "{{workspace}} の全員が {{plan}} を利用できます。",
         "everyoneJustYou": "{{workspace}} の全員が {{plan}} を利用できます。今のところメンバーはあなただけです。",
         "yourPlan": {
@@ -3469,6 +3733,12 @@
         },
         "errors": {
           "subscriptionActive": "このワークスペースにはすでにプランがあります。「プランと請求」で変更してください。"
+        },
+        "tags": {
+          "free": "ローカルディクテーション、ずっと無料",
+          "pro": "クラウドディクテーション無制限",
+          "business": "会議の文字起こし無制限",
+          "enterprise": "SSO と管理機能"
         }
       },
       "changePlan": {
@@ -3490,12 +3760,14 @@
     }
   },
   "models": {
-    "savedUnavailable": "保存済みの選択: {{model}}。このモデルはこのビルドに含まれていません。選択は保持されています。",
     "learnMore": "詳細を見る",
     "noneAvailable": "利用可能なモデルがありません",
+    "legacy": "旧モデル",
+    "legacyHint": "提供は終了しました。別のモデルに切り替えると、今後は表示されません。",
     "descriptions": {
       "cohere": {
         "cohere_transcribe_2_0_nano": "自動言語検出対応の高速・軽量な多言語音声認識（14言語、450M）",
+        "cohere_transcribe_2_0": "自動言語検出・コードスイッチング対応の高精度多言語音声認識（14言語、2B）",
         "cohere_transcribe_03_2026": "最高精度のローカルASR(平均WER 5.42%、14言語)。言語の自動検出はありません"
       },
       "parakeet": {
@@ -3518,19 +3790,22 @@
         "turbo_q5": "ダウンロードサイズ 3 分の 1 の Turbo"
       },
       "transcription": {
-        "openai_gpt_transcribe": "最新かつ最も正確な文字起こし",
-        "openai_gpt_4o_mini_transcribe": "高速で正確な文字起こし",
-        "openai_gpt_4o_transcribe": "最も正確な文字起こし",
-        "openai_whisper_1": "オリジナル Whisper モデル",
+        "openai_gpt_transcribe": "録音済み音声向けの最新文字起こしモデル",
+        "openai_gpt_live_transcribe": "最新のライブ文字起こしモデル",
+        "openai_gpt_4o_mini_transcribe": "従来のライブ文字起こしモデル",
+        "openai_gpt_4o_transcribe": "従来のライブ文字起こしモデル",
+        "openai_whisper_1": "従来の文字起こしモデル",
         "groq_whisper_large_v3_turbo": "リアルタイムの 216 倍速",
         "groq_whisper_large_v3": "Large v3 モデル、高速かつ高精度",
         "sarvam_v4": "インドの22言語、各地の英語、辞書の用語に対応",
         "sarvam_v3": "インドの22言語とインド英語に対応",
         "mistral_voxtral_mini_latest": "高速多言語文字起こし",
+        "gemini_transcribe_1": "Google最高精度の音声文字起こし（88言語対応）",
+        "gemini_transcribe_live_1": "低遅延リアルタイムストリーミング文字起こし（88言語対応）",
         "gemini_3_5_transcribe": "GoogleのGemini音声文字起こし",
         "elevenlabs_scribe_v3": "最も高精度な多言語文字起こし",
         "elevenlabs_scribe_v2": "高精度な多言語文字起こし",
-        "elevenlabs_scribe_v3_live": "ノート録音向けのリアルタイム文字起こし",
+        "elevenlabs_scribe_v3_live": "リアルタイム多言語文字起こし",
         "cohere_transcribe_2_0": "高精度な多言語文字起こし（14言語・自動検出）",
         "cohere_transcribe_2_0_nano": "高速・軽量な多言語文字起こし（14言語・自動検出）",
         "gemini_3_5_transcribe_live": "リアルタイムストリーミング文字起こし",
@@ -3543,8 +3818,8 @@
         "assemblyai_dictation": "1回の呼び出しで文字起こしと整形、32言語",
         "assemblyai_universal_3_5_pro": "最高精度のリアルタイム、18言語",
         "assemblyai_universal_3_6_pro": "最高精度のリアルタイム、32言語",
-        "mistral_voxtral_mini_transcribe_3_0": "50 以上の言語に対応した高速文字起こし（プレビュー）",
-        "mistral_voxtral_small_transcribe_3_0": "最も高精度な Voxtral、50 以上の言語（プレビュー）",
+        "mistral_voxtral_mini_transcribe_3_0": "50以上の言語での高速文字起こし",
+        "mistral_voxtral_small_transcribe_3_0": "最も高精度な Voxtral、50以上の言語に対応",
         "openrouter_mistralai_voxtral_mini_transcribe_3_0": "Mistral の高速・高精度な多言語文字起こし",
         "openrouter_nvidia_nemotron_3_5_transcribe": "NVIDIA の低コストな文字起こし（40 言語）",
         "openrouter_deepgram_nova_3": "Deepgram の高速な多言語文字起こし",
@@ -3555,7 +3830,17 @@
         "openrouter_nvidia_nemotron_3_5_asr_streaming_multilingual_0_6b": "NVIDIA の最も低コストな多言語文字起こし",
         "zoom_scribe_multilingual": "10言語に対応したリアルタイムおよびファイルの文字起こし（言語の自動検出付き）",
         "zoom_scribe_single_language": "指定した言語でのリアルタイム・ファイル文字起こし",
-        "zoom_scribe_en_pro": "英語で最高精度。Zoom Scribe のプレミアムモデルへのアクセスが必要です。"
+        "zoom_scribe_en_pro": "英語で最高精度。Zoom Scribe のプレミアムモデルへのアクセスが必要です。",
+        "deepgram_nova_3_medical": "臨床・医療向けのリアルタイム文字起こし",
+        "assemblyai_stt_3_7_realtime": "最新の高精度リアルタイム文字起こし（32言語）",
+        "assemblyai_stt_3_7_realtime_agent": "音声入力と音声エージェント向けの低遅延ターン検出（32言語）",
+        "openrouter_openai_gpt_transcribe": "OpenAI の高精度な多言語文字起こし",
+        "openrouter_google_gemini_3_5_transcribe": "Google の Gemini 音声認識",
+        "openrouter_cohere_transcribe_2": "Cohere の高精度な多言語文字起こし",
+        "openrouter_cohere_transcribe_2_nano": "Cohere の高速・軽量な多言語文字起こし",
+        "openrouter_microsoft_mai_transcribe_2_5": "Microsoft の高精度な多言語文字起こし",
+        "openrouter_x_ai_grok_stt_2_0": "xAI の高速かつ高精度な音声認識",
+        "openrouter_qwen_audio_3_1_asr_flash": "Qwen の高速な多言語音声認識"
       },
       "cloud": {
         "openai_gpt_5_2": "強力な推論モデル",
@@ -3563,8 +3848,7 @@
         "openai_gpt_5_nano": "超高速、低レイテンシー",
         "openai_gpt_4_1": "強力なベースライン、100 万トークンコンテキスト",
         "openai_gpt_4_1_mini": "小型 GPT-4.1 モデル",
-        "openai_gpt_4_1_nano": "最低レイテンシーの GPT-4.1",
-        "anthropic_claude_fable_5_1": "Anthropic の最も高性能なモデル、Mythos クラス",
+        "anthropic_claude_fable_5_1": "Mythos クラスのフラッグシップモデル（1M コンテキスト）",
         "anthropic_claude_fable_5": "前世代の Mythos クラスのフラッグシップ",
         "anthropic_claude_opus_5_5": "複雑な推論向けの最新 Opus モデル、100 万トークンコンテキスト",
         "anthropic_claude_sonnet_5_5": "最新の Sonnet：日常業務向けの高速かつ高性能なモデル、100 万トークンコンテキスト",
@@ -3584,7 +3868,7 @@
         "groq_openai_gpt_oss_120b": "OpenAI のオープンソースフラッグシップ、500 T/秒",
         "groq_qwen_qwen3_8_27b": "高速 Qwen モデル、450 T/秒、131K コンテキスト",
         "groq_openai_gpt_oss_20b": "高速オープンソースモデル、1000 T/秒",
-        "openai_gpt_6_astra": "コーディングと研究のための OpenAI の最も高性能なモデル",
+        "openai_gpt_6_astra": "前世代の Astra フラッグシップ（コーディング・PC操作・リサーチ、1M コンテキスト）",
         "openai_gpt_5_6_sol": "複雑なコーディングと研究のためのフラッグシップ GPT-5.6",
         "openai_gpt_5_6_terra": "日常業務向けのバランス型 GPT-5.6",
         "openai_gpt_5_6_luna": "最速かつ最も低コストの GPT-5.6",
@@ -3608,25 +3892,39 @@
         "gemini_gemini_3_8_flash": "最も高性能な Flash モデル",
         "gemini_gemini_4_argon": "Google の最先端推論モデル",
         "tinfoil_kimi_k3": "ネイティブ推論と画像理解に対応したプライベートな Moonshot フラッグシップ、256K コンテキスト",
+        "tinfoil_kimi_k3_1_pro": "長期コーディングとエージェント作業向けのプライベート Moonshot フラッグシップ（1M コンテキスト）",
         "tinfoil_deepseek_v4_1_flash": "推論を任意で使えるプライベートで高速な DeepSeek モデル、1M コンテキスト",
-        "tinfoil_kimi_k3_1_pro": "長期的なコーディングとエージェント作業向けのプライベートな Moonshot フラッグシップ、256K コンテキスト"
+        "openai_gpt_6_2_astra": "コーディング、PC操作、リサーチ向けの OpenAI 最高性能モデル（1M コンテキスト）",
+        "openai_gpt_6_2_sol": "低コストで Astra に迫るチャット・エージェント性能（1M コンテキスト）",
+        "openai_gpt_6_1_terra": "性能・速度・コストのバランスに優れた GPT-6.1（1M コンテキスト）",
+        "anthropic_claude_fable_5_2": "Anthropic 最高性能モデル、Mythos クラス（1M コンテキスト）",
+        "gemini_gemini_4_carbon": "Google の最先端推論モデル（1M コンテキスト）",
+        "gemini_gemini_4_neon": "高度なコーディングと推論向けの最先端 Gemini 4（1M コンテキスト）",
+        "gemini_gemini_4_hydrogen": "日常のコーディングとエージェント作業向けの高速・高効率 Gemini 4（1M コンテキスト）",
+        "openai_gpt_4_1_nano": "最低レイテンシーの GPT-4.1"
       },
       "enterprise": {
-        "bedrock_claude_fable_5": "最も高性能な Claude モデル。最も難しいアシスタントタスクに最適です。",
+        "bedrock_claude_fable_5": "複雑なアシスタント作業向けの前世代 Mythos クラス Claude モデル。",
         "bedrock_claude_haiku_4_5": "前世代の Haiku。テキスト整形向けの高速で低コストなモデルです。",
         "bedrock_claude_sonnet_5": "前世代の Sonnet。アシスタントタスク向けの高速で有能なモデルです。",
         "bedrock_claude_opus_4_8": "最高性能。複雑なアシスタントタスクに最適です。",
         "bedrock_gpt_oss_120b": "OpenAI のオープンウェイトモデル。低コストで高い推論力。",
         "bedrock_deepseek_v3_2": "オープンウェイトのフロンティアモデル。アシスタントタスクに最適。",
         "bedrock_qwen3_next_80b": "スパースなオープンウェイトモデル。高速で多言語対応。",
-        "vertex_gemini_2_5_flash": "Fast multimodal model via Vertex",
-        "vertex_gemini_2_5_pro": "Advanced reasoning via Vertex",
         "bedrock_claude_sonnet_5_5": "バランス型。アシスタントタスクの既定モデルに最適です。",
         "bedrock_claude_haiku_5_5": "最速の Claude モデル。テキスト整形に最適です。",
         "bedrock_claude_opus_5_5": "最高性能。複雑なアシスタントタスクに最適です。",
         "vertex_gemini_3_8_flash": "Vertex 経由で最も高性能な Flash モデル",
         "vertex_gemini_3_5_flash_lite": "Vertex 経由で最速かつ最も低コストのモデル",
-        "vertex_gemini_4_argon": "Vertex 経由の Google 最先端推論モデル"
+        "vertex_gemini_4_argon": "Vertex 経由の Google 最先端推論モデル",
+        "bedrock_claude_fable_5_2": "Mythos クラスの最高性能 Claude モデル。最も高度なアシスタント作業に最適。",
+        "bedrock_claude_fable_5_1": "複雑なアシスタント作業向けの Mythos クラス Claude フラッグシップモデル。",
+        "vertex_gemini_3_6_flash": "Vertex 経由の高速・高性能 Flash モデル",
+        "vertex_gemini_4_carbon": "Vertex 経由の Google 最先端推論モデル",
+        "vertex_gemini_4_neon": "Vertex 経由の高度なコーディング・推論向け最先端 Gemini 4",
+        "vertex_gemini_4_hydrogen": "Vertex 経由のコーディング・エージェント向け高速 Gemini 4",
+        "vertex_gemini_2_5_flash": "Fast multimodal model via Vertex",
+        "vertex_gemini_2_5_pro": "Advanced reasoning via Vertex"
       },
       "local": {
         "qwen_qwen3_5_9b_q4_k_m": "強力なハイブリッドモデル",
@@ -3689,8 +3987,6 @@
       "localServerUnavailable": "このコンピューターでは {{model}} を起動できませんでした。もう一度試すか、クラウドモデルに切り替えてください。",
       "localModelBusy": "ローカルモデルはまだ別のリクエストを処理しています。完了を待ってから、もう一度お試しください。"
     },
-    "legacy": "旧モデル",
-    "legacyHint": "提供は終了しました。別のモデルに切り替えると、今後は表示されません。",
     "policy": {
       "guidance": "組織がこれらのモデルを承認しています。お使いのコンピューターに合うものを選択してください。",
       "notApproved": "組織に承認されていません",
@@ -3705,10 +4001,10 @@
       "installedTitle": "インストール済みのローカルモデル",
       "installedHint": "組織がローカル処理を無効にしているため、これらのモデルは実行できません。削除するまでコンピューターに残ります。",
       "chooseModel": "ローカルモデルを選択"
-    }
+    },
+    "savedUnavailable": "保存済みの選択: {{model}}。このモデルはこのビルドに含まれていません。選択は保持されています。"
   },
   "notes": {
-    "unread": "未読",
     "mutationErrors": {
       "folderNameRequired": "フォルダ名を入力してください。",
       "folderAlreadyExists": "同じ名前のフォルダが既に存在します。",
@@ -3733,7 +4029,6 @@
       "personal": "プライベート",
       "privateTooltip": "ここのフォルダーとノートは自分だけが見ることができます。",
       "newSpace": "新しい Teamspace",
-      "newSpaceInWorkspace": "{{workspace}} に新しいチームスペース",
       "nameAndIconLabel": "名前とアイコン",
       "changeEmoji": "絵文字を変更",
       "settings": "設定",
@@ -3742,6 +4037,7 @@
       "deleteSpace": "スペースを削除",
       "deleteHintLocal": "このデバイス上のフォルダーとノートを含め、このスペースを完全に削除します。",
       "leaveConfirmDescription": "{{teams}} から削除され、それらのチームが開ける他のスペースへのアクセスも失われます。",
+      "stillViaTeams": "{{teams}} 経由で引き続き {{space}} にアクセスできます。",
       "deleteConfirmTitle": "スペースを削除しますか？",
       "deleteConfirmDescription": "{{space}}とそのすべてのフォルダとノートがこのデバイスから完全に削除されます。",
       "deleteTypeName": "確認のため {{space}} と入力してください",
@@ -3753,9 +4049,23 @@
       "noSpacesFound": "スペースが見つかりません",
       "spaceRoot": "スペースのルート",
       "moveConfirm": "移動",
+      "copyToPrivate": "プライベートにコピー",
+      "moveToWorkspacePrivate": "{{workspace}} › プライベートに移動",
+      "workspacePrivate": "{{workspace}} › プライベート",
+      "confirmCopyTitle": "プライベートにコピーしますか？",
+      "confirmCopy": "ノートは{{space}}に残ります。",
+      "copiedToPrivate": "プライベートにコピーしました",
+      "couldNotCopyNote": "ノートをコピーできませんでした",
+      "openCopy": "開く",
+      "noteAlreadyInTeam": "「{{title}}」はすでに{{space}}にあります。プライベートなコピーを残すには「プライベートにコピー」を使ってください。",
+      "folderAlreadyInTeam": "「{{name}}」はすでに{{space}}にあります。プライベートなコピーを残すには、その中のノートで「プライベートにコピー」を使ってください。",
+      "workspacesLoading": "ワークスペースを読み込んでいます。しばらくしてからもう一度お試しください。",
+      "cantMoveIntoLegacy": "{{space}}はワークスペースに属していないため、ノートを移動できません。",
       "confirmMoveInTitle": "{{space}}に移動しますか？",
       "confirmMoveIn": "{{space}}の全員がこのノートを表示・編集できるようになります。ノートは後から Teamspace の外に移動できません。",
       "confirmMoveInFolder": "{{space}}の全員がこのフォルダとそのノートを表示・編集できるようになります。フォルダとノートは後から Teamspace の外に移動できません。",
+      "confirmMoveInFolderSubfolders": "{{space}}の全員がこのフォルダと、その中の {{subfolders}} と {{notes}} を表示・編集できるようになります。フォルダとノートは後から Teamspace の外に移動できません。",
+      "confirmMoveInSubfolder": "{{space}}の全員がこのサブフォルダとそのノートを表示・編集できるようになります。{{space}}では最上位のフォルダになり、この移動は取り消せません。",
       "cantMoveOut": "ノートは Teamspace の外に移動できません。",
       "cantMoveTeammate": "ノートを別のスペースに移動できるのは、所有者またはワークスペースの管理者のみです。",
       "moved": "「{{title}}」を{{target}}に移動しました",
@@ -3780,11 +4090,11 @@
       "conflictKeep": "自分の変更を保持",
       "editedBy": "{{name}} が編集 · {{time}}",
       "members": {
+        "stillViaTeams": "{{name}} は {{teams}} 経由で引き続きアクセスできます",
         "roleUpdated": "役割を更新しました",
         "roleAdmin": "管理者",
         "roleMember": "メンバー",
         "empty": "まだ誰も追加されていません",
-        "stillViaTeams": "{{name}} は {{teams}} 経由で引き続きアクセスできます",
         "roleFromTeam": "{{team}} 経由の管理者です。変更はそちらで行ってください。"
       },
       "invitedTo_one": "{{count}} 件の Teamspace に参加します",
@@ -3798,21 +4108,25 @@
       "teams": {
         "loadError": "チームを読み込めませんでした。"
       },
-      "stillViaTeams": "{{teams}} 経由で引き続き {{space}} にアクセスできます。",
-      "copyToPrivate": "プライベートにコピー",
-      "moveToWorkspacePrivate": "{{workspace}} › プライベートに移動",
-      "workspacePrivate": "{{workspace}} › プライベート",
-      "confirmCopyTitle": "プライベートにコピーしますか？",
-      "confirmCopy": "ノートは{{space}}に残ります。",
-      "copiedToPrivate": "プライベートにコピーしました",
-      "couldNotCopyNote": "ノートをコピーできませんでした",
-      "openCopy": "開く",
-      "noteAlreadyInTeam": "「{{title}}」はすでに{{space}}にあります。プライベートなコピーを残すには「プライベートにコピー」を使ってください。",
-      "folderAlreadyInTeam": "「{{name}}」はすでに{{space}}にあります。プライベートなコピーを残すには、その中のノートで「プライベートにコピー」を使ってください。",
-      "workspacesLoading": "ワークスペースを読み込んでいます。しばらくしてからもう一度お試しください。",
-      "cantMoveIntoLegacy": "{{space}}はワークスペースに属していないため、ノートを移動できません。",
-      "confirmMoveInFolderSubfolders": "{{space}}の全員がこのフォルダと、その中の {{subfolders}} と {{notes}} を表示・編集できるようになります。フォルダとノートは後から Teamspace の外に移動できません。",
-      "confirmMoveInSubfolder": "{{space}}の全員がこのサブフォルダとそのノートを表示・編集できるようになります。{{space}}では最上位のフォルダになり、この移動は取り消せません。"
+      "newSpaceInWorkspace": "{{workspace}} に新しいチームスペース"
+    },
+    "deviceNotes": {
+      "title": "このデバイス",
+      "info": "これらのノートはどのアカウントにも割り当てられていません。ノートを残して編集するには移動してください。",
+      "infoLabel": "このデバイス上のノートについて",
+      "moveNote": "自分のプライベートに移動",
+      "moveFolder": "フォルダーを自分のプライベートに移動",
+      "moveAll": "すべて自分のプライベートに移動",
+      "moveAllTo": "すべてフォルダに移動",
+      "moved": "プライベートに移動しました",
+      "movedCount_one": "{{count}} 件のノートをプライベートに移動しました",
+      "movedCount_other": "{{count}} 件のノートをプライベートに移動しました",
+      "moveFailed": "このノートを移動できませんでした",
+      "moveFolderFailed": "これらのノートを移動できませんでした",
+      "banner": "このノートはまだアカウントに割り当てられていません。",
+      "notesHeading": "ノート",
+      "summaryHeading": "AI要約",
+      "transcriptHeading": "文字起こし"
     },
     "structureIntro": {
       "title": "ノートの保存場所",
@@ -4051,6 +4365,7 @@
       "searchFolders": "フォルダを検索...",
       "noResults": "フォルダが見つかりません",
       "newFolder": "新しいフォルダ",
+      "newSubfolder": "新しいサブフォルダ",
       "showInFileManager": "{{manager}}で表示",
       "noTranscriptRows": "No transcript rows found",
       "extractTodosComplete": "Todo extraction complete",
@@ -4065,8 +4380,7 @@
       "extractTodosInvalidResponse": "モデルの応答は有効なJSONではありません",
       "extractTodosHttpError": "モデルへのリクエストに失敗しました",
       "extractTodosFailed": "Could not extract todos",
-      "extractTodosFromNote": "Extract todos from this note",
-      "newSubfolder": "新しいサブフォルダ"
+      "extractTodosFromNote": "Extract todos from this note"
     },
     "actions": {
       "allActions": "すべてのアクション",
@@ -4168,6 +4482,11 @@
       "applied": "{{name}}でAI要約を更新しました"
     },
     "templates": {
+      "defaultLabel": "デフォルトの要約テンプレート",
+      "defaultHint": "会議終了後の要約ボタンにこのテンプレートを使用します。",
+      "defaultBadge": "デフォルト",
+      "saveBeforeDefault": "デフォルトに設定するには、このテンプレートを保存してください。",
+      "defaultSaveFailed": "デフォルトのテンプレートを更新できませんでした。もう一度お試しください。",
       "tab": "テンプレート",
       "managerTitle": "テンプレートとアクション",
       "manage": "テンプレートを管理...",
@@ -4193,12 +4512,7 @@
       "replaceEditedTitle": "編集した要約を置き換えますか？",
       "replaceEditedDescription": "この AI 要約への編集内容が置き換えられます。",
       "replaceEditedConfirm": "要約を置き換える",
-      "replaceEditedCancel": "キャンセル",
-      "defaultLabel": "デフォルトの要約テンプレート",
-      "defaultHint": "会議終了後の要約ボタンにこのテンプレートを使用します。",
-      "defaultBadge": "デフォルト",
-      "saveBeforeDefault": "デフォルトに設定するには、このテンプレートを保存してください。",
-      "defaultSaveFailed": "デフォルトのテンプレートを更新できませんでした。もう一度お試しください。"
+      "replaceEditedCancel": "キャンセル"
     },
     "empty": {
       "title": "まだノートがありません",
@@ -4253,9 +4567,9 @@
     },
     "createMenu": {
       "note": "ノート",
-      "todo": "新しいタスク",
       "assistantChat": "アシスタントとのチャット",
-      "chooseType": "作成する項目を選択"
+      "chooseType": "作成する項目を選択",
+      "todo": "新しいタスク"
     },
     "upload": {
       "title": "音声をアップロード",
@@ -4294,11 +4608,14 @@
       "fileTooLarge": "このファイルは 500 MB の制限を超えています。",
       "largeFileNote": "大容量ファイルは分割され、並列で文字起こしされます。",
       "chunkProgress": "パート {{completed}} / {{total}} を文字起こし中...",
+      "paidPlanRequired": "25 MB を超えるファイルのクラウド文字起こしには有料プランが必要です。大容量ファイルは OpenWhispr Cloud で信頼性の高い高品質な結果を得られます。",
       "byokTooLarge": "サードパーティの API キーは {{size}} MB までのファイルのみ対応しています。",
       "byokTooLargeDetail": "{{size}} MB を超えるファイルは、OpenWhispr Cloud が分割・並列処理・結合を行います。サードパーティの制限に依存せず、信頼性の高い結果が得られます。",
       "byokTooLargeNeedsAccount": "OpenWhispr Cloud でこのファイルを処理できるか確認するにはサインインしてください。",
+      "byokTooLargeNeedsUpgrade": "有料プランにアップグレードすると、OpenWhispr Cloud でより大きなファイルを文字起こしできます。",
       "switchToCloudForLargeFiles": "このファイルを文字起こしするには OpenWhispr Cloud に切り替えてください。",
       "createAccount": "アカウント作成",
+      "upgrade": "アップグレード",
       "switchToCloud": "OpenWhispr Cloud",
       "orDivider": "または",
       "urlPlaceholder": "YouTubeまたは音声URLを貼り付け",
@@ -4337,9 +4654,9 @@
       "urlYoutubeBlocked": "YouTubeがお使いのネットワークからのダウンロードを一時的にブロックしています。しばらくしてからもう一度お試しください。",
       "customEndpointInvalid": "カスタム文字起こしエンドポイントが未設定か無効です。設定から更新してください。",
       "streamingOnlyProvider": "このプロバイダーはライブ文字起こしのみに対応しています。ファイルのアップロードや再実行には別のプロバイダーを選択してください。",
+      "disabledByOrg": "組織によって音声のアップロードが無効にされています。",
       "cloudLimitUnavailable": "このアカウントでは OpenWhispr Cloud に 25 MB 以下のファイルをアップロードできます。このビルドではクラウドのアップグレードを利用できません。",
-      "cloudUpgradeUnavailable": "このビルドではクラウドのアップグレードを利用できません。",
-      "disabledByOrg": "組織によって音声のアップロードが無効にされています。"
+      "cloudUpgradeUnavailable": "このビルドではクラウドのアップグレードを利用できません。"
     },
     "meeting": {
       "modelRecovery": {
@@ -4361,7 +4678,6 @@
       "description": "文字起こしと構造化されたサマリー",
       "back": "戻る",
       "restrictedByOrg": "会議の文字起こしは組織によって制限されています。",
-      "unsupportedSelfHosted": "ノート録音はまだセルフホストのエンドポイントを利用できません。設定を開き、ローカルまたはストリーミング対応プロバイダーを選択してください。",
       "unsupportedProvider": "ノート録音ではライブ文字起こしに {{provider}} を利用できません。設定を開き、ローカルまたはストリーミング対応プロバイダーを選択してください。",
       "noProviderSelected": "ノート録音のプロバイダーが選択されていません。設定を開き、ローカルまたはストリーミング対応プロバイダーを選択してください。",
       "signInRequired": "ノート録音にはサインインが必要です。サインインしてください。",
@@ -4369,6 +4685,10 @@
       "systemAudioSilent": {
         "title": "会議の音声がまだ検出されていません",
         "description": "これまでのところ、音声を拾っているのはマイクのみです。ビデオ会議中の場合は、会議の音声がこのコンピューターで再生されており、ミュートになっていないことを確認してください。対面で録音している場合は、この通知は無視してかまいません。マイクが室内の音を拾います。"
+      },
+      "localTranscriptionLagging": {
+        "title": "ローカル文字起こしが遅れています",
+        "description": "音声は引き続き録音され、チャンクごとに文字起こしされますが、リアルタイムの表示が遅れる場合があります。続く場合は、次回の録音に向けて、設定でより高速なローカルモデルを選択してください。"
       },
       "micInput2": {
         "title": "マイクが入力 2 に接続されている可能性があります",
@@ -4391,8 +4711,35 @@
       "externalAttendeesBlocked": "この会議には組織外の参加者がいます。組織のポリシーにより、この会議の文字起こしは許可されていません。",
       "externalAttendeesUnverifiable": "OpenWhispr は招待者全員の所属を確認できませんでした。組織で文字起こしが許可されているのは内部会議のみです。",
       "externalAttendeesStopped": "組織外の人が招待されているため、録音を停止しました。引き続きメモを取れます。",
+      "participantNoticeRequired": "録音前に参加者全員にお知らせください",
+      "participantNoticeRefused": "組織のポリシーにより、録音前に全員へ知らせる必要があります。確認のため、もう一度録音を開始してください。",
+      "participantNotice": "この会議では OpenWhispr を使って文字起こしを行います。",
+      "participantNoticeInstructions": "次の通知文を読み上げるか、会議のチャットに投稿してください。全員に伝えた後に録音が始まります。",
+      "copyParticipantNotice": "通知文をコピー",
+      "confirmParticipantNotice": "全員に伝えました",
+      "participantNoticeCopied": "通知文をコピーしました。会議のチャットに貼り付けて送信するか、読み上げてください。全員に伝えた後に録音が始まります。",
+      "participantNoticeCopiedLimited": "通知文をコピーしましたが、一部のアプリでは貼り付けられない場合があります。貼り付けられない場合は読み上げてください。全員に伝えた後に録音が始まります。",
+      "participantNoticeCopyFailed": "通知文をコピーできませんでした。代わりに読み上げてください。全員に伝えた後に録音が始まります。",
+      "participantNoticeCopiedLabel": "コピー済み",
+      "retryParticipantNotice": "もう一度送信",
+      "participantNoticePosted": "会議チャットに参加者への通知を送信しました",
+      "participantNoticePostedInClient": "{{client}} チャットに参加者への通知を送信しました",
+      "participantNoticeReasons": {
+        "permissionDenied": "アクセシビリティ権限が付与されていないため、OpenWhispr は自動送信できませんでした。システム設定で許可するか、手動で全員に伝えてください。",
+        "unsupportedPlatform": "このデバイスではチャットへの自動通知はまだ利用できません。録音前に全員へ伝えてください。",
+        "unsupportedClient": "この会議アプリではチャットへの自動通知はまだ利用できません。録音前に全員へ伝えてください。",
+        "noActiveMeeting": "アクティブな Zoom または Microsoft Teams の会議が見つかりませんでした。対面または別のアプリで会議している場合は、録音前に全員へ伝えてください。",
+        "lobbyWaiting": "まだ会議の待機室にいるようです。会議に参加してから再試行するか、参加後に全員へ伝えてください。",
+        "ambiguousMeeting": "複数のアクティブな会議ウィンドウが開いているため、OpenWhispr は自動送信しませんでした。",
+        "chatDisabled": "会議チャットが無効になっているため、OpenWhispr は通知を送信できませんでした。",
+        "privateChatOnly": "会議チャットの送信先が「全員」になっていないため、OpenWhispr は通知を送信できませんでした。",
+        "draftPresent": "会議チャットに未送信の下書きがあるため、OpenWhispr は上書きしませんでした。",
+        "deliveryUncertain": "チャットへの通知送信を確認できませんでした。再送信する前に会議チャットを確認してください。",
+        "chatUnavailable": "OpenWhispr は会議チャットに通知を自動送信できませんでした。"
+      },
       "internalAttendeesQuestion": "この会議の参加者は全員、あなたの組織に所属していますか？",
       "internalAttendeesConfirm": "はい、開始します",
+      "internalAttendeesContinue": "はい、続行します",
       "recordingDisabledByOrg": "組織によって会議の録音が無効にされています。",
       "stoppedSarvamKeyChanged": "Sarvam の API キーが変更されたため、録音を停止しました。",
       "recordingInAnotherNote": "別のノートで録音中です。ここで録音を開始するには、先にそちらの録音を停止してください。",
@@ -4411,64 +4758,29 @@
         "title": "録音を新しいメモに移しました",
         "description": "「{{title}}」は録音中に削除されました。文字起こしはプライベートの新しいメモに保存されます。",
         "open": "メモを開く"
-      }
+      },
+      "unsupportedSelfHosted": "ノート録音はまだセルフホストのエンドポイントを利用できません。設定を開き、ローカルまたはストリーミング対応プロバイダーを選択してください。"
     },
     "meetingPill": {
       "returnToNote": "録音に戻る",
       "waitingForMicrophone": "マイクを待っています",
       "micMuted": "マイクはミュート中"
     },
-    "onboarding": {
-      "llm": {
-        "title": "AI モデルを設定",
-        "description": "アクションは AI を使ってノートを変換します。言語モデルを設定して始めましょう。",
-        "configured": "AI モデルが設定されました"
-      },
-      "templates": {
-        "title": "テンプレートとアクション",
-        "description": "テンプレートでAI要約の形を決められます — 詳しい議事録から独自のセクションまで。アクションはノートに対して実行され、たとえばチャットでフォローアップメールを下書きできます。",
-        "builtInLabel": "あなたのテンプレート",
-        "createTitle": "独自のテンプレートを作成",
-        "createDescription": "必要な要約を説明してください。セクションや他のテンプレート、アクションは後から追加できます。",
-        "created": "作成しました！"
-      },
-      "getStarted": "始める",
-      "systemAudio": {
-        "title": "システム音声",
-        "description": "マイクと一緒にミーティングや他のアプリの音声をキャプチャします。",
-        "grant": "権限を許可",
-        "enabled": "有効"
-      }
-    },
     "realtimeBanner": {
-      "message": "このビルドではこの機能を利用できません。"
+      "message": "このビルドではこの機能を利用できません。",
+      "upgrade": "アップグレード"
     },
     "enhance": {
       "title": "強化エラー"
     },
     "speaker": {
-      "correctionSaveFailed": "話者の変更を保存できませんでした。もう一度お試しください。",
-      "anchorActive": "確認したばかりの声を使用しています。",
-      "anchorReason": {
-        "not_graduated": "この声はまだ承認されていません。",
-        "too_short": "この声は短すぎて測定できません。",
-        "overlapping": "重なった発話は基準にできません。",
-        "locked": "ロックされたクラスターは基準にできません。",
-        "explicit_unknown": "明示的に不明とした声は基準にできません。",
-        "mixed": "このクラスターには複数の声が含まれる可能性があります。",
-        "ambiguous_match": "声の一致が曖昧すぎます。",
-        "not_current_meeting": "このクラスターは進行中の会議に属しません。",
-        "unavailable": "現在、声を測定できません。"
-      },
-      "laterChangeReplaced": "後の変更によって上書きされています。先に後の変更を元に戻してください。",
       "you": "あなた",
-      "yourMicrophone": "あなたのマイク",
+      "noteTaker": "記録者",
       "them": "相手",
       "unknown": "不明な話者",
       "label": "話者 {{n}}",
       "identifyingSpeakers": "話者を識別中...",
       "liveAccuracyHint": "話者を識別中です。通話終了後にラベルの精度が向上します。",
-      "noApprovedVoices": "声を登録して承認するまで、話者の名前は表示されません。",
       "speakersIdentified": "話者を識別しました",
       "typeNamePlaceholder": "名前を入力",
       "knownSpeakers": "登録済みの話者",
@@ -4489,16 +4801,19 @@
       },
       "pill": {
         "identifying": "話者を識別中",
-        "notLabeled": "話者ラベルなし",
         "finalizing": "話者を確定中…",
         "justYou": "あなたのみ",
         "assumedHint": "人数は不明です。分かる場合は調整してください",
+        "assumedHintAuto": "2人と想定 — それ以上は自動で検出されます",
         "speakersLabel": "話者数",
-        "labelToggle": "話者をラベル付け",
-        "toggleAria": "この録音の話者識別を切り替える",
+        "sharedMic": "共有マイク",
+        "sharedMicAria": "この録音でマイクを共有する複数の話者を識別する",
+        "sharedMicTooltip": "同じ部屋に2人以上いる場合に、録音停止後に話者を区別します",
         "incAria": "想定する話者数を増やす",
         "decAria": "想定する話者数を減らす",
-        "assumedHintAuto": "2人と想定 — それ以上は自動で検出されます"
+        "notLabeled": "話者ラベルなし",
+        "labelToggle": "話者をラベル付け",
+        "toggleAria": "この録音の話者識別を切り替える"
       },
       "consentNotice": "他の人を録音するときは必ず同意を得てください",
       "createNewPrefix": "作成",
@@ -4507,6 +4822,47 @@
       "addContact": "連絡先を追加",
       "save": "保存",
       "cancel": "キャンセル",
+      "rosterTitle": "話者",
+      "unmappedCount": "{{count}} 名未設定",
+      "turnCount_one": "{{count}} 件の発言",
+      "turnCount_other": "{{count}} 件の発言",
+      "firstAt": "初回 {{time}}",
+      "confirmSuggestion": "{{name}} を確定",
+      "dismissSuggestion": "候補を閉じる",
+      "scopeAria": "話者ラベルの適用範囲",
+      "scopeAllTurns_one": "全 {{count}} 件の発言",
+      "scopeAllTurns_other": "全 {{count}} 件の発言",
+      "scopeThisTurn": "この発言のみ",
+      "mergeWith": "統合先…",
+      "splitTurnAction": "この発言を分割…",
+      "splitShort": "分割",
+      "splitPointLabel": "「{{sentence}}」の後で分割",
+      "splitSecondSpeaker": "2人目の話者",
+      "splitAssignSecondTo": "後半の話者を選択",
+      "splitOtherSpeaker": "その他…",
+      "splitConfirm": "分割する",
+      "waitingForSpeakersBeforeSummary": "要約を生成する前に話者の識別完了を待っています…",
+      "generateNow": "今すぐ生成",
+      "summaryOutOfSyncBanner": "話者名が更新されました",
+      "summaryUpdated": "新しい話者名で要約を更新しました",
+      "updateSummaryAction": "要約を更新",
+      "regenerateSummaryAction": "再生成",
+      "correctionSaveFailed": "話者の変更を保存できませんでした。もう一度お試しください。",
+      "anchorActive": "確認したばかりの声を使用しています。",
+      "anchorReason": {
+        "not_graduated": "この声はまだ承認されていません。",
+        "too_short": "この声は短すぎて測定できません。",
+        "overlapping": "重なった発話は基準にできません。",
+        "locked": "ロックされたクラスターは基準にできません。",
+        "explicit_unknown": "明示的に不明とした声は基準にできません。",
+        "mixed": "このクラスターには複数の声が含まれる可能性があります。",
+        "ambiguous_match": "声の一致が曖昧すぎます。",
+        "not_current_meeting": "このクラスターは進行中の会議に属しません。",
+        "unavailable": "現在、声を測定できません。"
+      },
+      "laterChangeReplaced": "後の変更によって上書きされています。先に後の変更を元に戻してください。",
+      "yourMicrophone": "あなたのマイク",
+      "noApprovedVoices": "声を登録して承認するまで、話者の名前は表示されません。",
       "scope": {
         "label": "適用範囲",
         "row": "この行",
@@ -4538,8 +4894,7 @@
         "changed_after_final": "最終分析後に変更されました",
         "approved_voice": "この声を承認した後に認識されました",
         "not_sure": "不明確"
-      },
-      "noteTaker": "記録者"
+      }
     },
     "overview": {
       "subtitle": {
@@ -4575,6 +4930,16 @@
       "invite": "招待",
       "author": {
         "you": "自分"
+      },
+      "emptyShowcase": {
+        "heading": "すべてのノートでできること",
+        "customize": "カスタマイズ",
+        "templatesDescription": "AIによる要約の形式を指定できます。標準テンプレートを選ぶか、独自のセクションを定義しましょう。",
+        "browseTemplates": "テンプレートを見る",
+        "actionsDescription": "どのノートでもワンクリックでフォローアップメールの作成、タスク抽出、要約の短縮を実行できます。",
+        "browseActions": "アクションを見る",
+        "newTemplate": "新規",
+        "newAction": "新規"
       }
     },
     "assistantUndo": {
@@ -4592,40 +4957,44 @@
       "retry": "ノートを読み込めませんでした。再試行",
       "results": "{{total}} 件中 {{count}} 件のノート"
     },
-    "deviceNotes": {
-      "title": "このデバイス",
-      "info": "これらのノートはどのアカウントにも割り当てられていません。ノートを残して編集するには移動してください。",
-      "infoLabel": "このデバイス上のノートについて",
-      "moveNote": "自分のプライベートに移動",
-      "moveFolder": "フォルダーを自分のプライベートに移動",
-      "moveAll": "すべて自分のプライベートに移動",
-      "moveAllTo": "すべてフォルダに移動",
-      "moved": "プライベートに移動しました",
-      "movedCount_one": "{{count}} 件のノートをプライベートに移動しました",
-      "movedCount_other": "{{count}} 件のノートをプライベートに移動しました",
-      "moveFailed": "このノートを移動できませんでした",
-      "moveFolderFailed": "これらのノートを移動できませんでした",
-      "banner": "このノートはまだアカウントに割り当てられていません。",
-      "notesHeading": "ノート",
-      "summaryHeading": "AI要約",
-      "transcriptHeading": "文字起こし"
+    "unread": "未読",
+    "onboarding": {
+      "llm": {
+        "title": "AI モデルを設定",
+        "description": "アクションは AI を使ってノートを変換します。言語モデルを設定して始めましょう。",
+        "configured": "AI モデルが設定されました"
+      },
+      "templates": {
+        "title": "テンプレートとアクション",
+        "description": "テンプレートでAI要約の形を決められます — 詳しい議事録から独自のセクションまで。アクションはノートに対して実行され、たとえばチャットでフォローアップメールを下書きできます。",
+        "builtInLabel": "あなたのテンプレート",
+        "createTitle": "独自のテンプレートを作成",
+        "createDescription": "必要な要約を説明してください。セクションや他のテンプレート、アクションは後から追加できます。",
+        "created": "作成しました！"
+      },
+      "getStarted": "始める",
+      "systemAudio": {
+        "title": "システム音声",
+        "description": "マイクと一緒にミーティングや他のアプリの音声をキャプチャします。",
+        "grant": "権限を許可",
+        "enabled": "有効"
+      }
     }
   },
   "dictionary": {
     "addWord": "単語を追加",
-    "removeWord": "{{word}} を削除",
     "clearAll": "すべてクリア",
     "clearTitle": "辞書をクリアしますか？",
     "clearDescription": "カスタム辞書のすべての単語が削除されます。この操作は元に戻せません。",
-    "addPlaceholder": "カンマ区切りで単語を追加 — OpenWhispr、Supabase、ARR など",
     "add": "追加",
     "importWords": "単語をインポート",
     "importPlaceholder": "カンマまたは改行区切りの単語を貼り付け...",
     "separateWithCommas": "1行に1語、またはカンマ区切り",
     "wordsReady_other": "{{count}} 個の単語が準備完了",
-    "import": "インポート",
-    "yourDictionary": "あなたの辞書",
     "promptLimitNotice": "辞書は現在{{chars}}文字です。GroqとWhisperのモデルはその末尾の数百文字しか読み取らないため、リストは短いほうが効果的です。その他のモデルには全リストが送信されます。",
+    "openRouterIgnoredNotice": "OpenRouterは辞書を音声モデルに渡さないため、ディクテーションでOpenRouterを選択している間は、これらの単語は文字起こしに反映されません。",
+    "localModelIgnoredNotice": "{{model}}は辞書を使用できないため、ディクテーションで選択している間は、これらの単語は文字起こしに反映されません。AIクリーンアップがオンの場合は、引き続き適用されます。",
+    "localModelHotwordsLimitNotice": "{{model}}は文字起こしのヒントとして辞書の項目を最大{{limit}}件使用します。個人の項目が優先され、次にTeamspace、最後にワークスペースの項目が使われます。",
     "exportDictionary": "辞書をエクスポート",
     "exportFailed": "エクスポートに失敗しました",
     "editWord": "{{word}} を編集",
@@ -4660,7 +5029,6 @@
       "whenISay": "こう話したとき",
       "insertTextLabel": "挿入するテキスト",
       "slashHint": "/ を入力して変数を挿入",
-      "previewLabel": "ライブプレビュー",
       "variablesCount_other": "{{count}} 個の変数",
       "variables": {
         "buttonLabel": "変数",
@@ -4702,11 +5070,41 @@
       },
       "search": "スニペットを検索",
       "searchPlaceholder": "スニペットを検索…",
-      "variablesCount_one": "{{count}} 個の変数"
+      "variablesCount_one": "{{count}} 個の変数",
+      "expandEditor": "エディターを拡大",
+      "collapseEditor": "エディターを縮小",
+      "writeTab": "編集",
+      "previewTab": "プレビュー",
+      "previewLabel": "ライブプレビュー"
     },
     "emptyTitle": "辞書に単語を追加しましょう",
     "emptyDescription": "{{agentName}}に正しく認識してほしい言葉を追加しましょう。名前、ツール、略語など。",
     "addFirstWord": "最初の単語を追加",
+    "importList": "リストをインポート",
+    "importMenu": "インポート",
+    "importFromDragon": "Dragon からインポート",
+    "dragonImport": {
+      "title": "Dragon からインポート",
+      "found_one": "{{fileName}} に {{count}} 個の単語が見つかりました。",
+      "found_other": "{{fileName}} に {{count}} 個の単語が見つかりました。",
+      "alreadyPresent": "すでに辞書にあるためスキップ: {{count}} 個。",
+      "nothingNew": "このファイルの単語はすべてすでに辞書にあります。",
+      "unreadable": "読み取れなかったためスキップした行: {{count}} 行。",
+      "tooLong": "{{max}} 文字を超えるためスキップした単語: {{count}} 個。",
+      "overLimit": "辞書に登録できるのは {{max}} 語までのため、インポートしなかった単語: {{count}} 個。",
+      "propertiesIgnored": "Dragon の書式プロパティはインポートされません。",
+      "confirm_one": "{{count}} 個の単語をインポート",
+      "confirm_other": "{{count}} 個の単語をインポート",
+      "done_one": "Dragon から {{count}} 個の単語をインポートしました",
+      "done_other": "Dragon から {{count}} 個の単語をインポートしました",
+      "failedTitle": "インポートに失敗しました",
+      "error": {
+        "emptyFile": "そのファイルに単語が見つかりませんでした。",
+        "unsupportedXml": "Windows 版 Dragon のエクスポートではないようです。Dragon で「Vocabulary → Export custom word and phrase list」を選び、TXT 形式で保存してください。",
+        "fileTooLarge": "そのファイルは Dragon の単語リストとしては大きすぎます。",
+        "generic": "そのファイルを読み取れませんでした。"
+      }
+    },
     "agentDefault": "デフォルトで追加済み",
     "shared": {
       "allWords": "すべての単語",
@@ -4768,6 +5166,7 @@
       "errors": {
         "generic": "{{list}} を更新できませんでした。もう一度お試しください。",
         "listFull": "{{list}} がいっぱいです",
+        "planRequired": "共有辞書には Business プランが必要なため、{{list}} は変更されませんでした",
         "ssoRequired": "{{list}} を変更するには、会社の SSO でサインインしてください",
         "notMember": "{{list}} にアクセスできなくなりました",
         "invalid": "{{list}} に追加できるのは短い用語だけです（64 文字・6 語まで。カンマ、文末の句読点、< > { } [ ] ` | などの記号は使えません）",
@@ -4807,6 +5206,8 @@
       },
       "locked": {
         "noWorkspace": "共有辞書は Business プランに含まれています。チームの専門用語、製品名、略語を全員と共有できます。",
+        "upgradeAdmin": "共有辞書は Business プランに含まれています。{{workspace}} をアップグレードすると、全員が同じ単語を使えます。",
+        "upgradeMember": "共有辞書は Business プランに含まれています。{{workspace}} のアップグレードを管理者に依頼してください。",
         "paused_one": "{{workspace}} の共有単語 {{count}} 個は一時停止中です。Business にアップグレードすると、再び音声入力で使えます。",
         "paused_other": "{{workspace}} の共有単語 {{count}} 個は一時停止中です。Business にアップグレードすると、再び音声入力で使えます。",
         "workspaceTitle": "ワークスペースの全員",
@@ -4853,34 +5254,10 @@
       "hiddenWord": "「{{word}}」を自分だけ非表示にしました",
       "stillIn": "「{{word}}」はまだ {{list}} にあります"
     },
-    "openRouterIgnoredNotice": "OpenRouterは辞書を音声モデルに渡さないため、ディクテーションでOpenRouterを選択している間は、これらの単語は文字起こしに反映されません。",
-    "localModelIgnoredNotice": "{{model}}は辞書を使用できないため、ディクテーションで選択している間は、これらの単語は文字起こしに反映されません。AIクリーンアップがオンの場合は、引き続き適用されます。",
-    "localModelHotwordsLimitNotice": "{{model}}は文字起こしのヒントとして辞書の項目を最大{{limit}}件使用します。個人の項目が優先され、次にTeamspace、最後にワークスペースの項目が使われます。",
-    "importList": "リストをインポート",
-    "importMenu": "インポート",
-    "importFromDragon": "Dragon からインポート",
-    "dragonImport": {
-      "title": "Dragon からインポート",
-      "found_one": "{{fileName}} に {{count}} 個の単語が見つかりました。",
-      "found_other": "{{fileName}} に {{count}} 個の単語が見つかりました。",
-      "alreadyPresent": "すでに辞書にあるためスキップ: {{count}} 個。",
-      "nothingNew": "このファイルの単語はすべてすでに辞書にあります。",
-      "unreadable": "読み取れなかったためスキップした行: {{count}} 行。",
-      "tooLong": "{{max}} 文字を超えるためスキップした単語: {{count}} 個。",
-      "overLimit": "辞書に登録できるのは {{max}} 語までのため、インポートしなかった単語: {{count}} 個。",
-      "propertiesIgnored": "Dragon の書式プロパティはインポートされません。",
-      "confirm_one": "{{count}} 個の単語をインポート",
-      "confirm_other": "{{count}} 個の単語をインポート",
-      "done_one": "Dragon から {{count}} 個の単語をインポートしました",
-      "done_other": "Dragon から {{count}} 個の単語をインポートしました",
-      "failedTitle": "インポートに失敗しました",
-      "error": {
-        "emptyFile": "そのファイルに単語が見つかりませんでした。",
-        "unsupportedXml": "Windows 版 Dragon のエクスポートではないようです。Dragon で「Vocabulary → Export custom word and phrase list」を選び、TXT 形式で保存してください。",
-        "fileTooLarge": "そのファイルは Dragon の単語リストとしては大きすぎます。",
-        "generic": "そのファイルを読み取れませんでした。"
-      }
-    }
+    "removeWord": "{{word}} を削除",
+    "addPlaceholder": "カンマ区切りで単語を追加 — OpenWhispr、Supabase、ARR など",
+    "import": "インポート",
+    "yourDictionary": "あなたの辞書"
   },
   "referral": {
     "title": "紹介して特典をゲット",
@@ -5091,34 +5468,44 @@
     }
   },
   "sidebar": {
-    "routines": "習慣",
     "insights": "統計",
     "home": "ホーム",
     "notes": "ノート",
     "upload": "アップロード",
-    "dictionary": "辞書",
     "referral": "1か月無料を取得",
     "settings": "設定",
+    "getHelp": "ヘルプ",
     "limitReached": "週間のクラウド上限に達しました",
     "limitReachedDescription": "週間クラウド単語数の上限に達しました。 このビルドではクラウドのアップグレードを利用できません。",
-    "integrations": "連携",
-    "defaultUser": "ユーザー",
-    "accountMenu": "アカウント：{{name}}",
-    "chat": "チャット",
-    "collapse": "サイドバーを折りたたむ",
-    "expand": "サイドバーを展開",
     "viewPlans": "プランを見る",
+    "upgradeTitle": "Pro にアップグレード",
+    "upgradeDescription": "無制限・高精度・高速の文字起こし。",
+    "upgradeInstantSetup": "すぐに使える",
+    "upgradeZeroRetention": "データ保持ゼロ",
+    "upgradeEnterpriseSecurity": "エンタープライズセキュリティ SOC 2 Type II, HIPAA, ISO27001",
     "learnMore": "詳しく見る",
-    "getHelp": "ヘルプ",
     "githubStar": {
       "title": "OpenWhispr はオープンソースです",
       "body": "お役に立てたら、GitHub でスターを付けてください。より多くの人に届きます。",
       "localTitle": "あなたの声はこのデバイスに留まります",
       "localBody": "OpenWhispr はオープンソースです。GitHub のスターが、より多くの人に届ける力になります。",
       "action": "GitHub でスター"
-    }
+    },
+    "integrations": "連携",
+    "defaultUser": "ユーザー",
+    "accountMenu": "アカウント：{{name}}",
+    "chat": "チャット",
+    "collapse": "サイドバーを折りたたむ",
+    "expand": "サイドバーを展開",
+    "writing": "ライティング",
+    "routines": "習慣",
+    "dictionary": "辞書"
   },
   "chat": {
+    "answering": "回答中…",
+    "conversationCreateFailed": "会話を開始できませんでした。質問は新しいチャットに戻されました。",
+    "messageSaveFailed": "このメッセージを保存できませんでした。もう一度お試しください。",
+    "conversationLoadFailed": "この会話を読み込めませんでした。もう一度お試しください。",
     "newChat": "新しいチャット",
     "search": "会話を検索...",
     "archived": "アーカイブ済み",
@@ -5141,11 +5528,6 @@
     "searchTitle": "会話を検索",
     "searchDescription": "すべての会話を検索",
     "inputPlaceholder": "何でも聞いてください...",
-    "starters": {
-      "todos": "最近のTo Doを一覧にして",
-      "meeting": "次の会議に備えさせて",
-      "sharedNotes": "共有ノートのハイライトを見せて"
-    },
     "sourceNote": {
       "from": "元のノート",
       "open": "ノートを開く",
@@ -5153,10 +5535,11 @@
       "deletedShort": "削除済み",
       "askAbout": "{{title}}について質問してください..."
     },
-    "answering": "回答中…",
-    "conversationCreateFailed": "会話を開始できませんでした。質問は新しいチャットに戻されました。",
-    "messageSaveFailed": "このメッセージを保存できませんでした。もう一度お試しください。",
-    "conversationLoadFailed": "この会話を読み込めませんでした。もう一度お試しください。",
+    "starters": {
+      "todos": "最近のTo Doを一覧にして",
+      "meeting": "次の会議に備えさせて",
+      "sharedNotes": "共有ノートのハイライトを見せて"
+    },
     "fork": "分岐",
     "forked": "分岐したチャット",
     "forkedFrom": "「{{title}}」から分岐",
@@ -5165,6 +5548,78 @@
     "openFailed": "このチャットは利用できなくなりました。",
     "localModelDownloading": "アシスタントのモデルをまだダウンロードしています。準備ができるとチャットが使えるようになります。",
     "localModelMissing": "このデバイスでチャットするには、設定で「チャット」のモデルを選択してください。"
+  },
+  "help": {
+    "open": "開く",
+    "helpCenter": {
+      "title": "ヘルプセンター",
+      "description": "よくいただく質問へのガイドと回答です。"
+    },
+    "feedback": {
+      "title": "フィードバックを送信",
+      "problem": {
+        "tab": "問題",
+        "title": "問題を報告",
+        "description": "何が起きたか教えてください。すべての報告を人が読み、メールでお返事します。",
+        "placeholder": "起きたこと、期待していたこと、試したこと",
+        "send": "報告を送信",
+        "sentTitle": "ありがとうございます。報告を受け取りました。"
+      },
+      "idea": {
+        "tab": "アイデア",
+        "title": "アイデアを提案",
+        "description": "OpenWhispr がもっと便利になるには何が必要ですか。使い道を教えてください。",
+        "placeholder": "OpenWhispr にしてほしいことと、それがどう役立つか",
+        "send": "アイデアを送信",
+        "sentTitle": "ありがとうございます。アイデアを受け取りました。"
+      },
+      "addScreenshot": "スクリーンショットを追加",
+      "pasteHint": "またはテキストボックスに貼り付け",
+      "removeScreenshot": "{{name}} を削除",
+      "includeDiagnostics": "アプリのバージョン、OS、設定の概要を含める",
+      "diagnosticsHint": "問題の再現に役立ちます。ノート、文字起こし、音声、API キーは含まれません。",
+      "showDetails": "詳細を表示",
+      "hideDetails": "詳細を非表示",
+      "details": {
+        "appVersion": "アプリのバージョン",
+        "os": "システム",
+        "locale": "言語",
+        "transcription": "音声認識",
+        "cleanup": "AI クリーンアップ",
+        "plan": "プラン"
+      },
+      "replyTo": "{{email}} にお返事します",
+      "sentDescription": "担当者が {{email}} 宛てに、通常 1 営業日以内にお返事します。追記したいときは、そのメールに返信してください。",
+      "sendAnother": "続けて送信",
+      "errors": {
+        "failed": "送信できませんでした。接続を確認して、もう一度お試しください。",
+        "rateLimited": "本日はたくさんのフィードバックをお送りいただきました。しばらくしてからもう一度お試しいただくか、support@openwhispr.com までメールでご連絡ください。",
+        "screenshotUnreadable": "画像を読み込めませんでした。PNG か JPEG をお試しください。",
+        "screenshotTooLarge": "スクリーンショットのサイズが大きすぎて送信できません。小さいものをお試しください。"
+      },
+      "email": {
+        "title": "フィードバックをメールで送る",
+        "description": "サインインするとここから送信できます。support@openwhispr.com へ直接送ることもできます。アプリのバージョンと OS は下書きに入ります。",
+        "localOnlyDescription": "support@openwhispr.com までお送りください。アプリのバージョンと OS は下書きに入ります。",
+        "unverifiedDescription": "メールアドレスを確認するとここから送信できます。support@openwhispr.com へ直接送ることもできます。アプリのバージョンと OS は下書きに入ります。",
+        "send": "サポートにメール",
+        "copyAddress": "アドレスをコピー",
+        "signIn": "サインイン"
+      }
+    },
+    "community": {
+      "title": "コミュニティ",
+      "github": {
+        "title": "GitHub で issue を作成",
+        "description": "ログや手順がある技術的な不具合向けです。バージョンと OS は入力済みです。",
+        "action": "新しい issue"
+      },
+      "discord": {
+        "title": "Discord コミュニティ",
+        "description": "質問したり、ほかの人の使い方を見たりできます。",
+        "action": "Discord に参加"
+      }
+    }
   },
   "postMigration": {
     "title": "OpenWhispr へおかえりなさい",
@@ -5212,21 +5667,21 @@
   "app": {
     "toasts": {
       "hotkeyChanged": {
-        "title": "ホットキーが変更されました",
+        "title": "ショートカットが変更されました",
         "description": "\"{{original}}\" が使用できませんでした。代わりに \"{{fallback}}\" を使用します。設定で変更できます。"
       },
       "keyListenerBlocked": {
         "title": "キーリスナーがブロックされました"
       },
       "hotkeyUnavailable": {
-        "title": "ホットキーが使用できません",
-        "description": "選択したホットキーを登録できませんでした。設定から別のホットキーを選択してください。"
+        "title": "ショートカットが使用できません",
+        "description": "選択したショートカットを登録できませんでした。設定から別のショートカットを選択してください。"
       },
       "addedToDict": "{{words}} を辞書に追加しました",
       "undo": "元に戻す",
       "accessibilityMissing": {
         "title": "アクセシビリティの許可が必要です",
-        "description": "OpenWhispr がホットキーの検出とテキストの貼り付けを行うには、アクセシビリティの許可が必要です。コントロールパネルで有効にしてください。"
+        "description": "OpenWhispr がショートカットの検出とテキストの貼り付けを行うには、アクセシビリティの許可が必要です。コントロールパネルで有効にしてください。"
       },
       "gpuFallback": {
         "title": "GPU アクセラレーションを利用できません",
@@ -5386,7 +5841,32 @@
       "salesforce_update_fieldsName": "Salesforceの項目更新",
       "salesforce_update_fieldsStatus": "Salesforceの項目更新を準備中…",
       "salesforce_present_briefingName": "概要の要点",
-      "salesforce_present_briefingStatus": "概要の根拠を選んでいます…"
+      "salesforce_present_briefingStatus": "概要の根拠を選んでいます…",
+      "list_notesName": "ノート一覧",
+      "list_notesStatus": "ノート一覧を取得中...",
+      "delete_noteName": "ノートを削除",
+      "delete_noteStatus": "ノートを削除中...",
+      "list_foldersStatus": "フォルダーを取得中...",
+      "create_folderName": "フォルダーを作成",
+      "create_folderStatus": "フォルダーを作成中...",
+      "update_folderName": "フォルダーを更新",
+      "update_folderStatus": "フォルダーを更新中...",
+      "delete_folderName": "フォルダーを削除",
+      "delete_folderStatus": "フォルダーを削除中...",
+      "list_dictionaryName": "辞書を表示",
+      "list_dictionaryStatus": "辞書を読み込み中...",
+      "list_snippetsName": "スニペット一覧",
+      "list_snippetsStatus": "スニペットを読み込み中...",
+      "list_skillsName": "スキル一覧",
+      "list_skillsStatus": "スキルを確認中…",
+      "inspect_skillName": "スキルを確認",
+      "inspect_skillStatus": "スキルファイルを読み込み中…",
+      "toggle_skillName": "スキルの切り替え",
+      "toggle_skillStatus": "スキルを更新中…",
+      "delete_skillName": "スキルを削除",
+      "delete_skillStatus": "スキルを削除中…",
+      "manageFolderName": "フォルダを管理",
+      "manageFolderStatus": "フォルダを更新中"
     },
     "turn": {
       "reasoning": "推論",
@@ -5495,9 +5975,116 @@
       "folderCreated": "フォルダー「{{folder}}」が作成されました。",
       "failed": "ノートを保存できませんでした。",
       "notSaved": "何も保存されていません。"
+    },
+    "confirmation": {
+      "deleteRequiresChat": "削除するにはアクティブなチャットでの確認が必要です",
+      "actionRequiresChat": "確認にはアクティブなチャットが必要です",
+      "deletionCancelled": "削除をキャンセルしました",
+      "actionCancelled": "操作をキャンセルしました",
+      "untitledNote": "無題のノート #{{id}}",
+      "titlesAndMore": "{{titles}} ほか {{more}} 件",
+      "deleteNoteSinglePrompt": "「{{title}}」を完全に削除しますか？",
+      "deleteNoteSingleSharedPrompt": "「{{title}}」を完全に削除しますか？（共有／Teamspace — 他のメンバーもアクセスできなくなります）",
+      "deleteNoteSingleConfirm": "ノートを削除",
+      "deleteNotesBatchPrompt_one": "{{count}} 件のノート（{{titles}}）を完全に削除しますか？",
+      "deleteNotesBatchPrompt_other": "{{count}} 件のノート（{{titles}}）を完全に削除しますか？",
+      "deleteNotesBatchAllSharedPrompt_one": "{{count}} 件のノート（{{titles}}）を完全に削除しますか？（共有／Teamspace — 他のメンバーもアクセスできなくなります）",
+      "deleteNotesBatchAllSharedPrompt_other": "{{count}} 件のノート（{{titles}}）を完全に削除しますか？（共有／Teamspace — 他のメンバーもアクセスできなくなります）",
+      "deleteNotesBatchSomeSharedPrompt_one": "{{count}} 件のノート（{{titles}}）を完全に削除しますか？（うち {{sharedCount}} 件は共有／Teamspace）",
+      "deleteNotesBatchSomeSharedPrompt_other": "{{count}} 件のノート（{{titles}}）を完全に削除しますか？（うち {{sharedCount}} 件は共有／Teamspace）",
+      "deleteNotesBatchConfirm_one": "{{count}} 件のノートを削除",
+      "deleteNotesBatchConfirm_other": "{{count}} 件のノートを削除",
+      "deleteSkillPrompt": "スキル「{{displayName}}」（{{name}}）とすべての関連ファイルを完全に削除しますか？",
+      "deleteSkillConfirm": "「{{displayName}}」を削除",
+      "createFolderTeamspacePrompt": "Teamspace「{{space}}」にフォルダ「{{folder}}」を作成しますか？（チームメンバーに表示されます）",
+      "createFolderConfirm": "フォルダを作成",
+      "folderChangeRename": "名前を「{{name}}」に変更",
+      "folderChangeNest": "「{{parent}}」配下に移動",
+      "folderChangeUnparent": "最上位階層へ移動",
+      "folderChangeMoveSpace": "「{{space}}」へ移動",
+      "updateFolderTeamspacePrompt": "フォルダ「{{folder}}」を更新しますか（{{changes}}）？Teamspace のメンバーにも反映されます。",
+      "updateFolderConfirm": "フォルダを更新",
+      "folderTargetSimple": "フォルダ「{{folder}}」",
+      "folderTargetTeam": "Teamspace「{{space}}」のフォルダ「{{folder}}」",
+      "folderTargetSubfolders_one": "フォルダ「{{folder}}」とサブフォルダ {{count}} 件",
+      "folderTargetSubfolders_other": "フォルダ「{{folder}}」とサブフォルダ {{count}} 件",
+      "folderTargetSubfoldersTeam_one": "Teamspace「{{space}}」のフォルダ「{{folder}}」とサブフォルダ {{count}} 件",
+      "folderTargetSubfoldersTeam_other": "Teamspace「{{space}}」のフォルダ「{{folder}}」とサブフォルダ {{count}} 件",
+      "deleteFolderEmptyPrompt": "{{target}}（空）を削除しますか？",
+      "deleteFolderAndNotesPrompt_one": "{{target}}を削除し、中のノート {{count}} 件も完全に削除しますか？",
+      "deleteFolderAndNotesPrompt_other": "{{target}}を削除し、中のノート {{count}} 件も完全に削除しますか？",
+      "deleteFolderMoveNotesPrompt_one": "{{target}}を削除しますか？（先にノート {{count}} 件を「{{destination}}」へ移動します）",
+      "deleteFolderMoveNotesPrompt_other": "{{target}}を削除しますか？（先にノート {{count}} 件を「{{destination}}」へ移動します）",
+      "deleteFolderUnfileNotesPrompt_one": "{{target}}を削除しますか？（ノート {{count}} 件は未整理のままルートに残します）",
+      "deleteFolderUnfileNotesPrompt_other": "{{target}}を削除しますか？（ノート {{count}} 件は未整理のままルートに残します）",
+      "deleteFolderConfirm": "フォルダを削除",
+      "deleteFolderWithNotesConfirm_one": "フォルダとノート {{count}} 件を削除",
+      "deleteFolderWithNotesConfirm_other": "フォルダとノート {{count}} 件を削除"
     }
   },
+  "agentWindow": {
+    "title": "アシスタント",
+    "actions": {
+      "expand": "展開",
+      "collapse": "最小化",
+      "speak": "話す",
+      "type": "入力",
+      "stop": "停止",
+      "close": "閉じる",
+      "regenerate": "再生成",
+      "readAloud": "読み上げ",
+      "stopReading": "読み上げを停止"
+    },
+    "notices": {
+      "nothingHeard": "聞き取れませんでした",
+      "transcriptionFailed": "文字起こしできませんでした",
+      "micUnavailable": "マイクを開けませんでした",
+      "regenerateFailed": "回答を再生成できませんでした",
+      "dictationActive": "音声入力がマイクを使用中です",
+      "answerAgain": "この質問にもう一度答えてください"
+    },
+    "composer": {
+      "placeholder": "質問を話すか入力してください…",
+      "followUpPlaceholder": "続けて質問…",
+      "answerPlaceholder": "ここに回答…",
+      "cardPlaceholder": "上のカードで回答…"
+    },
+    "empty": {
+      "title": "何をお手伝いしましょうか？",
+      "description": "下にリクエストを入力してください。"
+    },
+    "selectedContext": {
+      "title": "選択したコンテキスト",
+      "remove": "選択したコンテキストを削除",
+      "fromAnswer": "回答から:「{{text}}」",
+      "fromOtherApp": "別のアプリから:「{{text}}」"
+    },
+    "selectionHint": "テキストを選択して質問または分岐",
+    "selectionToolbar": "選択したテキスト",
+    "followUp": "続けて質問",
+    "forkFromHere": "ここから分岐",
+    "chats": {
+      "title": "チャット",
+      "switch": "チャットを切り替え",
+      "new": "新しいチャット",
+      "empty": "チャットはまだありません",
+      "untitled": "無題のチャット",
+      "fork": "分岐"
+    },
+    "progress": {
+      "callingTools_one": "{{count}}個のツールを呼び出し中…",
+      "callingTools_other": "{{count}}個のツールを呼び出し中…",
+      "checkingAnswers": "回答を確認中…",
+      "reasoning": "推論中…",
+      "reasonedFor": "{{duration}}推論",
+      "workedFor": "{{duration}}作業",
+      "steps_one": "{{count}}ステップ",
+      "steps_other": "{{count}}ステップ"
+    },
+    "waitingForAnswer": "回答を待っています"
+  },
   "integrations": {
+    "apiAccessDisabled": "組織により API と MCP へのアクセスが無効になっています。",
     "title": "連携",
     "googleCalendar": {
       "title": "Google カレンダー",
@@ -5548,11 +6135,21 @@
     },
     "api": {
       "description": "プログラムからのアクセス用にAPIキーを管理",
-      "useWith": "キーの利用先",
       "proRequired": "APIを利用するには有料プランへのアップグレードが必要です",
-      "viewPlans": "プランを表示"
+      "viewPlans": "プランを表示",
+      "useWith": "キーの利用先"
     },
     "mcp": {
+      "description": "Claude、ChatGPT、Cursor内でメモを使ってチャット、検索、作業ができます。",
+      "step1": "AIツールで、公開URLを使用してOpenWhispr MCPを追加します",
+      "proRequired": "OpenWhispr を Claude、ChatGPT、Cursor に接続するには、有料プランへのアップグレードが必要です。",
+      "worksWith": "対応アプリ",
+      "copyUrl": "MCP URLをコピー",
+      "copied": "コピーしました",
+      "oauthTitle": "OAuth でログイン",
+      "oauthDescription": "OAuth 対応のクライアントにサーバー URL を追加し、OpenWhispr にログインしてアクセスを許可します。API キーは不要です。",
+      "apiKeyTitle": "API キーを使用",
+      "apiKeyDescription": "リクエストヘッダーに対応するクライアントでは、必要な権限を持つ個人用 API キーを作成し、以下のヘッダーを使用してください。",
       "local": {
         "title": "Local server",
         "description": "OpenWhispr の実行中、このコンピューターのアプリがローカルのノートとタスクにアクセスできるようにします。タスクの変更には書き込み権限のあるトークンが必要です。",
@@ -5573,15 +6170,6 @@
         "activity": "最近のアクティビティ",
         "noActivity": "外部からの操作はまだありません。"
       },
-      "description": "Claude、ChatGPT、Cursor内でメモを使ってチャット、検索、作業ができます。",
-      "step1": "AIツールで、公開URLを使用してOpenWhispr MCPを追加します",
-      "worksWith": "対応アプリ",
-      "copyUrl": "MCP URLをコピー",
-      "copied": "コピーしました",
-      "oauthTitle": "OAuth でログイン",
-      "oauthDescription": "OAuth 対応のクライアントにサーバー URL を追加し、OpenWhispr にログインしてアクセスを許可します。API キーは不要です。",
-      "apiKeyTitle": "API キーを使用",
-      "apiKeyDescription": "リクエストヘッダーに対応するクライアントでは、必要な権限を持つ個人用 API キーを作成し、以下のヘッダーを使用してください。",
       "servers": {
         "title": "Servers",
         "description": "Connect tools from your own MCP servers. This works while signed out.",
@@ -5608,12 +6196,12 @@
         "headers": "HTTP headers as JSON object",
         "secrets": "Secret fields as JSON, for example {\"env.API_KEY\":\"value\"}",
         "save": "Save server"
-      },
-      "proRequired": "OpenWhispr を Claude、ChatGPT、Cursor に接続するには、有料プランへのアップグレードが必要です。"
+      }
     },
     "cli": {
       "description": "ターミナルからアシスタントにメモへのアクセスを許可します。",
       "installLabel": "インストール",
+      "viewPlans": "プランを表示",
       "local": {
         "label": "ローカル",
         "freeBadge": "無料",
@@ -5624,7 +6212,62 @@
         "description": "API キーを使ってデバイス間で同期します。",
         "proRequired": "クラウドモードで CLI を利用するには有料プランへのアップグレードが必要です。"
       },
-      "viewPlans": "プランを表示"
+      "pathStatus": {
+        "found": "PATH にあり",
+        "notFound": "PATH に未登録",
+        "refresh": "CLI とスキルの状態を更新"
+      },
+      "nodeRequirement": "Node.js 20 以降が必要です。インストール後に openwhispr が見つからない場合は、npm のグローバル bin フォルダを PATH に追加してください。",
+      "agentSkill": {
+        "label": "エージェントスキル",
+        "skillToggleLabel": "インストールするスキルを選択",
+        "skills": {
+          "cli": "CLI スキル",
+          "api": "API スキル"
+        },
+        "cliDescription": "OpenWhispr CLI スキルをインストールすると、コーディングエージェントがローカルやクラウドのノートを読み書きできるようになります。",
+        "apiDescription": "HTTP REST API やリモート MCP サーバーを直接呼び出すエージェント向けに OpenWhispr API スキルをインストールします。",
+        "status": {
+          "installed": "インストール済み",
+          "updateAvailable": "更新あり",
+          "notInstalled": "未インストール",
+          "symlink": "シンボリックリンク管理",
+          "invalid": "非対応のパス"
+        },
+        "install": "インストール",
+        "update": "更新",
+        "remove": "削除",
+        "installAria": "{{agent}} にスキルをインストール",
+        "updateAria": "{{agent}} のスキルを更新",
+        "removeAria": "{{agent}} からスキルを削除",
+        "loadError": "エージェントスキルの状態を確認できませんでした。",
+        "retry": "再試行",
+        "installedToast": "{{agent}} にスキルをインストールしました",
+        "updatedToast": "{{agent}} のスキルを更新しました",
+        "removedToast": "{{agent}} からスキルを削除しました",
+        "overwriteTitle": "{{agent}} の既存スキルを置き換えますか？",
+        "overwriteDescription": "{{path}} に同梱版と異なる SKILL.md が見つかりました。置き換えますか？",
+        "overwriteConfirm": "置き換える",
+        "errors": {
+          "permission": "エージェントのスキルフォルダに書き込めませんでした（権限エラー）。",
+          "noSpace": "ディスクの空き容量が不足しているためスキルをインストールできませんでした。",
+          "symlink": "シンボリックリンクされたスキルファイルまたはフォルダの変更は拒否されました。",
+          "invalidTarget": "そのパスにファイル以外の項目が存在するため、スキルを変更できませんでした。",
+          "unavailable": "同梱のスキルファイルがこのビルドに含まれていません。",
+          "unknown": "エージェントスキルの操作を完了できませんでした。もう一度お試しください。"
+        }
+      }
+    },
+    "plan": {
+      "title": "プラン",
+      "current": "現在",
+      "free": "無料",
+      "freeLimit": "月5回の会議",
+      "essential": "Essential",
+      "essentialLimit": "月20回の会議",
+      "pro": "Pro",
+      "proLimit": "無制限",
+      "upgrade": "アップグレード"
     },
     "notABot": {
       "description": "OpenWhispr はシステムから直接オーディオをキャプチャします — 参加者としてミーティングに参加することはありません。カレンダーを接続して、通常通りノートを取るだけです。"
@@ -5638,30 +6281,19 @@
       },
       "sections": {
         "connectors": "コネクタ",
+        "skills": "スキル",
         "calendars": "カレンダー",
         "api": "APIキー",
         "mcp": "MCPサーバー",
         "cli": "コマンドライン",
-        "agents": "エージェント",
-        "skills": "スキル"
+        "agents": "エージェント"
       },
       "docs": "連携ドキュメント"
     },
     "connectors": {
       "description": "アシスタントがあなたのツールを使えるようにします。メール、メッセージ、課題はすべて送信前にあなたが承認します。"
     },
-    "readDocs": "ドキュメントを読む",
-    "plan": {
-      "title": "プラン",
-      "current": "現在",
-      "free": "無料",
-      "freeLimit": "月5回の会議",
-      "essential": "Essential",
-      "essentialLimit": "月20回の会議",
-      "pro": "Pro",
-      "proLimit": "無制限"
-    },
-    "apiAccessDisabled": "組織により API と MCP へのアクセスが無効になっています。"
+    "readDocs": "ドキュメントを読む"
   },
   "connectors": {
     "approval": {
@@ -6213,6 +6845,7 @@
       "alreadySent": "このリクエストで既に実行済みです"
     },
     "beta": "ベータ",
+    "upsell": "コネクタは有料プランに含まれています。アップグレードすると、アシスタントがあなたのツールで操作できるようになります。",
     "locked": "このビルドでは利用できません",
     "salesforce": {
       "title": "Salesforce",
@@ -6326,6 +6959,232 @@
         "placeholder": "test.salesforce.com または yourcompany.my.salesforce.com",
         "hint": "空欄のままにすると本番組織にログインします。"
       }
+    }
+  },
+  "skills": {
+    "pane": {
+      "description": "ワークフローを一度アシスタントに教えると、合う場面でいつでも使われます。",
+      "search": "スキルを検索",
+      "manage": "スキルを管理",
+      "add": "追加",
+      "addMenu": {
+        "createWithAssistant": "アシスタントと作成",
+        "create": "スキルを作成",
+        "upload": "スキルをアップロード"
+      },
+      "installed": "インストール済み",
+      "recommended": "おすすめ",
+      "seeOne": "{{first}}を表示",
+      "seeTwo": "{{first}}と{{second}}を表示",
+      "seeMore_one": "{{first}}、{{second}}、ほか{{count}}件を表示",
+      "seeMore_other": "{{first}}、{{second}}、ほか{{count}}件を表示",
+      "noMatches": "「{{query}}」に一致するインストール済みのスキルはありません。",
+      "stateOn": "オン",
+      "stateOff": "オフ",
+      "stateNeedsFix": "要修正",
+      "off": "オフ",
+      "needsFix": "要修正",
+      "cardLabel": "{{name}}、{{state}}。詳細を開く",
+      "addRecommended": "{{name}}を追加",
+      "empty": {
+        "title": "スキルはまだありません",
+        "description": "アシスタントと一緒に作成するか、お持ちのスキルをアップロードしてください。",
+        "descriptionNoAssistant": "お持ちのスキルをアップロードするか、自分で作成してください。"
+      }
+    },
+    "breadcrumb": {
+      "label": "パンくずリスト",
+      "root": "スキル"
+    },
+    "detail": {
+      "skillLabel": "スキル",
+      "toggle": "{{name}}のオン/オフ",
+      "more": "{{name}}のその他の操作",
+      "files": "ファイル",
+      "copyFile": "{{path}}をコピー",
+      "neverRun": "OpenWhisprはスクリプトを実行しません",
+      "uninstall": "アンインストール",
+      "uninstallConfirm": "{{name}}をアンインストールしますか？このコンピューターから削除されます。",
+      "uninstallConfirmSynced": "{{name}}をアンインストールしますか？このコンピューターとほかのデバイスから削除されます。",
+      "problem": "このスキルは修正するまで使えません: {{reason}}",
+      "tryNow": "今すぐ試す"
+    },
+    "menu": {
+      "copyMarkdown": "Markdownをコピー",
+      "uninstall": "アンインストール"
+    },
+    "toasts": {
+      "added": "{{name}}を追加しました",
+      "created": "{{name}}を作成しました",
+      "uploaded_one": "{{count}}件のスキルをアップロードしました",
+      "uploaded_other": "{{count}}件のスキルをアップロードしました",
+      "uninstalled": "{{name}}をアンインストールしました",
+      "removedFromComputer": "このコンピューターから削除しました。",
+      "copiedMarkdown": "Markdownをコピーしました",
+      "copyFailed": "コピーできませんでした",
+      "revealFailed": "スキルのフォルダーが見つかりませんでした",
+      "writeFailed": "スキルを保存できませんでした",
+      "writeFailedNoSpace": "ディスクの空き容量がありません。",
+      "writeFailedPermission": "OpenWhisprがスキルフォルダーに書き込めません。",
+      "loadFailed": "スキルを読み込めませんでした"
+    },
+    "manage": {
+      "title": "スキルを管理",
+      "description": "スキルのオン/オフを切り替えたり、使わないスキルを削除したりできます。スキルはすべてこのコンピューターに保存されます。",
+      "descriptionBackedUp": "スキルのオン/オフを切り替えたり、使わないスキルを削除したりできます。スキルはすべてこのコンピューターに保存され、クラウドバックアップにも保存されます。",
+      "noMatches": "「{{query}}」に一致するスキルはありません。",
+      "none": "スキルはまだありません。"
+    },
+    "upload": {
+      "title": "スキルをアップロード",
+      "description": "ClaudeやCodexなど、他の場所で作成したスキルを追加できます。",
+      "crumb": "スキルをアップロード",
+      "drop": "スキルファイルをここにドラッグ、または参照",
+      "dropActive": "ドロップして追加",
+      "several": "複数を一度に追加できます。",
+      "ruleMd": ".mdファイルには先頭に名前と説明が必要です",
+      "ruleZip": ".zipと.skillファイルには中にSKILL.mdが必要です",
+      "fileCount_one": "{{count}}個のファイル",
+      "fileCount_other": "{{count}}個のファイル",
+      "ready": "準備完了",
+      "duplicate": "このスキルはすでにあります",
+      "replace": "置き換える",
+      "willReplace": "現在のスキルを置き換えます",
+      "willReplaceCopy": "もう一方のファイルの代わりに使われます",
+      "alsoInUpload": "このアップロードの別のファイルに同じスキルがあります",
+      "skipped": "スキップ",
+      "undo": "元に戻す",
+      "chooseFile": "続けるにはファイルを選択してください。",
+      "submit": "アップロード",
+      "submitCount_one": "{{count}}件のスキルをアップロード",
+      "submitCount_other": "{{count}}件のスキルをアップロード"
+    },
+    "create": {
+      "title": "スキルを作成",
+      "description": "自分で書きます。リクエストが説明に合うと、アシスタントがいつでも使います。",
+      "crumb": "スキルを作成",
+      "name": "名前",
+      "namePlaceholder": "週次ステータスレポート",
+      "nameMissing": "名前を入力してください。",
+      "descriptionLabel": "説明",
+      "descriptionPlaceholder": "何をするか、いつ使うか。例: 今週のメモから週次報告を作成します。週次報告を頼んだときに使います。",
+      "descriptionHint": "アシスタントはこれを読んで、スキルを使うタイミングを判断します。",
+      "descriptionMissing": "アシスタントが使うタイミングを判断できるよう、説明を入力してください。",
+      "instructions": "指示",
+      "instructionsPlaceholder": "## 使うタイミング\n週次報告を頼んだとき。\n\n## 手順\n1. 今週のメモを読む。\n2. 成果、課題、来週の予定に分ける。\n\n## 出力形式\n短いリストを3つ。",
+      "instructionsMissing": "指示を入力してください。",
+      "addFile": "ファイルを追加",
+      "filesTooLarge": "スキルのファイルは合計25 MBまでです。",
+      "removeFile": "{{path}}を削除",
+      "submit": "作成",
+      "unsaved": "保存されていない変更があります",
+      "keepEditing": "編集を続ける",
+      "discard": "破棄",
+      "draftWithAssistant": "アシスタントと下書き"
+    },
+    "problems": {
+      "missingName": "先頭に名前が必要です",
+      "missingDescription": "先頭に説明が必要です",
+      "frontmatterMissing": "先頭に名前と説明が必要です",
+      "frontmatterInvalid": "先頭の情報を読み取れません",
+      "frontmatterNotMapping": "先頭の情報が想定された形式ではありません",
+      "nameFormat": "名前には小文字の英字、数字、単独のハイフンのみ使えます",
+      "nameTooLong": "名前が64文字を超えています",
+      "descriptionTooLong": "説明が{{max}}文字を超えています",
+      "descriptionAngleBrackets": "説明に < や > は使えません",
+      "noSkillFile": "中にSKILL.mdがありません",
+      "multipleSkillFiles": "中にSKILL.mdが複数あります",
+      "skillFileTooDeep": "SKILL.mdは最上位か、1つのフォルダー内に置く必要があります",
+      "unsafePath": "使用できないファイル名またはパスが含まれています",
+      "symlink": "他のファイルへのリンクが含まれていますが、これは使用できません",
+      "tooLarge": "25 MBを超えています",
+      "tooManyFiles": "ファイルが500個を超えています",
+      "unsupportedFile": "追加できるのは.md、.zip、.skillファイルのみです",
+      "unreadableArchive": "このファイルを開けません",
+      "nameMismatch": "SKILL.md内の名前がフォルダー名と一致しません",
+      "unreadable": "スキルのファイルを読み取れません",
+      "skillFileNotUtf8": "SKILL.mdはUTF-8のテキストとして保存する必要があります",
+      "placeholder": "先に [TODO: …] のプレースホルダーを置き換えてください",
+      "nameTaken": "「{{name}}」という名前のスキルはすでにあります"
+    },
+    "warnings": {
+      "folderRenamed": "フォルダー名はスキル名に合わせて変更されます",
+      "reservedWord": "「claude」または「anthropic」を含む名前はClaudeにアップロードできません",
+      "longBody": "指示が500行を超えているため、アシスタントの動作が遅くなることがあります",
+      "longDescription": "説明が300文字を超えています。短い説明のほうが確実に選ばれます",
+      "unknownKeys": "先頭に追加の情報があります。OpenWhisprは保持しますが使用しません"
+    },
+    "recommended": {
+      "action-items-to-linear": {
+        "title": "アクションをLinearへ",
+        "description": "会議からアクションを抽出し、承認用のLinearの課題を下書きします。会議の後にアクションの洗い出しを頼んだときに使います。"
+      },
+      "meeting-summary-to-slack": {
+        "title": "会議の要約をSlackへ",
+        "description": "会議の短い要約を書き、Slackチャンネル向けに下書きします。会議の要約を共有したいと頼んだときに使います。"
+      },
+      "one-on-one-prep": {
+        "title": "1on1の準備",
+        "description": "特定の相手との前回の1on1以降に変わったことをまとめます。1on1の準備を頼んだときに使います。"
+      },
+      "meeting-decisions": {
+        "title": "会議の決定事項",
+        "description": "会議メモから決定事項を探し、それぞれの日付と会議を示します。何を決めたか尋ねたときに使います。"
+      }
+    },
+    "chat": {
+      "chipRemove": "{{name}}をこのチャットから外す",
+      "placeholderWith": "何でも聞いてください — このチャットでは{{name}}を使います",
+      "usingSkill": "スキルを使用中 · {{name}}",
+      "usingSkillFailed": "スキルを使用できませんでした · {{name}}",
+      "creatorName": "スキル作成ツール",
+      "creatorOpening": "何度も繰り返していることは何ですか？前回どうだったか教えてください。ノートを選んで始めることもできます。",
+      "draftPrompt": "このスキルの仕上げを手伝ってください。\n名前: {{name}}\n説明: {{description}}",
+      "draftInstructions": "ここまでの手順:\n{{instructions}}",
+      "draftFiles": "追加したファイル: {{files}}",
+      "noneYet": "（未入力）"
+    },
+    "approval": {
+      "createHeader": "スキルを作成",
+      "newSkill": "新しいスキル",
+      "replacesExisting": "このスキルはすでにあります。保存すると更新されます。",
+      "replacesExistingTurnsOn": "このスキルはすでにあります。保存すると更新され、オンになります。",
+      "nameLabel": "スキル名",
+      "descriptionLabel": "使われる場面",
+      "seeFull": "スキル全体を見る",
+      "save": "スキルを保存",
+      "saving": "保存中…",
+      "saved": "保存しました",
+      "openSkill": "スキルを開く",
+      "skippedCreate": "スキップしました。何も保存されていません。",
+      "updated": "更新しました",
+      "undo": "元に戻す",
+      "undone": "元に戻しました。スキルは以前の状態です。",
+      "undoStale": "元に戻せませんでした。その後スキルが変更されています。",
+      "outdated": "保存されませんでした。このカードの作成後にスキルが変更されています。",
+      "unchangedLines_one": "⋯ 変更のない {{count}} 行",
+      "unchangedLines_other": "⋯ 変更のない {{count}} 行",
+      "undoFailed": "元に戻せませんでした。もう一度お試しください。",
+      "failed": "スキルを保存できませんでした。",
+      "notSaved": "何も保存されていません。",
+      "updateHeader": "スキルを更新",
+      "removes": "削除されるもの:",
+      "learnedFrom": "学習元: {{title}} · {{date}}",
+      "today": "今日",
+      "seeChanges": "変更の詳細を見る",
+      "added": "追加:",
+      "removed": "削除:",
+      "update": "スキルを更新",
+      "skippedUpdate": "スキップしました。スキルは変更されていません。"
+    },
+    "code": {
+      "paste": "アプリに貼り付け",
+      "pasteNote": "Enter キーを押さずに貼り付けるので、実行するタイミングは自分で決められます。",
+      "pasted": "貼り付けました",
+      "pasteFailed": "貼り付けできませんでした。テキストはクリップボードにあります。"
+    },
+    "sync": {
+      "tooLarge": "大きすぎるためバックアップできません"
     }
   },
   "calendar": {
@@ -6564,13 +7423,15 @@
     "missingAudio": "[音声欠落 {{from}}-{{to}}]"
   },
   "workspaces": {
+    "defaultName": "{{name}}のワークスペース",
+    "defaultNameFallback": "マイワークスペース",
     "switcher": {
       "workspaces": "ワークスペース",
-      "create": "ワークスペースを作成…",
       "add": "ワークスペースを追加",
       "invitePeople": "メンバーを招待",
       "unavailable": "ワークスペースは現在利用できません。",
-      "join": "ワークスペースに参加"
+      "join": "ワークスペースに参加",
+      "create": "ワークスペースを作成…"
     },
     "create": {
       "title": "ワークスペースを作成",
@@ -6592,30 +7453,29 @@
       "title": "{{workspace}} に招待",
       "description": "メールアドレスでチームメイトを追加します。参加用のリンクが送信されます。",
       "emailLabel": "メールアドレス",
-      "emailPlaceholder": "teammate@example.com",
-      "roleLabel": "ワークスペースのロール",
-      "submit": "招待を送信",
-      "submitting": "送信中…",
-      "sentTitle": "招待を送信しました",
-      "sentDescription": "{{email}} に招待を送信しました。",
-      "sentNoEmailTitle": "招待を作成しましたが、メールは送信されませんでした",
-      "sentNoEmailDescription": "{{email}} を招待しましたが、メールを配信できませんでした。後で再送信するか、別の方法で招待リンクを共有してください。",
-      "errorTitle": "招待を送信できませんでした",
-      "role": {
-        "admin": "ワークスペースの管理者",
-        "member": "ワークスペースのメンバー"
-      },
-      "roleDescription": {
-        "admin": "メンバー、招待、チーム、設定を管理します。",
-        "member": "ワークスペースを利用します。"
-      },
       "emailHint": "メールアドレスはカンマで区切ります。全員に同じロールが付与されます。",
+      "emailPlaceholder": "teammate@example.com",
+      "addMore": "さらに追加…",
       "removeRecipient": "{{email}} を削除",
       "suggestions": "候補",
+      "roleLabel": "ワークスペースのロール",
+      "seatUsage": "{{seats}} シート中 {{used}} シートを使用中",
+      "seatCost": "承諾されるとプランに 1 席追加され、日割りの見積額 {{amount}} が請求されます。",
+      "seatCostMany_one": "すべて承諾されるとプランに {{count}} 席追加され、日割りの見積額 {{amount}} が請求されます。",
+      "seatCostMany_other": "すべて承諾されるとプランに {{count}} 席追加され、日割りの見積額 {{amount}} が請求されます。",
+      "seatCostManyUnpriced_one": "すべて承諾されるとプランに {{count}} 席追加されます。",
+      "seatCostManyUnpriced_other": "すべて承諾されるとプランに {{count}} 席追加されます。",
+      "submitOne": "招待を送信",
       "submit_one": "{{count}} 件の招待を送信",
       "submit_other": "{{count}} 件の招待を送信",
       "sentTitle_one": "{{count}} 件の招待を送信しました",
       "sentTitle_other": "{{count}} 件の招待を送信しました",
+      "attachedTitle_one": "{{count}} 件の招待を更新しました",
+      "attachedTitle_other": "{{count}} 件の招待を更新しました",
+      "attachedBody_one": "{{count}} 件のアドレスにはワークスペースへの招待が既にあるため、その招待に追加しました。新しいメールは送信されていません。",
+      "attachedBody_other": "{{count}} 件のアドレスにはワークスペースへの招待が既にあるため、その招待に追加しました。新しいメールは送信されていません。",
+      "createdTitle_one": "{{count}} 件の招待を作成しました",
+      "createdTitle_other": "{{count}} 件の招待を作成しました",
       "sentOne": "{{email}} を {{workspace}} に招待しました",
       "sentMany_one": "{{count}} 人を {{workspace}} に招待しました",
       "sentMany_other": "{{count}} 人を {{workspace}} に招待しました",
@@ -6623,34 +7483,17 @@
       "noEmail_other": "{{count}} 件の招待を作成しましたが、メールを配信できませんでした。「招待」から再送信してください。",
       "someFailed_one": "{{count}} 件の招待を送信できませんでした",
       "someFailed_other": "{{count}} 件の招待を送信できませんでした",
-      "tooMany": "一度に招待できるのは {{count}} 人までです。",
-      "done": "完了",
-      "errors": {
-        "invalid": "{{email}} は有効なメールアドレスではありません",
-        "alreadyMember": "{{email}} はすでにメンバーのため、スキップしました",
-        "alreadyInvited": "{{email}} は招待済みのため、スキップしました。「招待」から再送信してください。",
-        "seatLimit": "このワークスペースはシート数の上限に達しました。",
-        "directoryRequired": "先に ID プロバイダーで {{email}} を割り当ててください。",
-        "notAllowed": "{{workspace}} にユーザーを招待できなくなりました。",
-        "ssoRequired": "{{workspace}} にユーザーを招待するには、会社のシングルサインオン (SSO) でサインインしてください。",
-        "sessionExpired": "{{email}} を招待できませんでした。サインインの有効期限が切れたか、変更されました。もう一度サインインしてから、やり直してください。",
-        "requestFailed": "{{email}} を招待できませんでした。接続を確認してもう一度お試しください。",
-        "refused": "{{email}} を招待できませんでした：{{reason}}",
-        "rateLimited": "現在、招待が多すぎます。しばらくしてからもう一度お試しください。"
-      },
-      "addMore": "さらに追加…",
-      "submitOne": "招待を送信",
-      "attachedTitle_one": "{{count}} 件の招待を更新しました",
-      "attachedTitle_other": "{{count}} 件の招待を更新しました",
-      "attachedBody_one": "{{count}} 件のアドレスにはワークスペースへの招待が既にあるため、その招待に追加しました。新しいメールは送信されていません。",
-      "attachedBody_other": "{{count}} 件のアドレスにはワークスペースへの招待が既にあるため、その招待に追加しました。新しいメールは送信されていません。",
-      "createdTitle_one": "{{count}} 件の招待を作成しました",
-      "createdTitle_other": "{{count}} 件の招待を作成しました",
       "tryResending": "再送信する",
+      "tooMany": "一度に招待できるのは {{count}} 人までです。",
       "removeLast_one": "最後の {{count}} 件を削除",
       "removeLast_other": "最後の {{count}} 件を削除",
+      "seatsLeft_one": "残りのシートは {{count}} 席だけです。{{excess}} 件を削除するか、アップグレードしてください。",
+      "seatsLeft_other": "残りのシートは {{count}} 席だけです。{{excess}} 件を削除するか、アップグレードしてください。",
+      "seatsLeftAskOwner_one": "残りのシートは {{count}} 席だけです。{{excess}} 件を削除するか、{{owner}} にシートの追加を依頼してください。",
+      "seatsLeftAskOwner_other": "残りのシートは {{count}} 席だけです。{{excess}} 件を削除するか、{{owner}} にシートの追加を依頼してください。",
       "seatsNone": "残りのシートはありません。追加するにはアップグレードしてください。",
       "seatsNoneAskOwner": "残りのシートはありません。{{owner}} にシートの追加を依頼してください。",
+      "upgrade": "アップグレード",
       "ceilingLeft_one": "あと {{count}} 人を招待できます。続けるには {{excess}} 件を削除してください。",
       "ceilingLeft_other": "あと {{count}} 人を招待できます。続けるには {{excess}} 件を削除してください。",
       "rateLimitedLeft_one": "現在送信できる招待はあと {{count}} 件のみです。送信するには {{excess}} 件を削除するか、後でもう一度お試しください。",
@@ -6660,9 +7503,38 @@
       "skippedMany_other": "{{count}} 件のアドレスをスキップしました（すでにメンバーか、招待済みです）。",
       "skippedNotAdded_one": "{{count}} 件のアドレスをスキップしたため、ここには追加されていません（すでにメンバーか、招待済みです）。既存のメンバーはメンバー一覧から追加してください。",
       "skippedNotAdded_other": "{{count}} 件のアドレスをスキップしたため、ここには追加されていません（すでにメンバーか、招待済みです）。既存のメンバーはメンバー一覧から追加してください。",
+      "done": "完了",
+      "role": {
+        "admin": "ワークスペースの管理者",
+        "member": "ワークスペースのメンバー"
+      },
+      "roleDescription": {
+        "admin": "メンバー、招待、チーム、設定を管理します。",
+        "member": "ワークスペースを利用します。"
+      },
+      "errors": {
+        "invalid": "{{email}} は有効なメールアドレスではありません",
+        "alreadyMember": "{{email}} はすでにメンバーのため、スキップしました",
+        "alreadyInvited": "{{email}} は招待済みのため、スキップしました。「招待」から再送信してください。",
+        "seatLimit": "このワークスペースはシート数の上限に達しました。",
+        "directoryRequired": "先に ID プロバイダーで {{email}} を割り当ててください。",
+        "notAllowed": "{{workspace}} にユーザーを招待できなくなりました。",
+        "ssoRequired": "{{workspace}} にユーザーを招待するには、会社のシングルサインオン (SSO) でサインインしてください。",
+        "sessionExpired": "{{email}} を招待できませんでした。サインインの有効期限が切れたか、変更されました。もう一度サインインしてから、やり直してください。",
+        "rateLimited": "現在、招待が多すぎます。しばらくしてからもう一度お試しください。",
+        "requestFailed": "{{email}} を招待できませんでした。接続を確認してもう一度お試しください。",
+        "refused": "{{email}} を招待できませんでした：{{reason}}"
+      },
       "sending": "招待中…",
       "memberCost": "承諾されると請求に {{members}} が追加され、日割りの見積額 {{amount}} が請求されます。",
-      "memberCostUnpriced": "承諾されると請求に {{members}} が追加されます。"
+      "memberCostUnpriced": "承諾されると請求に {{members}} が追加されます。",
+      "submit": "招待を送信",
+      "submitting": "送信中…",
+      "sentTitle": "招待を送信しました",
+      "sentDescription": "{{email}} に招待を送信しました。",
+      "sentNoEmailTitle": "招待を作成しましたが、メールは送信されませんでした",
+      "sentNoEmailDescription": "{{email}} を招待しましたが、メールを配信できませんでした。後で再送信するか、別の方法で招待リンクを共有してください。",
+      "errorTitle": "招待を送信できませんでした"
     },
     "join": {
       "title": "チームに参加",
@@ -6703,12 +7575,13 @@
       "leave": {
         "title": "{{name}} から退出しますか？",
         "body": "このワークスペースと、そのチームおよび Teamspace にアクセスできなくなります。ワークスペースのオーナーまたは管理者があなたを再び招待できます。",
-        "failed": "{{name}} から退出できませんでした。接続を確認して、もう一度お試しください。",
-        "privateNotes": "このワークスペースのプライベートノートは、{{workspace}} に移動されます。"
+        "privateNotes": "このワークスペースのプライベートノートは、{{workspace}} に移動されます。",
+        "failed": "{{name}} から退出できませんでした。接続を確認して、もう一度お試しください。"
       },
       "left": {
         "title": "{{name}} から退出しました"
       },
+      "nowIn": "現在のワークスペースは {{workspace}} です。",
       "delete": {
         "title": "{{name}} を削除しますか？",
         "body": "ワークスペースと、そのノート、ファイル、チーム、Teamspace がすべてのユーザーに対して完全に削除されます。この操作は元に戻せません。",
@@ -6725,8 +7598,7 @@
       "deleted": {
         "title": "{{name}} を削除しました"
       },
-      "tryAgain": "もう一度試す",
-      "nowIn": "現在のワークスペースは {{workspace}} です。"
+      "tryAgain": "もう一度試す"
     },
     "removeMember": {
       "title": "{{name}} を {{workspace}} から削除しますか？",
@@ -6737,49 +7609,6 @@
       "alreadyRemoved": "{{name}} はすでに削除されています",
       "failedTitle": "{{name}} を削除できませんでした"
     },
-    "cancelInvitation": {
-      "title": "{{email}} への招待を取り消しますか？",
-      "body": "この招待では参加できなくなります。現在のメンバーのアクセスは維持されます。",
-      "keep": "招待を残す",
-      "canceling": "取り消しています…",
-      "done": "招待を取り消しました",
-      "failed": "招待を取り消せませんでした。接続を確認して、もう一度お試しください。",
-      "notAllowed": "{{workspace}} の招待を取り消す権限がなくなりました。"
-    },
-    "ssoRequired": "{{workspace}} のメンバーを管理するには、会社のシングルサインオン (SSO) でサインインしてください。",
-    "transfer": {
-      "title": "新しいオーナーを選択",
-      "body": "既存のワークスペースメンバーを選んでください。譲渡後、あなたは管理者になります。",
-      "newOwner": "新しいオーナー",
-      "placeholder": "ワークスペースのメンバーを選択",
-      "confirmTitle": "{{name}} にオーナー権限を譲渡しますか？",
-      "confirmBody": "{{name}} が {{workspace}} のオーナーになり、あなたは管理者になります。",
-      "submit": "オーナー権限を譲渡",
-      "transferringTitle": "オーナー権限を譲渡しています…",
-      "transferringBody": "このウィンドウを開いたままにしてください。譲渡が完了するとオーナーが変わります。",
-      "transferring": "譲渡中…",
-      "failed": "オーナー権限を譲渡できませんでした。あなたは引き続きオーナーです。もう一度お試しください。",
-      "noCandidates": "オーナー権限を譲渡する前に、{{workspace}} に誰かを招待してください。",
-      "done": "ワークスペースのオーナー権限を {{name}} に譲渡しました。あなたは管理者になりました。"
-    },
-    "intro": {
-      "workspace": {
-        "title": "ワークスペースは活動の拠点です",
-        "body": "会社の全員がここで作業します。プライベートノートは共有するまで非公開のままです。"
-      },
-      "teamspaces": {
-        "title": "Teamspace でノートを共有",
-        "body": "ワークスペース内に、「顧客との通話」のようなプロジェクトやトピックごとの Teamspace を作成できます。追加したメンバー全員がそのノートを閲覧・編集できます。"
-      },
-      "teams": {
-        "title": "チーム全体をまとめて追加",
-        "body": "「営業」のようにメンバーをチームにまとめ、そのチームを任意の Teamspace に一度で追加できます。"
-      },
-      "getStarted": "始める",
-      "progress": "ステップ {{current}}/{{total}}"
-    },
-    "defaultName": "{{name}}のワークスペース",
-    "defaultNameFallback": "マイワークスペース",
     "removeMembers": {
       "title_one": "{{count}} 人のメンバーを {{workspace}} から削除しますか？",
       "title_other": "{{count}} 人のメンバーを {{workspace}} から削除しますか？",
@@ -6822,6 +7651,15 @@
       "transferDone_one": "コンテンツと Teamspace 管理者権限を {{name}} に引き継ぎました。{{count}} 人のメンバーを削除しました。",
       "transferDone_other": "コンテンツと Teamspace 管理者権限を {{name}} に引き継ぎました。{{count}} 人のメンバーを削除しました。"
     },
+    "cancelInvitation": {
+      "title": "{{email}} への招待を取り消しますか？",
+      "body": "この招待では参加できなくなります。現在のメンバーのアクセスは維持されます。",
+      "keep": "招待を残す",
+      "canceling": "取り消しています…",
+      "done": "招待を取り消しました",
+      "failed": "招待を取り消せませんでした。接続を確認して、もう一度お試しください。",
+      "notAllowed": "{{workspace}} の招待を取り消す権限がなくなりました。"
+    },
     "cancelInvitations": {
       "title_one": "{{count}} 件の招待を取り消しますか？",
       "title_other": "{{count}} 件の招待を取り消しますか？",
@@ -6832,24 +7670,56 @@
       "done_other": "{{count}} 件の招待を取り消しました。",
       "partial_one": "{{count}} 件の招待を取り消せませんでした。接続を確認して、もう一度お試しください。",
       "partial_other": "{{count}} 件の招待を取り消せませんでした。接続を確認して、もう一度お試しください。"
+    },
+    "ssoRequired": "{{workspace}} のメンバーを管理するには、会社のシングルサインオン (SSO) でサインインしてください。",
+    "transfer": {
+      "title": "新しいオーナーを選択",
+      "body": "既存のワークスペースメンバーを選んでください。譲渡後、あなたは管理者になります。",
+      "newOwner": "新しいオーナー",
+      "placeholder": "ワークスペースのメンバーを選択",
+      "confirmTitle": "{{name}} にオーナー権限を譲渡しますか？",
+      "confirmBody": "{{name}} が {{workspace}} のオーナーになり、あなたは管理者になります。",
+      "submit": "オーナー権限を譲渡",
+      "transferringTitle": "オーナー権限を譲渡しています…",
+      "transferringBody": "このウィンドウを開いたままにしてください。譲渡が完了するとオーナーが変わります。",
+      "transferring": "譲渡中…",
+      "failed": "オーナー権限を譲渡できませんでした。あなたは引き続きオーナーです。もう一度お試しください。",
+      "noCandidates": "オーナー権限を譲渡する前に、{{workspace}} に誰かを招待してください。",
+      "done": "ワークスペースのオーナー権限を {{name}} に譲渡しました。あなたは管理者になりました。"
+    },
+    "intro": {
+      "workspace": {
+        "title": "ワークスペースは活動の拠点です",
+        "body": "会社の全員がここで作業します。プライベートノートは共有するまで非公開のままです。"
+      },
+      "teamspaces": {
+        "title": "Teamspace でノートを共有",
+        "body": "ワークスペース内に、「顧客との通話」のようなプロジェクトやトピックごとの Teamspace を作成できます。追加したメンバー全員がそのノートを閲覧・編集できます。"
+      },
+      "teams": {
+        "title": "チーム全体をまとめて追加",
+        "body": "「営業」のようにメンバーをチームにまとめ、そのチームを任意の Teamspace に一度で追加できます。"
+      },
+      "getStarted": "始める",
+      "progress": "ステップ {{current}}/{{total}}"
     }
   },
   "dictationTranslation": {
     "title": "音声入力翻訳",
-    "description": "専用ホットキーで、音声入力を別の言語に翻訳して貼り付けます",
+    "description": "専用ショートカットで、音声入力を別の言語に翻訳して貼り付けます",
     "enabled": "音声入力翻訳を有効にする",
-    "enabledDescription": "翻訳ホットキーで開始した音声入力は、整形されてから翻訳されて貼り付けられます",
+    "enabledDescription": "翻訳ショートカットで開始した音声入力は、整形されてから翻訳されて貼り付けられます",
     "sourceLanguage": "話す言語",
     "sourceLanguageDescription": "音声入力する言語。自動検出は複数言語が混在する場合にも対応します",
     "targetLanguage": "翻訳先",
     "targetLanguageDescription": "貼り付けられるテキストの言語",
-    "targetLanguageMissing": "翻訳ホットキーを有効にするには翻訳先の言語を選択してください",
+    "targetLanguageMissing": "翻訳ショートカットを有効にするには翻訳先の言語を選択してください",
     "selectLanguage": "言語を選択…",
     "prompt": {
       "title": "翻訳プロンプト",
       "description": "モデルによる音声入力の翻訳方法をカスタマイズします"
     },
-    "hotkeyHint": "ホットキーは 設定 → ホットキー → 翻訳ホットキー で設定できます",
+    "hotkeyHint": "ショートカットは 設定 → ショートカット → 翻訳ショートカット で設定できます",
     "targetsLabel": "翻訳先の言語",
     "addTarget": "言語を追加…",
     "activeTarget": "使用中の翻訳先言語",
@@ -6857,7 +7727,6 @@
     "maxTargets": "最大{{max}}言語"
   },
   "meetingNotification": {
-    "openPrep": "準備メモを開く",
     "title": "会議を検出しました",
     "body": {
       "detected": "会議中のようです。メモを取りますか？",
@@ -6866,6 +7735,8 @@
     },
     "start": "メモを取る",
     "join": "参加して文字起こし",
+    "joinOnly": "会議に参加",
+    "ignoreApp": "会議ではありませんか？{{app}} では確認しない",
     "folders": {
       "choose": "会議フォルダーを選択",
       "search": "フォルダーを検索",
@@ -6903,8 +7774,7 @@
         "POLICY_UNRESOLVABLE": "組織の設定がまだ読み込まれていません。しばらくしてからもう一度お試しください。"
       }
     },
-    "joinOnly": "会議に参加",
-    "ignoreApp": "会議ではありませんか？{{app}} では確認しない"
+    "openPrep": "準備メモを開く"
   },
   "providerErrors": {
     "authFailed": "{{provider}} がAPIキーを拒否しました。",
@@ -7034,10 +7904,105 @@
       "saveChanges": "変更を保存",
       "saved": "トーンとスタイルを保存しました",
       "cleanupOff": "テキスト補正がオフのため、これらのトーンは音声入力に反映されません。アシスタントとチャットでは引き続き使われます。",
+      "customPrompt": "テキスト補正にカスタムプロンプトを使用しているため、これらのトーンは音声入力に反映されません。アシスタントとチャットでは引き続き使われます。",
       "turnOnCleanup": "テキスト補正をオンにする",
       "enabled": "トーンとボイスを有効化",
       "enabledDescription": "テキスト補正、アシスタント、チャットがアプリの種類ごとにあなたのトーンを使います。オフのときは標準のトーンになります。",
-      "customPrompt": "テキスト補正にカスタムプロンプトを使用しているため、これらのトーンは音声入力に反映されません。アシスタントとチャットでは引き続き使われます。"
+      "customPromptWithRules": "テキスト補正にカスタムプロンプトを使用しているため、カテゴリのトーンは音声入力に反映されません。下のアプリ・Webサイト別ルールは引き続き優先されます。"
+    },
+    "rules": {
+      "title": "アプリ・Webサイト別ルール",
+      "description": "特定のアプリやWebサイトごとに、文体・言語・翻訳・貼り付け動作を上書きします。",
+      "addRule": "ルールを追加",
+      "emptyTitle": "アプリやWebサイトのルールはまだありません",
+      "emptyDescription": "CursorやTerminalなどのアプリ、またはgithub.comなどのサイトにルールを追加して、文体の変更、テキスト補正のスキップ、出力方法の変更ができます。",
+      "saved": "ルールを保存しました",
+      "deleted": "ルールを削除しました",
+      "toggleRule": "{{name}}のルールを切り替え",
+      "kind": {
+        "app": "アプリ",
+        "site": "Webサイト"
+      },
+      "summary": {
+        "customStyle": "カスタムスタイル",
+        "raw": "そのまま（補正なし）",
+        "defaultStyle": "カテゴリのトーン",
+        "translationOff": "翻訳オフ",
+        "translateTo": "{{language}}に翻訳",
+        "copyOnly": "コピーのみ",
+        "autoPaste": "自動貼り付け",
+        "keepInClipboard": "クリップボードに保持",
+        "autoLanguage": "自動検出"
+      },
+      "styleModes": {
+        "inherit": "デフォルト",
+        "inheritSub": "カテゴリ",
+        "preset": "プリセット",
+        "presetSub": "トーン",
+        "custom": "カスタム",
+        "customSub": "スタイル指示",
+        "raw": "そのまま",
+        "rawSub": "補正なし"
+      },
+      "examples": {
+        "technical": "技術向け",
+        "bullets": "箇条書き",
+        "concise": "簡潔"
+      },
+      "overrides": {
+        "title": "詳細オーバーライド",
+        "summary": "言語・翻訳・貼り付け",
+        "language": "言語",
+        "translation": "翻訳",
+        "delivery": "出力方法",
+        "deliveryDefault": "デフォルト",
+        "deliveryPaste": "貼り付け",
+        "deliveryCopyOnly": "コピーのみ",
+        "keepInClipboard": "貼り付け後もクリップボードにテキストを保持する",
+        "globalDefault": "グローバル設定",
+        "forceOff": "強制オフ",
+        "translationRunsOn": "翻訳の実行先：{{provider}}",
+        "translationUnavailable": "翻訳が設定されていないため、ここでの音声入力は元の言語のままになります。設定 → AIモデル → 翻訳 で設定してください。"
+      },
+      "dialog": {
+        "addTitle": "ルールを追加",
+        "editTitle": "ルールを編集",
+        "subtitle": "特定のアプリやWebサイト向けの文体と動作を設定します。",
+        "targetLabel": "アプリまたはWebサイト",
+        "targetPlaceholder": "アプリを検索、またはドメインを入力（例: github.com）",
+        "clearTarget": "選択をクリア",
+        "websites": "Webサイト",
+        "installed": "インストール済み",
+        "matchWebsite": "Webサイト {{host}} を対象にする",
+        "matchCustomApp": "アプリ「{{name}}」を対象にする",
+        "websiteHint": "macOSとWindowsではドメイン名、Linuxではページタイトルでブラウザタブを一致させます。",
+        "writingStyle": "文体・スタイル",
+        "customPlaceholder": "このアプリでのスタイル指示を入力（通常のテキスト補正に加えて適用されます）...",
+        "examplesLabel": "例:",
+        "rawDescription": "テキスト補正をスキップし、文字起こし結果をそのまま出力します。",
+        "saveRule": "ルールを保存",
+        "duplicateTarget": "{{name}} のルールは既に存在します。",
+        "cleanupOffHint": "テキスト補正が現在オフのため、プリセットとカスタムスタイルはオンにすると有効になります。言語・翻訳・出力設定はそのまま適用されます。",
+        "customEmptyHint": "スタイル指示を入力するか、「デフォルト」に切り替えて詳細設定のみを保存してください。",
+        "inheritNeedsOverrideHint": "スタイルを選択するか、下の詳細オーバーライドを1つ以上設定してください。",
+        "targetNeededHint": "このルールを保存するには、アプリまたはWebサイトを選択してください。",
+        "customNeededHint": "このルールを保存するには、スタイルを入力してください。",
+        "discardTitle": "保存されていない変更があります",
+        "discardDescription": "既存のルールを開くと、ここで入力した内容は破棄されます。",
+        "discard": "破棄",
+        "keepEditing": "編集を続ける"
+      },
+      "edit": "編集",
+      "undo": "元に戻す",
+      "limitReached": "ルールの最大数（{{max}}件）に達しました。追加するには既存のルールを削除してください。",
+      "examplePrompts": {
+        "technical": "簡潔な技術文書として整形してください。コード識別子、ファイルパス、CLIフラグはそのまま維持してください。",
+        "bullets": "見やすいMarkdownの箇条書きで整形し、各項目を短く具体的にしてください。",
+        "concise": "短く簡潔に、余計な言い回しや挨拶を省いてください。"
+      },
+      "cleanupOff": "テキスト補正がオフのため、ルールの文体は適用されません。言語・翻訳・出力の設定は引き続き適用されます。",
+      "customPrompt": "文体を設定したルールでは、テキスト補正のカスタムプロンプトの代わりにその文体が使われます。",
+      "customStyleLimited": "ローカルのテキスト補正モデルでは、カスタムスタイルが反映されないことがあります。プリセットのトーンを使うか、クラウドの補正モデルを選択してください。"
     }
   },
   "productHelp": {
@@ -7089,6 +8054,272 @@
     "permissionDenied": "拒否",
     "permissionRestricted": "制限あり",
     "permissionNotDetermined": "未要求"
+  },
+  "enterprise": {
+    "audio": {
+      "title": "企業向け音声の設定",
+      "description": "この端末に認証情報を設定し、組織の音声接続をテストします。",
+      "provider": "音声プロバイダー",
+      "gateway": "音声ゲートウェイ",
+      "provisioned": "認証情報を設定済み",
+      "credentialMissing": "認証情報が必要です",
+      "proxyCredentialFormat": "プロキシには username と password を含む JSON、音声には API キーを入力してください。",
+      "probeConsent": "プロバイダーの料金が発生する可能性がある短い音声テストを許可します。",
+      "testBatch": "ファイル文字起こしをテスト",
+      "testRealtime": "会議の接続をテスト",
+      "testPassed": "接続テストに成功し、管理者に報告しました。",
+      "testFailed": "接続テストに失敗しました。",
+      "setupFailed": "設定に失敗しました。サインイン、アクセス権、ネットワークを確認してください。",
+      "saved": "認証情報をこの端末に保存しました。",
+      "operationUnavailable": "組織がこの音声処理を設定していません。",
+      "certificateUnavailable": "組織の証明書バンドルを利用できません。",
+      "partialUpload": "音声の {{count}} 区間で失敗しました。文字起こしは不完全です。",
+      "importBootstrap": "組織の設定をインポート",
+      "importedBootstrap": "設定の認証情報をインポートしました。",
+      "bootstrapNotFound": "設定ファイルが見つかりません。",
+      "checks": {
+        "authRejected": "音声プロバイダーがこのデバイスの認証情報を拒否しました。登録済みのキーまたは ID 設定を確認してください。",
+        "tlsFailed": "安全な接続を検証できませんでした。組織の証明書を確認してください。",
+        "proxyFailed": "組織のプロキシ経由の接続に失敗しました。プロキシの設定と認証情報を確認してください。",
+        "timeout": "音声プロバイダーが時間内に応答しませんでした。ネットワークまたは VPN を確認してください。",
+        "credentialMissing": "この接続に必要な認証情報がこのデバイスに登録されていません。",
+        "configChanged": "組織がこの音声設定を変更しました。セットアップを開き直して、もう一度お試しください。",
+        "protocolFailed": "音声プロバイダーが OpenWhispr で対応していない形式で応答しました。デプロイとプロトコルを確認してください。",
+        "networkFailed": "音声プロバイダーに接続できませんでした。ネットワーク、VPN、DNS を確認してください。",
+        "secureStorageUnavailable": "このデバイスには安全な認証情報ストレージがありません。Linux ではキーリング（GNOME Keyring や KWallet など）をインストールしてロックを解除し、もう一度お試しください。"
+      },
+      "errors": {
+        "ssoRequired": "組織で会社の SSO が必須になっています。SSO でサインインして、もう一度お試しください。",
+        "enterpriseRequired": "エンタープライズ音声を使うには、このワークスペースで有効な Enterprise プランが必要です。",
+        "signInRequired": "セッションの有効期限が切れました。もう一度サインインしてやり直してください。",
+        "accessDenied": "このアカウントではこのワークスペースの音声を設定できません。メンバーであること、正しいワークスペースにサインインしていることを確認してください。",
+        "rateLimited": "テストのリクエストが多すぎます。数分待ってからもう一度お試しください。"
+      },
+      "bootstrapNotProtected": "ブートストラップファイルはあなたが所有し、あなただけが読み取れる必要があります。IT 部門に再配布を依頼してください。",
+      "bootstrapUnreadable": "OpenWhispr がブートストラップファイルを読み取れません。あなたのアカウントで読み取れるよう IT 部門に依頼してください。",
+      "bootstrapMismatch": "ブートストラップファイルがあなたのアカウント、このワークスペース、またはその設定済み認証情報と一致しません。",
+      "testLinkOtherWorkspace": "このテストリンクは別のワークスペース用です。そのワークスペースに切り替えてから、もう一度リンクを開いてください。"
+    }
+  },
+  "affiliate": {
+    "remove": "クリエイターリンクを削除",
+    "haveLink": "クリエイターのリンクをお持ちですか？",
+    "label": "クリエイターのリンク（任意）",
+    "placeholder": "クリエイターのリンクを貼り付け",
+    "saved": "クリエイターのリンクを保存しました。",
+    "checking": "リンクを確認中…",
+    "unavailable": "リンクを確認できませんでした。もう一度お試しいただくか、入力欄を空にして続行してください。",
+    "privacy": "現在のトラッキング設定ではクリエイターのリンクを利用できません。入力欄を空にして続行してください。",
+    "review": "リンクを審査用に保存しました。"
+  },
+  "wrapped": {
+    "dialogTitle": "2026 OpenWhispr Wrapped",
+    "dialogDescription": "あなたの OpenWhispr 年間まとめ。",
+    "headerLabel": "OpenWhispr Wrapped",
+    "drumroll": "ドラムロール…",
+    "banner": {
+      "badge": "2026 Wrapped",
+      "title": "2026年の OpenWhispr Wrapped が届きました",
+      "cta": "2026年を開く"
+    },
+    "actions": {
+      "start": "開く",
+      "next": "次へ",
+      "back": "戻る",
+      "previous": "前のスライド",
+      "revealAnswer": "答えを見る",
+      "replay": "もう一度",
+      "copyImage": "画像をコピー",
+      "savePng": "PNGを保存",
+      "goToSlide": "スライド {{number}} へ"
+    },
+    "shareStatus": {
+      "copied": "クリップボードにコピーしました",
+      "saved": "PNGを保存しました",
+      "failed": "画像を共有できませんでした"
+    },
+    "guesses": {
+      "sourdough": "「サワードウ」",
+      "circleBack": "「後ほど確認」",
+      "synergy": "「シナジー」",
+      "literally": "「文字通り」",
+      "perMyLastEmail": "「先ほどのメール」",
+      "touchBase": "「すり合わせ」"
+    },
+    "slides": {
+      "cover": {
+        "eyebrow": "2026年まとめ",
+        "question": "あなたの2026年\nWrapped。",
+        "sub": "今年あなたが音声入力した内容をすべて集計しました。"
+      },
+      "topWord": {
+        "eyebrow": "質問 01",
+        "question": "2026年、あなたが一番多く音声入力した言葉は？",
+        "serverResultLabel": "サーバー結果",
+        "guessLabel": "適当な予想（もちろんハズレ）",
+        "unknownValue": "?????",
+        "takeGuess": "適当に予想してみる",
+        "guessAgain": "もう一度予想",
+        "answerHeadline": "本当にまったく\n分かりません。",
+        "sub": "あなたの文字起こしは一切読んでいません。Slackに「サワードウ」と囁き続けた一年だったとしても秘密のままです。"
+      },
+      "peakHour": {
+        "eyebrow": "質問 02",
+        "question": "一番カオスな音声入力の時間帯は？",
+        "chartLabel": "広告プロファイル活動ログ",
+        "answerHeadline": "午前3時14分？正午？\n関知しません。",
+        "sub": "深夜のひらめきも、送信前に消したSlackメッセージも、プロファイリングは一切していません。"
+      },
+      "aura": {
+        "eyebrow": "質問 03",
+        "question": "あなたの2026年の音声パーソナリティは？",
+        "badgeStat": "上位 0.00%",
+        "answerHeadline": "ゴースト。",
+        "sub": "性格プロファイルなし。広告ターゲティング用データなし。誰から見ても、あなたは噂のような存在です。"
+      },
+      "plotTwist": {
+        "eyebrow": "どんでん返し",
+        "question": "待って — ひとつだけ確実に分かる数字があります",
+        "bigStat": "0 KB",
+        "answerHeadline": "ゼロバイト。",
+        "sub": "2026年に販売・共有・AI学習に使われたあなたの音声、文字起こし、会議データの量です。"
+      },
+      "summary": {
+        "eyebrow": "2026 OpenWhispr Wrapped",
+        "question": "見るものは何も\nありません。文字通り。",
+        "sub": "あなただけの、プライベートな音声入力と会議メモ。"
+      },
+      "meetingTopic": {
+        "eyebrow": "質問 04",
+        "question": "会議で話した一番ヘンな話題は？",
+        "decryptCta": "クラウド復号を試す",
+        "accessDenied": "アクセス拒否・あなた専用（{{count}}回）",
+        "answerHeadline": "秘密はあなただけの\n手の中に。",
+        "sub": "思わぬ脱線も、オフレコの雑談も、大胆な意見も——会議の内容は一切読まず、会議音声も保存しません。"
+      },
+      "twin": {
+        "eyebrow": "質問 05",
+        "question": "2026年のOpenWhisprツインは誰？",
+        "answerHeadline": "文字通り、\nみんな。",
+        "sub": "皆さんのことを何ひとつ知らないので、理論上は世界中の全OpenWhisprユーザーと100%一致します。",
+        "youLabel": "あなた",
+        "matchBadge": "100% 一致",
+        "rerollCta": "別のツインを見る"
+      }
+    },
+    "shareCard": {
+      "badge": "2026 Wrapped",
+      "headlineLine1": "2026 OpenWhispr",
+      "headlineLine2": "Wrappedは空っぽ。",
+      "statWordLabel": "最多の音声入力ワード",
+      "statWordValue": "不明",
+      "statWordSub": "文字起こしは非公開",
+      "statAuraLabel": "2026 音声オーラ",
+      "statAuraValue": "ゴースト",
+      "statAuraSub": "上位0.00%のプライバシー",
+      "statCloudLabel": "販売・学習されたデータ",
+      "statCloudValue": "0 バイト",
+      "footerLeft": "OpenWhispr · プライベート音声入力＆メモ",
+      "statTwinLabel": "OpenWhisprツイン",
+      "statTwinValue": "みんな",
+      "statTwinSub": "100%一致・データ0%"
+    },
+    "twins": {
+      "everyone": "みんな",
+      "someoneOnMute": "ミュート中",
+      "strangerInTokyo": "東京の誰か",
+      "yourNeighbor": "お隣さん",
+      "anotherGhost": "ゴースト"
+    }
+  },
+  "writing": {
+    "tabs": {
+      "transforms": "リライト",
+      "toneStyle": "トーンとスタイル"
+    }
+  },
+  "transforms": {
+    "title": "リライト",
+    "description": "任意のアプリでテキストを選択してショートカットを押すと、その場でAIが書き換えます。",
+    "configureModel": "モデルを選択",
+    "usesToneStyle": "トーンとスタイルを使用",
+    "shortcutLabel": "ショートカット",
+    "noShortcut": "ショートカットなし",
+    "newTransform": "新しいリライト",
+    "newTransformDescription": "再利用できる書き換えプロンプトを作成してショートカットを割り当てます。",
+    "editAction": "{{name}} を編集",
+    "deleteAction": "{{name}} を削除",
+    "limitReached": "リライトの上限（{{max}} 件）に達しました。追加するには、いずれかを削除してください。",
+    "waylandBindDescription": "この Wayland デスクトップでは、XWayland ウィンドウにフォーカスがある間のみショートカットを検出できます。どのアプリでもリライトを実行するには、そのコマンドをコンポジター設定に割り当ててください。コマンドはリライトの編集画面に表示されます。",
+    "modelFootnote": "自動クリーンアップがオフでも、ディクテーションのクリーンアップモデルを使用して実行されます。",
+    "openModelSettings": "モデル設定",
+    "cleanupOffModelNotice": "ディクテーションの自動クリーンアップはオフですが、このモデルはリライトのショートカットで使用されます。",
+    "cleanupOnlyModelsNotice": "OpenWhispr Text Edit など、ディクテーションの整形専用モデルではリライトを実行できません。",
+    "editor": {
+      "createTitle": "新しいリライト",
+      "editTitle": "リライトを編集",
+      "description": "このリライトで選択したテキストをどう変えるかを記述します。",
+      "nameLabel": "名前",
+      "namePlaceholder": "例: エグゼクティブサマリー",
+      "instructionsLabel": "指示",
+      "instructionsPlaceholder": "選択したテキストを簡潔な箇条書きにまとめ、最後に具体的なアクション項目を記載してください。",
+      "respectToneStyle": "トーンとスタイルを適用",
+      "respectToneStyleDescription": "入力中のアプリに設定されたトーンとスタイルに合わせます。",
+      "templatesLabel": "テンプレートから始める"
+    },
+    "deleteDialog": {
+      "title": "「{{name}}」を削除しますか？",
+      "description": "このリライトとショートカットが削除されます。"
+    },
+    "toasts": {
+      "created": "リライト「{{name}}」を作成しました",
+      "updated": "リライト「{{name}}」を更新しました",
+      "deleted": "リライト「{{name}}」を削除しました"
+    },
+    "errors": {
+      "didntRunTitle": "{{name}} を実行できませんでした",
+      "selectTextFirst": "先にテキストを選択してから、もう一度ショートカットを押してください。",
+      "selectionTooLarge": "選択されたテキストが長すぎます（最大 {{max}} 文字）。",
+      "targetChanged": "書き換えを適用する前にフォーカスまたは選択が変更されました。",
+      "accessibilityUnavailable": "選択テキストを読み取り・置換できるよう、アクセシビリティ権限を許可してください。",
+      "modifiersHeld": "ショートカットキーを離してからリライトを実行してください。",
+      "captureFailed": "このアプリから選択テキストを読み取れませんでした。",
+      "noModel": "リライトを実行するには、設定でディクテーションのクリーンアップモデルを選択してください。",
+      "cleanupOnlyModel": "現在のディクテーションのクリーンアップモデルは、ディクテーションの整形専用です。リライトを実行するには別のモデルを選択してください。",
+      "modelNotDownloaded": "ディクテーションのクリーンアップモデルがダウンロードされていません。リライトを実行するには、設定でダウンロードするか、別のモデルを選択してください。",
+      "workspaceChanged": "完了する前にアカウントまたはワークスペースが切り替わりました。",
+      "failedTitle": "{{name}} に失敗しました",
+      "failedGeneric": "リライトを完了できませんでした。もう一度お試しください。",
+      "replaceFailedTitle": "選択テキストを置換できませんでした",
+      "heldKeys": "キーを離してから「再試行」をクリックして貼り付けてください。",
+      "copiedToClipboard": "書き換えたテキストをクリップボードにコピーしました。",
+      "replaceFailed": "選択範囲に貼り付けられませんでした。以下から結果を確認・コピーできます。",
+      "removeShortcutTitle": "ショートカットを削除できませんでした",
+      "removeShortcutFailed": "ショートカットの削除に失敗しました。もう一度お試しください。",
+      "deleteFailed": "ショートカットを削除できなかったため、このリライトを削除できませんでした。もう一度お試しください。"
+    },
+    "presets": {
+      "polish": {
+        "name": "ブラッシュアップ",
+        "description": "意図を保ちながら、表現を整え、文法・句読点を修正し、冗長な表現を取り除きます。"
+      },
+      "promptEngineer": {
+        "name": "Prompt Engineer",
+        "description": "メモや短い要望を、AIアシスタント向けの構造化された明確なプロンプトに書き換えます。"
+      },
+      "concise": {
+        "name": "簡潔にする",
+        "description": "意味を損なわずに要点だけを残して文章を短くします。"
+      },
+      "fixGrammar": {
+        "name": "文法を修正",
+        "description": "元の表現やトーンを保ったまま、誤字脱字・文法・句読点のみを修正します。"
+      }
+    },
+    "empty": {
+      "title": "リライトはまだありません",
+      "description": "独自の書き換えプロンプトを作成するか、下のテンプレートから始めましょう。"
+    }
   },
   "agentJobs": {
     "tools": {
@@ -7894,339 +9125,6 @@
     "keyUnavailable": "暗号化キーを利用できないため、音声を保存できませんでした。",
     "reapproval": "音声の再承認が必要です"
   },
-  "skills": {
-    "pane": {
-      "description": "ワークフローを一度アシスタントに教えると、合う場面でいつでも使われます。",
-      "search": "スキルを検索",
-      "manage": "スキルを管理",
-      "add": "追加",
-      "addMenu": {
-        "createWithAssistant": "アシスタントと作成",
-        "create": "スキルを作成",
-        "upload": "スキルをアップロード"
-      },
-      "installed": "インストール済み",
-      "recommended": "おすすめ",
-      "seeOne": "{{first}}を表示",
-      "seeTwo": "{{first}}と{{second}}を表示",
-      "seeMore_one": "{{first}}、{{second}}、ほか{{count}}件を表示",
-      "seeMore_other": "{{first}}、{{second}}、ほか{{count}}件を表示",
-      "noMatches": "「{{query}}」に一致するインストール済みのスキルはありません。",
-      "stateOn": "オン",
-      "stateOff": "オフ",
-      "stateNeedsFix": "要修正",
-      "off": "オフ",
-      "needsFix": "要修正",
-      "cardLabel": "{{name}}、{{state}}。詳細を開く",
-      "addRecommended": "{{name}}を追加",
-      "empty": {
-        "title": "スキルはまだありません",
-        "description": "アシスタントと一緒に作成するか、お持ちのスキルをアップロードしてください。",
-        "descriptionNoAssistant": "お持ちのスキルをアップロードするか、自分で作成してください。"
-      }
-    },
-    "breadcrumb": {
-      "label": "パンくずリスト",
-      "root": "スキル"
-    },
-    "detail": {
-      "skillLabel": "スキル",
-      "toggle": "{{name}}のオン/オフ",
-      "more": "{{name}}のその他の操作",
-      "files": "ファイル",
-      "copyFile": "{{path}}をコピー",
-      "neverRun": "OpenWhisprはスクリプトを実行しません",
-      "uninstall": "アンインストール",
-      "uninstallConfirm": "{{name}}をアンインストールしますか？このコンピューターから削除されます。",
-      "uninstallConfirmSynced": "{{name}}をアンインストールしますか？このコンピューターとほかのデバイスから削除されます。",
-      "problem": "このスキルは修正するまで使えません: {{reason}}",
-      "tryNow": "今すぐ試す"
-    },
-    "menu": {
-      "copyMarkdown": "Markdownをコピー",
-      "uninstall": "アンインストール"
-    },
-    "toasts": {
-      "added": "{{name}}を追加しました",
-      "created": "{{name}}を作成しました",
-      "uploaded_one": "{{count}}件のスキルをアップロードしました",
-      "uploaded_other": "{{count}}件のスキルをアップロードしました",
-      "uninstalled": "{{name}}をアンインストールしました",
-      "removedFromComputer": "このコンピューターから削除しました。",
-      "copiedMarkdown": "Markdownをコピーしました",
-      "copyFailed": "コピーできませんでした",
-      "revealFailed": "スキルのフォルダーが見つかりませんでした",
-      "writeFailed": "スキルを保存できませんでした",
-      "writeFailedNoSpace": "ディスクの空き容量がありません。",
-      "writeFailedPermission": "OpenWhisprがスキルフォルダーに書き込めません。",
-      "loadFailed": "スキルを読み込めませんでした"
-    },
-    "manage": {
-      "title": "スキルを管理",
-      "description": "スキルのオン/オフを切り替えたり、使わないスキルを削除したりできます。スキルはすべてこのコンピューターに保存されます。",
-      "descriptionBackedUp": "スキルのオン/オフを切り替えたり、使わないスキルを削除したりできます。スキルはすべてこのコンピューターに保存され、クラウドバックアップにも保存されます。",
-      "noMatches": "「{{query}}」に一致するスキルはありません。",
-      "none": "スキルはまだありません。"
-    },
-    "upload": {
-      "title": "スキルをアップロード",
-      "description": "ClaudeやCodexなど、他の場所で作成したスキルを追加できます。",
-      "crumb": "スキルをアップロード",
-      "drop": "スキルファイルをここにドラッグ、または参照",
-      "dropActive": "ドロップして追加",
-      "several": "複数を一度に追加できます。",
-      "ruleMd": ".mdファイルには先頭に名前と説明が必要です",
-      "ruleZip": ".zipと.skillファイルには中にSKILL.mdが必要です",
-      "fileCount_one": "{{count}}個のファイル",
-      "fileCount_other": "{{count}}個のファイル",
-      "ready": "準備完了",
-      "duplicate": "このスキルはすでにあります",
-      "replace": "置き換える",
-      "willReplace": "現在のスキルを置き換えます",
-      "willReplaceCopy": "もう一方のファイルの代わりに使われます",
-      "alsoInUpload": "このアップロードの別のファイルに同じスキルがあります",
-      "skipped": "スキップ",
-      "undo": "元に戻す",
-      "chooseFile": "続けるにはファイルを選択してください。",
-      "submit": "アップロード",
-      "submitCount_one": "{{count}}件のスキルをアップロード",
-      "submitCount_other": "{{count}}件のスキルをアップロード"
-    },
-    "create": {
-      "title": "スキルを作成",
-      "description": "自分で書きます。リクエストが説明に合うと、アシスタントがいつでも使います。",
-      "crumb": "スキルを作成",
-      "name": "名前",
-      "namePlaceholder": "週次ステータスレポート",
-      "nameMissing": "名前を入力してください。",
-      "descriptionLabel": "説明",
-      "descriptionPlaceholder": "何をするか、いつ使うか。例: 今週のメモから週次報告を作成します。週次報告を頼んだときに使います。",
-      "descriptionHint": "アシスタントはこれを読んで、スキルを使うタイミングを判断します。",
-      "descriptionMissing": "アシスタントが使うタイミングを判断できるよう、説明を入力してください。",
-      "instructions": "指示",
-      "instructionsPlaceholder": "## 使うタイミング\n週次報告を頼んだとき。\n\n## 手順\n1. 今週のメモを読む。\n2. 成果、課題、来週の予定に分ける。\n\n## 出力形式\n短いリストを3つ。",
-      "instructionsMissing": "指示を入力してください。",
-      "addFile": "ファイルを追加",
-      "filesTooLarge": "スキルのファイルは合計25 MBまでです。",
-      "removeFile": "{{path}}を削除",
-      "submit": "作成",
-      "unsaved": "保存されていない変更があります",
-      "keepEditing": "編集を続ける",
-      "discard": "破棄",
-      "draftWithAssistant": "アシスタントと下書き"
-    },
-    "problems": {
-      "missingName": "先頭に名前が必要です",
-      "missingDescription": "先頭に説明が必要です",
-      "frontmatterMissing": "先頭に名前と説明が必要です",
-      "frontmatterInvalid": "先頭の情報を読み取れません",
-      "frontmatterNotMapping": "先頭の情報が想定された形式ではありません",
-      "nameFormat": "名前には小文字の英字、数字、単独のハイフンのみ使えます",
-      "nameTooLong": "名前が64文字を超えています",
-      "descriptionTooLong": "説明が{{max}}文字を超えています",
-      "descriptionAngleBrackets": "説明に < や > は使えません",
-      "noSkillFile": "中にSKILL.mdがありません",
-      "multipleSkillFiles": "中にSKILL.mdが複数あります",
-      "skillFileTooDeep": "SKILL.mdは最上位か、1つのフォルダー内に置く必要があります",
-      "unsafePath": "使用できないファイル名またはパスが含まれています",
-      "symlink": "他のファイルへのリンクが含まれていますが、これは使用できません",
-      "tooLarge": "25 MBを超えています",
-      "tooManyFiles": "ファイルが500個を超えています",
-      "unsupportedFile": "追加できるのは.md、.zip、.skillファイルのみです",
-      "unreadableArchive": "このファイルを開けません",
-      "nameMismatch": "SKILL.md内の名前がフォルダー名と一致しません",
-      "unreadable": "スキルのファイルを読み取れません",
-      "skillFileNotUtf8": "SKILL.mdはUTF-8のテキストとして保存する必要があります",
-      "placeholder": "先に [TODO: …] のプレースホルダーを置き換えてください",
-      "nameTaken": "「{{name}}」という名前のスキルはすでにあります"
-    },
-    "warnings": {
-      "folderRenamed": "フォルダー名はスキル名に合わせて変更されます",
-      "reservedWord": "「claude」または「anthropic」を含む名前はClaudeにアップロードできません",
-      "longBody": "指示が500行を超えているため、アシスタントの動作が遅くなることがあります",
-      "longDescription": "説明が300文字を超えています。短い説明のほうが確実に選ばれます",
-      "unknownKeys": "先頭に追加の情報があります。OpenWhisprは保持しますが使用しません"
-    },
-    "recommended": {
-      "action-items-to-linear": {
-        "title": "アクションをLinearへ",
-        "description": "会議からアクションを抽出し、承認用のLinearの課題を下書きします。会議の後にアクションの洗い出しを頼んだときに使います。"
-      },
-      "meeting-summary-to-slack": {
-        "title": "会議の要約をSlackへ",
-        "description": "会議の短い要約を書き、Slackチャンネル向けに下書きします。会議の要約を共有したいと頼んだときに使います。"
-      },
-      "one-on-one-prep": {
-        "title": "1on1の準備",
-        "description": "特定の相手との前回の1on1以降に変わったことをまとめます。1on1の準備を頼んだときに使います。"
-      },
-      "meeting-decisions": {
-        "title": "会議の決定事項",
-        "description": "会議メモから決定事項を探し、それぞれの日付と会議を示します。何を決めたか尋ねたときに使います。"
-      }
-    },
-    "chat": {
-      "chipRemove": "{{name}}をこのチャットから外す",
-      "placeholderWith": "何でも聞いてください — このチャットでは{{name}}を使います",
-      "usingSkill": "スキルを使用中 · {{name}}",
-      "usingSkillFailed": "スキルを使用できませんでした · {{name}}",
-      "creatorName": "スキル作成ツール",
-      "creatorOpening": "何度も繰り返していることは何ですか？前回どうだったか教えてください。ノートを選んで始めることもできます。",
-      "draftPrompt": "このスキルの仕上げを手伝ってください。\n名前: {{name}}\n説明: {{description}}",
-      "draftInstructions": "ここまでの手順:\n{{instructions}}",
-      "draftFiles": "追加したファイル: {{files}}",
-      "noneYet": "（未入力）"
-    },
-    "approval": {
-      "createHeader": "スキルを作成",
-      "newSkill": "新しいスキル",
-      "replacesExisting": "このスキルはすでにあります。保存すると更新されます。",
-      "replacesExistingTurnsOn": "このスキルはすでにあります。保存すると更新され、オンになります。",
-      "nameLabel": "スキル名",
-      "descriptionLabel": "使われる場面",
-      "seeFull": "スキル全体を見る",
-      "save": "スキルを保存",
-      "saving": "保存中…",
-      "saved": "保存しました",
-      "openSkill": "スキルを開く",
-      "skippedCreate": "スキップしました。何も保存されていません。",
-      "updated": "更新しました",
-      "undo": "元に戻す",
-      "undone": "元に戻しました。スキルは以前の状態です。",
-      "undoStale": "元に戻せませんでした。その後スキルが変更されています。",
-      "outdated": "保存されませんでした。このカードの作成後にスキルが変更されています。",
-      "unchangedLines_one": "⋯ 変更のない {{count}} 行",
-      "unchangedLines_other": "⋯ 変更のない {{count}} 行",
-      "undoFailed": "元に戻せませんでした。もう一度お試しください。",
-      "failed": "スキルを保存できませんでした。",
-      "notSaved": "何も保存されていません。",
-      "updateHeader": "スキルを更新",
-      "removes": "削除されるもの:",
-      "learnedFrom": "学習元: {{title}} · {{date}}",
-      "today": "今日",
-      "seeChanges": "変更の詳細を見る",
-      "added": "追加:",
-      "removed": "削除:",
-      "update": "スキルを更新",
-      "skippedUpdate": "スキップしました。スキルは変更されていません。"
-    },
-    "code": {
-      "paste": "アプリに貼り付け",
-      "pasteNote": "Enter キーを押さずに貼り付けるので、実行するタイミングは自分で決められます。",
-      "pasted": "貼り付けました",
-      "pasteFailed": "貼り付けできませんでした。テキストはクリップボードにあります。"
-    },
-    "sync": {
-      "tooLarge": "大きすぎるためバックアップできません"
-    }
-  },
-  "enterprise": {
-    "audio": {
-      "title": "企業向け音声の設定",
-      "description": "この端末に認証情報を設定し、組織の音声接続をテストします。",
-      "provider": "音声プロバイダー",
-      "gateway": "音声ゲートウェイ",
-      "provisioned": "認証情報を設定済み",
-      "credentialMissing": "認証情報が必要です",
-      "proxyCredentialFormat": "プロキシには username と password を含む JSON、音声には API キーを入力してください。",
-      "probeConsent": "プロバイダーの料金が発生する可能性がある短い音声テストを許可します。",
-      "testBatch": "ファイル文字起こしをテスト",
-      "testRealtime": "会議の接続をテスト",
-      "testPassed": "接続テストに成功し、管理者に報告しました。",
-      "testFailed": "接続テストに失敗しました。",
-      "setupFailed": "設定に失敗しました。サインイン、アクセス権、ネットワークを確認してください。",
-      "saved": "認証情報をこの端末に保存しました。",
-      "operationUnavailable": "組織がこの音声処理を設定していません。",
-      "certificateUnavailable": "組織の証明書バンドルを利用できません。",
-      "partialUpload": "音声の {{count}} 区間で失敗しました。文字起こしは不完全です。",
-      "importBootstrap": "組織の設定をインポート",
-      "importedBootstrap": "設定の認証情報をインポートしました。",
-      "bootstrapNotFound": "設定ファイルが見つかりません。",
-      "checks": {
-        "authRejected": "音声プロバイダーがこのデバイスの認証情報を拒否しました。登録済みのキーまたは ID 設定を確認してください。",
-        "tlsFailed": "安全な接続を検証できませんでした。組織の証明書を確認してください。",
-        "proxyFailed": "組織のプロキシ経由の接続に失敗しました。プロキシの設定と認証情報を確認してください。",
-        "timeout": "音声プロバイダーが時間内に応答しませんでした。ネットワークまたは VPN を確認してください。",
-        "credentialMissing": "この接続に必要な認証情報がこのデバイスに登録されていません。",
-        "configChanged": "組織がこの音声設定を変更しました。セットアップを開き直して、もう一度お試しください。",
-        "protocolFailed": "音声プロバイダーが OpenWhispr で対応していない形式で応答しました。デプロイとプロトコルを確認してください。",
-        "networkFailed": "音声プロバイダーに接続できませんでした。ネットワーク、VPN、DNS を確認してください。",
-        "secureStorageUnavailable": "このデバイスには安全な認証情報ストレージがありません。Linux ではキーリング（GNOME Keyring や KWallet など）をインストールしてロックを解除し、もう一度お試しください。"
-      },
-      "errors": {
-        "ssoRequired": "組織で会社の SSO が必須になっています。SSO でサインインして、もう一度お試しください。",
-        "enterpriseRequired": "エンタープライズ音声を使うには、このワークスペースで有効な Enterprise プランが必要です。",
-        "signInRequired": "セッションの有効期限が切れました。もう一度サインインしてやり直してください。",
-        "accessDenied": "このアカウントではこのワークスペースの音声を設定できません。メンバーであること、正しいワークスペースにサインインしていることを確認してください。",
-        "rateLimited": "テストのリクエストが多すぎます。数分待ってからもう一度お試しください。"
-      },
-      "bootstrapNotProtected": "ブートストラップファイルはあなたが所有し、あなただけが読み取れる必要があります。IT 部門に再配布を依頼してください。",
-      "bootstrapUnreadable": "OpenWhispr がブートストラップファイルを読み取れません。あなたのアカウントで読み取れるよう IT 部門に依頼してください。",
-      "bootstrapMismatch": "ブートストラップファイルがあなたのアカウント、このワークスペース、またはその設定済み認証情報と一致しません。",
-      "testLinkOtherWorkspace": "このテストリンクは別のワークスペース用です。そのワークスペースに切り替えてから、もう一度リンクを開いてください。"
-    }
-  },
-  "agentWindow": {
-    "title": "アシスタント",
-    "actions": {
-      "expand": "展開",
-      "collapse": "最小化",
-      "speak": "話す",
-      "type": "入力",
-      "stop": "停止",
-      "close": "閉じる",
-      "regenerate": "再生成",
-      "readAloud": "読み上げ",
-      "stopReading": "読み上げを停止"
-    },
-    "notices": {
-      "nothingHeard": "聞き取れませんでした",
-      "transcriptionFailed": "文字起こしできませんでした",
-      "micUnavailable": "マイクを開けませんでした",
-      "regenerateFailed": "回答を再生成できませんでした",
-      "dictationActive": "音声入力がマイクを使用中です",
-      "answerAgain": "この質問にもう一度答えてください"
-    },
-    "composer": {
-      "placeholder": "質問を話すか入力してください…",
-      "followUpPlaceholder": "続けて質問…",
-      "answerPlaceholder": "ここに回答…",
-      "cardPlaceholder": "上のカードで回答…"
-    },
-    "empty": {
-      "title": "何をお手伝いしましょうか？",
-      "description": "下にリクエストを入力してください。"
-    },
-    "selectedContext": {
-      "title": "選択したコンテキスト",
-      "remove": "選択したコンテキストを削除",
-      "fromAnswer": "回答から:「{{text}}」",
-      "fromOtherApp": "別のアプリから:「{{text}}」"
-    },
-    "selectionHint": "テキストを選択して質問または分岐",
-    "selectionToolbar": "選択したテキスト",
-    "followUp": "続けて質問",
-    "forkFromHere": "ここから分岐",
-    "chats": {
-      "title": "チャット",
-      "switch": "チャットを切り替え",
-      "new": "新しいチャット",
-      "empty": "チャットはまだありません",
-      "untitled": "無題のチャット",
-      "fork": "分岐"
-    },
-    "progress": {
-      "callingTools_one": "{{count}}個のツールを呼び出し中…",
-      "callingTools_other": "{{count}}個のツールを呼び出し中…",
-      "checkingAnswers": "回答を確認中…",
-      "reasoning": "推論中…",
-      "reasonedFor": "{{duration}}推論",
-      "workedFor": "{{duration}}作業",
-      "steps_one": "{{count}}ステップ",
-      "steps_other": "{{count}}ステップ"
-    },
-    "waitingForAnswer": "回答を待っています"
-  },
   "assistant": {
     "panel": {
       "selectionHint": "編集するテキストを選択",
@@ -8247,78 +9145,6 @@
         "using": "使用中"
       },
       "toolFallback": "ツール"
-    }
-  },
-  "help": {
-    "open": "開く",
-    "helpCenter": {
-      "title": "ヘルプセンター",
-      "description": "よくいただく質問へのガイドと回答です。"
-    },
-    "feedback": {
-      "title": "フィードバックを送信",
-      "problem": {
-        "tab": "問題",
-        "title": "問題を報告",
-        "description": "何が起きたか教えてください。すべての報告を人が読み、メールでお返事します。",
-        "placeholder": "起きたこと、期待していたこと、試したこと",
-        "send": "報告を送信",
-        "sentTitle": "ありがとうございます。報告を受け取りました。"
-      },
-      "idea": {
-        "tab": "アイデア",
-        "title": "アイデアを提案",
-        "description": "OpenWhispr がもっと便利になるには何が必要ですか。使い道を教えてください。",
-        "placeholder": "OpenWhispr にしてほしいことと、それがどう役立つか",
-        "send": "アイデアを送信",
-        "sentTitle": "ありがとうございます。アイデアを受け取りました。"
-      },
-      "addScreenshot": "スクリーンショットを追加",
-      "pasteHint": "またはテキストボックスに貼り付け",
-      "removeScreenshot": "{{name}} を削除",
-      "includeDiagnostics": "アプリのバージョン、OS、設定の概要を含める",
-      "diagnosticsHint": "問題の再現に役立ちます。ノート、文字起こし、音声、API キーは含まれません。",
-      "showDetails": "詳細を表示",
-      "hideDetails": "詳細を非表示",
-      "details": {
-        "appVersion": "アプリのバージョン",
-        "os": "システム",
-        "locale": "言語",
-        "transcription": "音声認識",
-        "cleanup": "AI クリーンアップ",
-        "plan": "プラン"
-      },
-      "replyTo": "{{email}} にお返事します",
-      "sentDescription": "担当者が {{email}} 宛てに、通常 1 営業日以内にお返事します。追記したいときは、そのメールに返信してください。",
-      "sendAnother": "続けて送信",
-      "errors": {
-        "failed": "送信できませんでした。接続を確認して、もう一度お試しください。",
-        "rateLimited": "本日はたくさんのフィードバックをお送りいただきました。しばらくしてからもう一度お試しいただくか、support@openwhispr.com までメールでご連絡ください。",
-        "screenshotUnreadable": "画像を読み込めませんでした。PNG か JPEG をお試しください。",
-        "screenshotTooLarge": "スクリーンショットのサイズが大きすぎて送信できません。小さいものをお試しください。"
-      },
-      "email": {
-        "title": "フィードバックをメールで送る",
-        "description": "サインインするとここから送信できます。support@openwhispr.com へ直接送ることもできます。アプリのバージョンと OS は下書きに入ります。",
-        "localOnlyDescription": "support@openwhispr.com までお送りください。アプリのバージョンと OS は下書きに入ります。",
-        "unverifiedDescription": "メールアドレスを確認するとここから送信できます。support@openwhispr.com へ直接送ることもできます。アプリのバージョンと OS は下書きに入ります。",
-        "send": "サポートにメール",
-        "copyAddress": "アドレスをコピー",
-        "signIn": "サインイン"
-      }
-    },
-    "community": {
-      "title": "コミュニティ",
-      "github": {
-        "title": "GitHub で issue を作成",
-        "description": "ログや手順がある技術的な不具合向けです。バージョンと OS は入力済みです。",
-        "action": "新しい issue"
-      },
-      "discord": {
-        "title": "Discord コミュニティ",
-        "description": "質問したり、ほかの人の使い方を見たりできます。",
-        "action": "Discord に参加"
-      }
     }
   },
   "support": {

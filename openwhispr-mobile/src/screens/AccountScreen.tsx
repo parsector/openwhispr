@@ -20,16 +20,17 @@ import type { UsageInfo } from '@/data/remote/usageApi';
 import { createStripeBillingPortalSession } from '@/data/remote/billingApi';
 import { ApiError } from '@/lib/apiClient';
 import { openExternal, openMail } from '@/lib/openExternal';
-import {
-  getAppStorefrontCountryCode,
-  showAppStoreManageSubscriptions,
-} from '@/lib/appStoreSubscriptions';
+import { getAppStorefrontCountryCode, showAppStoreManageSubscriptions } from '@/lib/revenuecat';
 import { confirmAccountDeletion, confirmDestructive } from '@/lib/alerts';
 import { safeHaptics } from '@/lib/utils';
 import { iosColor } from '@/config/colors';
 import { getAccountDisplay } from '@/lib/accountDisplay';
 import { calendarOwnerUserId } from '@/lib/calendar/calendarAccountStatus';
 import { useSuperwallGate } from '@/hooks/useSuperwallGate';
+import { useAffiliateStore } from '@/store/useAffiliateStore';
+import { getAffiliateClientConfig } from '@/lib/affiliateLink';
+import { loadAffiliateOffer, type AffiliateOffer } from '@/lib/affiliateOffer';
+import { AccountCreatorLink, type CreatorOfferResult } from '@/components/AccountCreatorLink';
 import { SUPERWALL_PLACEMENTS } from '@/lib/superwall';
 import { CARD_SHADOW } from '@/components/ui/cardShadow';
 import { LaptopWaveIcon } from '@/components/features/desktopLink/LaptopWaveIcon';
@@ -148,7 +149,7 @@ export default function AccountScreen() {
   });
   billingContextRef.current.userId = user?.id;
   billingContextRef.current.sessionCookie = sessionCookie;
-  const billingPendingRef = useRef(false);
+  const affiliatePendingRef = useRef(false);
   const billingRegistrationRef = useRef<AbortController | null>(null);
   useFocusEffect(
     useCallback(() => {
@@ -177,57 +178,97 @@ export default function AccountScreen() {
     );
   }, [signOut, user]);
 
-  const handleBillingPress = useCallback(async (): Promise<void> => {
-    if (billingPendingRef.current) return;
-    billingPendingRef.current = true;
-    try {
-      const context = { ...billingContextRef.current };
-      const isCurrent = () =>
-        billingContextRef.current.active &&
-        billingContextRef.current.generation === context.generation &&
-        useAuthStore.getState().user?.id === context.userId &&
-        useAuthStore.getState().sessionCookie === context.sessionCookie;
-      let currentUsage = useUsageStore.getState().usage;
-      if (user && !currentUsage) {
-        const loadResult = await loadUsage(true);
-        currentUsage = loadResult.usage ?? useUsageStore.getState().usage;
-        if (!isCurrent()) return;
-        if (!currentUsage) {
-          Alert.alert("Couldn't Load Billing", 'Please try again in a moment.');
-          return;
+  const handleBillingPress = useCallback(
+    async (intent: 'plans' | 'creator' = 'plans'): Promise<CreatorOfferResult> => {
+      if (affiliatePendingRef.current) return 'cancelled';
+      affiliatePendingRef.current = true;
+      try {
+        const context = { ...billingContextRef.current };
+        const isCurrent = () =>
+          billingContextRef.current.active &&
+          billingContextRef.current.generation === context.generation &&
+          useAuthStore.getState().user?.id === context.userId &&
+          useAuthStore.getState().sessionCookie === context.sessionCookie;
+        let currentUsage = useUsageStore.getState().usage;
+        if (user && !currentUsage) {
+          const loadResult = await loadUsage(true);
+          currentUsage = loadResult.usage ?? useUsageStore.getState().usage;
+          if (!isCurrent()) return 'cancelled';
+          if (!currentUsage) {
+            Alert.alert("Couldn't Load Billing", 'Please try again in a moment.');
+            return 'cancelled';
+          }
         }
-      }
 
-      const managementUsage = currentUsage;
-      const registration = new AbortController();
-      billingRegistrationRef.current = registration;
-      await registerSuperwallGate({
-        signal: registration.signal,
-        placement: SUPERWALL_PLACEMENTS.accountBillingOpen,
-        params: currentUsage
-          ? {
-              plan: currentUsage.plan,
-              status: currentUsage.status,
-              isSubscribed: currentUsage.isSubscribed,
-              isTrial: currentUsage.isTrial,
-            }
-          : undefined,
-        onAccessGrantedWithoutPurchase: managementUsage
-          ? () => {
-              openGrantedBillingManagement(managementUsage).catch(() => {});
-            }
-          : undefined,
-        onPurchaseComplete: (completion) => {
-          router.replace({
-            pathname: '/(tabs)/(record)',
-            params: { proCompletion: completion },
-          });
-        },
-      });
-    } finally {
-      billingPendingRef.current = false;
-    }
-  }, [loadUsage, registerSuperwallGate, requiresIdentity, superwallConfigured, user]);
+        const managementUsage = currentUsage;
+        if (
+          intent === 'creator' &&
+          (!currentUsage || currentUsage.isSubscribed || !useAffiliateStore.getState().link.trim())
+        )
+          return 'cancelled';
+        if (
+          !currentUsage?.isSubscribed &&
+          intent === 'creator' &&
+          !(await useAffiliateStore.getState().prepare(isCurrent))
+        )
+          return 'invalid';
+        if (!isCurrent()) return 'cancelled';
+        let creatorOffer: AffiliateOffer | undefined;
+        if (!currentUsage?.isSubscribed && intent === 'creator') {
+          // Allocating stock for a paywall that can't open would waste the offer.
+          if (!superwallConfigured) return 'unavailable';
+          if (requiresIdentity) {
+            const identified = await waitForSuperwallIdentity();
+            if (!isCurrent()) return 'cancelled';
+            if (!identified) return 'unavailable';
+          }
+          creatorOffer = (await loadAffiliateOffer(isCurrent)) ?? undefined;
+          if (!isCurrent()) return 'cancelled';
+          if (!creatorOffer) return 'unavailable';
+        }
+        if (!isCurrent()) return 'cancelled';
+
+        const registration = new AbortController();
+        billingRegistrationRef.current = registration;
+        let presented = false;
+        await registerSuperwallGate({
+          signal: registration.signal,
+          onPresent: () => {
+            presented = true;
+          },
+          placement: SUPERWALL_PLACEMENTS.accountBillingOpen,
+          creatorOffer,
+          requiresAccount: creatorOffer ? false : undefined,
+          params: currentUsage
+            ? {
+                plan: currentUsage.plan,
+                status: currentUsage.status,
+                isSubscribed: currentUsage.isSubscribed,
+                isTrial: currentUsage.isTrial,
+              }
+            : undefined,
+          onAccessGrantedWithoutPurchase:
+            managementUsage && !creatorOffer
+              ? () => {
+                  openGrantedBillingManagement(managementUsage).catch(() => {});
+                }
+              : undefined,
+          onPurchaseComplete: (completion) => {
+            router.replace({
+              pathname: '/(tabs)/(record)',
+              params: { proCompletion: completion },
+            });
+          },
+        });
+        // A skipped or failed paywall never showed the offer, so keep the regular plans in reach.
+        if (!creatorOffer) return 'cancelled';
+        return presented ? 'shown' : 'unavailable';
+      } finally {
+        affiliatePendingRef.current = false;
+      }
+    },
+    [loadUsage, registerSuperwallGate, requiresIdentity, superwallConfigured, user],
+  );
 
   useEffect(() => {
     if (!user || params.superwallPlacement !== SUPERWALL_PLACEMENTS.accountBillingOpen) return;
@@ -366,6 +407,15 @@ export default function AccountScreen() {
         ) : null}
 
         <SettingsSection title="Subscription">
+          {user && usage && !usage.isSubscribed && getAffiliateClientConfig() ? (
+            <AccountCreatorLink
+              key={user.id}
+              onCheckOffer={() => handleBillingPress('creator')}
+              onViewPlans={() => {
+                handleBillingPress().catch(() => {});
+              }}
+            />
+          ) : null}
           <SettingsRow
             iconStyle="line"
             icon="creditcard"

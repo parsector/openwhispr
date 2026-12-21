@@ -32,6 +32,8 @@ function harness() {
     app: { getVersion: () => "1.11.1" },
     productOperationAllowed: require("../../src/helpers/productPolicy").productOperationAllowed,
     meetingConnectionOptions: null,
+    meetingClockByPcm: new WeakMap(),
+    ...require("../../src/helpers/meetingCaptureClock"),
     Buffer,
     Date,
     path,
@@ -50,7 +52,9 @@ function harness() {
     meetingMicDiarizationStream: null,
     meetingMicDiarizationStartedAt: null,
     meetingMicDiarizationBuffers: [],
+    meetingMicDiarizationOpenFailed: false,
     meetingPendingMicChunks: [],
+    meetingPendingAnalysisMicChunks: [],
     meetingAecEnabled: false,
     meetingLocalMode: false,
     meetingLiveSpeakerActive: true,
@@ -130,7 +134,7 @@ test("the raw mic spool is written to the private temp dir, readable by the user
   send(Date.now());
   assert.equal(spools.length, 1);
   assert.equal(path.dirname(spools[0].spoolPath), privateTemp);
-  assert.match(path.basename(spools[0].spoolPath), /^ow-diarize-raw-mic-\d+\.pcm$/);
+  assert.match(path.basename(spools[0].spoolPath), /^ow-diarize-raw-mic-\d+-[a-z0-9]+\.pcm$/);
   assert.equal(spools[0].options?.mode, 0o600);
 });
 

@@ -200,6 +200,26 @@ test('a personal-only fused request is what it always was', async (): Promise<vo
   expect(parameters).not.toHaveProperty('sharedDictionary');
 });
 
+test('fused cleanup passes spoken language as cleanupLanguage without cleanupLocale', async (): Promise<void> => {
+  await TranscriptionService.transcribeWithCloudCleanup({
+    ...recording('cloud'),
+    language: 'es',
+  });
+  const parameters = uploadedParameters();
+  expect(parameters.cleanupLanguage).toBe('es');
+  expect(parameters).not.toHaveProperty('cleanupLocale');
+});
+
+test('fused cleanup omits cleanupLanguage and cleanupLocale for auto language', async (): Promise<void> => {
+  await TranscriptionService.transcribeWithCloudCleanup({
+    ...recording('cloud'),
+    language: 'auto',
+  });
+  const parameters = uploadedParameters();
+  expect(parameters).not.toHaveProperty('cleanupLanguage');
+  expect(parameters).not.toHaveProperty('cleanupLocale');
+});
+
 // Groq counts its 896-character prompt limit in UTF-8 bytes. This Ukrainian dictionary is 828
 // characters, under the old 890-character cap, and 1,428 bytes: Groq refused it with 400
 // invalid_prompt.
@@ -250,4 +270,44 @@ test('a non-Groq BYOK prompt still counts characters', async (): Promise<void> =
   // 60 words of 11-12 characters fit the 900-character budget whole.
   expect(prompt).toBe(UKRAINIAN.join(', '));
   expect(utf8Bytes(prompt)).toBeGreaterThan(890);
+});
+
+test('custom Parakeet and OpenRouter BYOK routes omit the dictionary prompt', async (): Promise<void> => {
+  mockPersonal = PERSONAL;
+  mockSharedWorkspace = [];
+
+  for (const route of [
+    {
+      providerId: 'custom',
+      endpoint: 'http://192.168.0.217:8000/v1',
+      modelId: 'nvidia/parakeet-tdt-0.6b-v3',
+    },
+    {
+      providerId: 'custom',
+      endpoint: 'http://192.168.0.217:8000/v1',
+      modelId: 'nvidia/parakeet-tdt_ctc-1.1b',
+    },
+    {
+      providerId: 'openrouter',
+      endpoint: 'https://openrouter.ai/api/v1',
+      modelId: 'openai/gpt-transcribe',
+    },
+    {
+      providerId: 'custom',
+      endpoint: 'https://openrouter.ai/api/v1',
+      modelId: 'openai/gpt-transcribe',
+    },
+  ]) {
+    jest.mocked(transcribeWithProvider).mockClear();
+    expect(await byokPrompt(route)).toBeUndefined();
+  }
+
+  jest.mocked(transcribeWithProvider).mockClear();
+  expect(
+    await byokPrompt({
+      providerId: 'custom',
+      endpoint: 'http://192.168.0.217:8000/v1',
+      modelId: 'whisper-1',
+    }),
+  ).toBe(PERSONAL.join(', '));
 });

@@ -266,6 +266,23 @@ test("arrow keys select the active row and only the explicit create row creates"
   assert.deepEqual(calls, [["speaker_1", "nikos", null, undefined]]);
 });
 
+test("roster turn picker keeps keyboard choices explicit", async (t) => {
+  const calls = [];
+  const {act} = await mount(t, chat([{id:"a",text:"hello",source:"system",speaker:"speaker_1"}], {
+    onMapSpeaker: (...args) => calls.push(args),
+    onMergeSpeakers: () => assert.fail("typing must not merge clusters"),
+    participants: [{email:"nikos@company.com",displayName:null}],
+  }));
+  await act(() => speakerChip().click());
+  await act(() => typeInPicker("New person"));
+  await act(() => pressEnter());
+  assert.deepEqual(calls, []);
+  await act(() => typeInPicker("nikos"));
+  await act(() => pressKey("ArrowDown"));
+  await act(() => pressEnter());
+  assert.deepEqual(calls, [["speaker_1","nikos","nikos@company.com",undefined]]);
+});
+
 test("Enter on a create-only search does nothing until its row is active", async (t) => {
   const calls = [];
   const { act } = await mount(
