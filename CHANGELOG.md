@@ -7,15 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.18.0] - 2026-12-21
+
+This release brings 155 upstream commits onto the fork (upstream through 18 December). Speaker recognition, People enrolment, calibration, routines with their tool allowlists and the MCP notes service are unchanged.
+
 ### Added
 
-- Writing now groups dictionary entries, snippets, rewrites and per-app rules. Ukrainian is available as a desktop language.
-- Meeting recording adds participant notices, shared microphones, self-hosted transcription and queued summaries.
+- **Writing hub.** Dictionary entries, snippets, rewrites and per-app and per-website rules live in one Writing area.
+- **Ukrainian** joins the desktop languages.
+- **Meeting recording** adds participant notices, a shared-microphone toggle for hybrid meetings, an inline editor for multi-speaker turns, and queued summaries.
+- **Dictation** follows per-app and per-website tone rules and accepts British English spelling.
 
 ### Fixed
 
-- Desktop sign-in callbacks verify the initiating session. Model pickers refresh local inventories while preserving saved choices.
-- Removed the remaining desktop referrals and billing targets.
+- **Speaker attribution** — voiceprint collisions after a call, shared-microphone diarisation and cloud diarisation accuracy.
+- **Streaming dictation** — idle timeouts and mid-session drops no longer cut a session off.
+- **Snippets** paste exactly as saved when dictated on their own.
+- **Desktop sign-in callbacks** verify the initiating session; model pickers refresh local inventories while keeping saved choices.
+- Removed the remaining desktop referrals and billing targets, and the release audit gate now checks production dependencies as upstream does.
 
 ## [1.17.3] - 2026-12-15
 
